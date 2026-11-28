@@ -3450,7 +3450,7 @@
         cartes: (state.cartesGraphiques || []).map((c) => c.id).join("|"),
         carteEnAttente: state.carteGraphique !== state.carteGraphiqueAuLancement,
         // La mascotte : le personnage entouré et les deux cases.
-        mascotte: [state.mascottePersonnage, state.mascotteAffichee, state.mascottePleinEcran, state.mascotteHeros, state.mascotteHerosChoix, Object.entries(state.insectesActifs || {}).filter(([, oui]) => oui).map(([nom]) => nom).join(","), state.insectesSon, (state.herosListe || []).length, (state.mascottes || []).length].join("|"),
+        mascotte: [state.mascottePersonnage, state.mascotteAffichee, state.mascottePleinEcran, state.mascotteHeros, state.mascotteHerosChoix, state.mascotteGrimpeurs, state.mascotteGrimpeursChoix, (state.grimpeursListe || []).length, (state.animationsEcrans || []).map((e) => e.id).join(","), Object.entries(state.insectesActifs || {}).filter(([, oui]) => oui).map(([nom]) => nom).join(","), state.insectesSon, (state.herosListe || []).length, (state.mascottes || []).length].join("|"),
       });
     }
 
@@ -6102,6 +6102,21 @@
       // plein écran sont dans `computeStructureKey` (boutons sélectionnés).
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Mascotte"]));
+        // DEMANDE EXPLICITE (2026-11-28) : « choisir sur quel écran lancer les animations ou que le
+        // choix soit aléatoire », puis « pour toutes les mascottes » et « mets le réglage en début de
+        // section ». Super-héros, grimpeurs ET insectes. Écrans listés par identité stable.
+        segmented(box, {
+          label: "Écran des mascottes",
+          options: [
+            { value: "pointeur", label: "Celui du pointeur" },
+            { value: "hasard", label: "Au hasard" },
+            ...(state.animationsEcrans || []).map((e) => ({ value: e.id, label: e.label })),
+          ],
+          value: state.animationsEcran || "pointeur",
+          dataKey: "mascotte-ecran",
+          onSelect: (v) => go("mascotte-ecran", v),
+        });
+        box.appendChild(el("p", { class: "hint" }, ["Pour les super-héros et les grimpeurs : l'écran du pointeur, un écran au hasard à chaque départ, ou un écran précis. Les insectes volent sur tous les écrans, sauf si vous en choisissez un précis. La mascotte principale reste où vous la posez."]));
         checkboxRow(box, state.mascotteAffichee, "Afficher la mascotte à l'écran",
           (checked) => go("mascotte-afficher", checked ? "1" : "0"));
         checkboxRow(box, state.mascottePleinEcran, "La garder visible par-dessus les applications en plein écran",
@@ -6178,6 +6193,33 @@
         box.appendChild(grilleHeros);
         box.appendChild(el("button", { class: "action", onclick: () => go("mascotte-heros-essai") }, ["Essayer maintenant"]));
         box.appendChild(el("p", { class: "hint" }, ["Sans clavier ni souris pendant ce temps, un des super-héros vient sur l'écran du pointeur, puis un autre à chaque nouveau délai. Traversée : il passe d'un bord à l'autre en tourbillonnant. Atterrissage : il arrive de loin en haut à droite, se pose en bas au centre et repart à pied. Le moindre geste l'arrête. Jamais par-dessus une application en plein écran."]));
+        // Les grimpeurs de l'inactivité (voir `win32::grimpeurs`) — DEMANDE
+        // EXPLICITE (2026-11-28) : des escaladeurs, hommes et femmes, qui sortent du
+        // bas de l'écran en grimpant, montent le long des barres ou des bords, et
+        // peuvent s'asseoir un moment en bas. Le choix est dans `computeStructureKey`.
+        box.appendChild(el("div", { class: "small-label" }, ["Grimpeurs"]));
+        checkboxRow(box, state.mascotteGrimpeurs, "Faire monter un grimpeur quand l'ordinateur est inactif",
+          (checked) => go("mascotte-grimpeurs", checked ? "1" : "0"));
+        slider(box, { label: "Après", min: state.mascotteGrimpeursDelaiMin || 1, max: state.mascotteGrimpeursDelaiMax || 60, step: 1, value: state.mascotteGrimpeursDelai || 5, valueLabel: (v) => v + " min", dataKey: "mascotte-grimpeurs-delai", onInput: (v) => go("mascotte-grimpeurs-delai", v) });
+        slider(box, { label: "Taille", min: state.mascotteGrimpeursTailleMin || 50, max: state.mascotteGrimpeursTailleMax || 300, step: 10, value: state.mascotteGrimpeursTaille || 100, valueLabel: (v) => v + " %", dataKey: "mascotte-grimpeurs-taille", onInput: (v) => go("mascotte-grimpeurs-taille", v) });
+        box.appendChild(el("div", { class: "small-label" }, ["Grimpeur"]));
+        const grilleGrimpeurs = el("div", { class: "mascottes heros" });
+        grilleGrimpeurs.appendChild(el("button", {
+          class: (state.mascotteGrimpeursChoix || 0) === 0 ? "selected heros-hasard" : "heros-hasard",
+          title: "Au hasard",
+          onclick: () => go("mascotte-grimpeurs-choix", "0"),
+        }, ["?"]));
+        for (const n of state.grimpeursListe || []) {
+          const nom = "grimpeur-" + String(n).padStart(2, "0");
+          grilleGrimpeurs.appendChild(el("button", {
+            class: n === state.mascotteGrimpeursChoix ? "selected" : "",
+            title: "Grimpeur " + n,
+            onclick: () => go("mascotte-grimpeurs-choix", String(n)),
+          }, [el("img", { src: "mascottes/" + nom + "-vignette.webp", alt: "Grimpeur " + n })]));
+        }
+        box.appendChild(grilleGrimpeurs);
+        box.appendChild(el("button", { class: "action", onclick: () => go("mascotte-grimpeurs-essai") }, ["Essayer maintenant"]));
+        box.appendChild(el("p", { class: "hint" }, ["Sans clavier ni souris pendant ce temps, un grimpeur ou une grimpeuse sort du bas de l'écran en escaladant, monte le long du bord de la barre de gauche ou de droite et disparaît en haut. Une fois sur deux, il s'assoit un moment sur le bord de la barre du bas avant de repartir. Le moindre geste l'arrête. Jamais par-dessus une application en plein écran, ni en même temps qu'un super-héros."]));
         // Les insectes (voir `win32::insectes`) — DEMANDE EXPLICITE (2026-11-24) :
         // « une mouche, un moustique et un papillon qui volent et se posent
         // aléatoirement à l'écran […] pouvoir les activer individuellement ».
@@ -6669,6 +6711,9 @@
       updateSegmented("mascotte-heros-mode", state.mascotteHerosMode || "hasard");
       updateSegmented("mascotte-heros-style", state.mascotteHerosStyle || "origine");
       updateSlider("mascotte-heros-taille", state.mascotteHerosTaille || 100, (v) => v + " %");
+      updateSegmented("mascotte-ecran", state.animationsEcran || "pointeur");
+      updateSlider("mascotte-grimpeurs-delai", state.mascotteGrimpeursDelai || 5, (v) => v + " min");
+      updateSlider("mascotte-grimpeurs-taille", state.mascotteGrimpeursTaille || 100, (v) => v + " %");
       updateSlider("tooltip-scale", state.tooltipScalePercent, (v) => v + "%");
       updateSlider("tooltip-fade-ms", state.tooltipFadeMs, (v) => v + " ms");
       updateSlider("tooltip-delay", state.tooltipDelaySecs, (v) => v + " s");

@@ -530,6 +530,18 @@ pub struct Reglages {
     pub heros_taille: u32,
     /// Le style de dessin des super-héros.
     pub heros_style: StyleHeros,
+    /// Un grimpeur monte à l'écran après `grimpeurs_delai` minutes sans clavier
+    /// ni souris (voir `win32::grimpeurs`).
+    pub grimpeurs: bool,
+    pub grimpeurs_delai: u32,
+    /// Le grimpeur choisi (`grimpeur-NN`), ou 0 : au hasard à chaque départ.
+    pub grimpeurs_choix: u32,
+    /// Sa taille, en pour cent de la taille normale.
+    pub grimpeurs_taille: u32,
+    /// L'écran des animations (grimpeurs ET super-héros) : `pointeur` (celui du curseur, comme
+    /// avant), `hasard` (un écran au choix à chaque départ), ou l'identité STABLE d'un écran
+    /// (`monitors::identifiant_stable`, jamais le nom `DISPLAYn` qui change). DEMANDE EXPLICITE (2026-11-28).
+    pub animations_ecran: String,
     /// Les insectes qui volent et se posent à l'écran (voir `win32::insectes`),
     /// chacun activé à part — DEMANDE EXPLICITE (2026-11-24) : 5 mouches, 5
     /// moustiques, 5 papillons, dans l'ordre de `insectes::ESPECES`.
@@ -639,6 +651,17 @@ pub const HEROS_TAILLE_MIN: u32 = 50;
 pub const HEROS_TAILLE_MAX: u32 = 300;
 pub const HEROS_TAILLE_DEFAUT: u32 = 100;
 
+/// Le délai d'inactivité et la taille des grimpeurs (DEMANDE EXPLICITE
+/// 2026-11-28), mêmes bornes que les super-héros.
+pub const GRIMPEURS_DELAI_MIN: u32 = 1;
+pub const GRIMPEURS_DELAI_MAX: u32 = 60;
+pub const GRIMPEURS_DELAI_DEFAUT: u32 = 5;
+pub const GRIMPEURS_TAILLE_MIN: u32 = 50;
+pub const GRIMPEURS_TAILLE_MAX: u32 = 300;
+pub const GRIMPEURS_TAILLE_DEFAUT: u32 = 100;
+pub const ECRAN_POINTEUR: &str = "pointeur";
+pub const ECRAN_HASARD: &str = "hasard";
+
 impl Default for Reglages {
     fn default() -> Self {
         Reglages {
@@ -653,6 +676,11 @@ impl Default for Reglages {
             heros_choix: 0,
             heros_taille: HEROS_TAILLE_DEFAUT,
             heros_style: StyleHeros::Origine,
+            grimpeurs: false,
+            grimpeurs_delai: GRIMPEURS_DELAI_DEFAUT,
+            grimpeurs_choix: 0,
+            grimpeurs_taille: GRIMPEURS_TAILLE_DEFAUT,
+            animations_ecran: ECRAN_POINTEUR.into(),
             insectes_actifs: [false; crate::win32::insectes::NB_ESPECES],
             insecte_tailles: [INSECTE_TAILLE_DEFAUT; crate::win32::insectes::NB_ESPECES],
             insectes_son: true,
@@ -702,6 +730,23 @@ pub fn lire_reglages(texte: &str) -> Reglages {
                     r.heros_mode = mode;
                 }
             }
+            "grimpeurs" => r.grimpeurs = valeur == "1",
+            "grimpeurs_delai" => {
+                if let Ok(d) = valeur.parse::<u32>() {
+                    r.grimpeurs_delai = d.clamp(GRIMPEURS_DELAI_MIN, GRIMPEURS_DELAI_MAX);
+                }
+            }
+            "grimpeurs_choix" => {
+                if let Ok(n) = valeur.parse::<u32>() {
+                    r.grimpeurs_choix = n;
+                }
+            }
+            "grimpeurs_taille" => {
+                if let Ok(t) = valeur.parse::<u32>() {
+                    r.grimpeurs_taille = t.clamp(GRIMPEURS_TAILLE_MIN, GRIMPEURS_TAILLE_MAX);
+                }
+            }
+            "animations_ecran" if !valeur.is_empty() => r.animations_ecran = valeur.into(),
             "insectes_son" => r.insectes_son = valeur == "1",
             cle if cle.starts_with("insecte_taille_") => {
                 let espece = crate::win32::insectes::Espece::lire(&cle["insecte_taille_".len()..]);
@@ -741,6 +786,14 @@ pub fn ecrire_reglages(r: &Reglages) -> String {
         r.heros_taille,
         r.heros_style.nom()
     );
+    s.push_str(&format!(
+        "grimpeurs={}\ngrimpeurs_delai={}\ngrimpeurs_choix={}\ngrimpeurs_taille={}\n",
+        u8::from(r.grimpeurs),
+        r.grimpeurs_delai,
+        r.grimpeurs_choix,
+        r.grimpeurs_taille
+    ));
+    s.push_str(&format!("animations_ecran={}\n", r.animations_ecran));
     s.push_str(&format!("insectes_son={}\n", u8::from(r.insectes_son)));
     for espece in crate::win32::insectes::ESPECES {
         s.push_str(&format!("insecte_{}={}\n", espece.nom(), u8::from(r.insecte(espece))));
@@ -1574,6 +1627,11 @@ mod tests {
             heros_choix: 17,
             heros_taille: 250,
             heros_style: StyleHeros::Pixels,
+            grimpeurs: true,
+            grimpeurs_delai: 9,
+            grimpeurs_choix: 2,
+            grimpeurs_taille: 180,
+            animations_ecran: "DISPLAY#SAM092D#5&1&0&UID4352#{e6f07b5f}".into(),
             insectes_actifs: [true, false, true, false, false, false, true, false, false, true, true, false, true, true, false],
             insecte_tailles: [50, 400, 100, 250, 180, 100, 75, 60, 70, 80, 90, 110, 120, 130, 140],
             insectes_son: false,
@@ -1622,6 +1680,18 @@ mod tests {
         assert_eq!(bornes.heros_delai, HEROS_DELAI_MIN, "un délai nul est remonté au minimum");
         assert_eq!(lire_reglages("heros_delai=99999\n").heros_delai, HEROS_DELAI_MAX);
         assert!(!lire_reglages("").heros, "les super-héros sont éteints par défaut");
+        assert!(!lire_reglages("").grimpeurs, "les grimpeurs sont éteints par défaut");
+        assert_eq!(lire_reglages("").grimpeurs_choix, 0, "grimpeur au hasard par défaut");
+        assert_eq!(lire_reglages("").grimpeurs_taille, GRIMPEURS_TAILLE_DEFAUT);
+        assert_eq!(lire_reglages("").animations_ecran, ECRAN_POINTEUR, "écran du pointeur par défaut");
+        assert_eq!(lire_reglages("animations_ecran=\n").animations_ecran, ECRAN_POINTEUR, "une valeur vide ne casse rien");
+        assert_eq!(lire_reglages("animations_ecran=hasard\n").animations_ecran, ECRAN_HASARD);
+        assert_eq!(lire_reglages("grimpeurs_taille=5000\n").grimpeurs_taille, GRIMPEURS_TAILLE_MAX);
+        assert_eq!(lire_reglages("grimpeurs_delai=0\n").grimpeurs_delai, GRIMPEURS_DELAI_MIN);
+        assert_eq!(lire_reglages("grimpeurs_delai=99999\n").grimpeurs_delai, GRIMPEURS_DELAI_MAX);
+        // Les grimpeurs et les super-héros ne se confondent pas dans le fichier.
+        let seul = lire_reglages("grimpeurs=1\ngrimpeurs_delai=7\n");
+        assert!(seul.grimpeurs && !seul.heros && seul.grimpeurs_delai == 7 && seul.heros_delai == HEROS_DELAI_DEFAUT);
         let lu = lire_reglages("personnage=inconnu\ntaille=9999\nx=5\n");
         assert_eq!(lu.personnage, PAR_DEFAUT, "un nom inconnu garde le défaut");
         assert_eq!(lu.taille, TAILLE_MAX);

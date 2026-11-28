@@ -4414,3 +4414,11 @@ Un vrai serveur DNS, du filtrage	A real DNS server, filtering
 Unbound (serveur DNS local) et AdGuard (filtrage des publicités et des traceurs) s'installent sur Windows.	Unbound (local DNS server) and AdGuard (ad and tracker filtering) can be installed on Windows.
 Sans transparence ni flou (plus léger pour le processeur)	No transparency or blur (lighter on the CPU)
 Les barres, panneaux et menus deviennent opaques, et le bureau n'est plus capturé ni flouté : c'est ce qui coûte du processeur. Les ombres, le relief, les textures et le dégradé restent. Les curseurs ci-dessous n'ont plus d'effet tant que la case est cochée.	Bars, panels and menus become opaque, and the desktop is no longer captured or blurred: that is what costs CPU. Shadows, relief, textures and the gradient stay. The sliders below have no effect while the box is checked.
+Grimpeurs	Climbers
+Grimpeur	Climber
+Faire monter un grimpeur quand l'ordinateur est inactif	Send up a climber when the computer is idle
+Sans clavier ni souris pendant ce temps, un grimpeur ou une grimpeuse sort du bas de l'écran en escaladant, monte le long du bord de la barre de gauche ou de droite et disparaît en haut. Une fois sur deux, il s'assoit un moment sur le bord de la barre du bas avant de repartir. Le moindre geste l'arrête. Jamais par-dessus une application en plein écran, ni en même temps qu'un super-héros.	With no keyboard or mouse for that long, a climber comes out of the bottom of the screen climbing, goes up along the edge of the left or right bar and disappears at the top. Every other time, they sit for a while on the edge of the bottom bar before moving on. Any movement stops them. Never over a full-screen application, nor at the same time as a superhero.
+Écran des mascottes	Screen for the mascots
+Pour les super-héros et les grimpeurs : l'écran du pointeur, un écran au hasard à chaque départ, ou un écran précis. Les insectes volent sur tous les écrans, sauf si vous en choisissez un précis. La mascotte principale reste où vous la posez.	For superheroes and climbers: the pointer's screen, a random screen at each start, or a specific screen. Insects fly over all screens unless you pick a specific one. The main mascot stays where you put it.
+Celui du pointeur	Pointer's screen
+Écran {}{} {}×{}	Screen {}{} {}×{}

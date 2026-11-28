@@ -7006,6 +7006,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Les super-héros qui traversent l'écran après un temps d'inactivité
     // (voir `win32::super_heros`) : sa fenêtre cachée et sa sonde.
     crate::win32::super_heros::demarrer();
+    // Les grimpeurs de l'inactivité (voir `win32::grimpeurs`).
+    crate::win32::grimpeurs::demarrer();
     // La mouche, le moustique et le papillon (voir `win32::insectes`).
     crate::win32::insectes::demarrer();
     // La météo : relit la ville retenue ET LANCE son fil d'interrogation, qui

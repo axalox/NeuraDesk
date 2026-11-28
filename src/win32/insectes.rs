@@ -537,7 +537,8 @@ fn occupe(pos: (f32, f32)) -> bool {
 fn pose_sur_ecran_libre(i: &Insecte, souris: (f32, f32), ailleurs: bool) -> Option<(f32, f32)> {
     let occupes = ecrans_occupes();
     let ecrans = crate::win32::monitors::enumerate();
-    let libres: Vec<_> = ecrans.iter().filter(|m| !occupes.contains(&m.handle)).collect();
+    let precis = crate::win32::super_heros::ecran_precis();
+    let libres: Vec<_> = ecrans.iter().filter(|m| !occupes.contains(&m.handle) && precis.is_none_or(|p| p == m.handle)).collect();
     let le_sien = libres.iter().any(|m| m.handle == i.moniteur);
     if le_sien && !(ailleurs && libres.len() > 1) {
         return Some(nouvelle_pose(i, souris));
@@ -638,7 +639,8 @@ fn entrer(i: &mut Insecte, maintenant: Instant, souris: (f32, f32), son: bool) {
     }
     let ecrans = crate::win32::monitors::enumerate();
     let occupes = ecrans_occupes();
-    let libres: Vec<_> = ecrans.iter().filter(|m| !occupes.contains(&m.handle)).collect();
+    let precis = crate::win32::super_heros::ecran_precis();
+    let libres: Vec<_> = ecrans.iter().filter(|m| !occupes.contains(&m.handle) && precis.is_none_or(|p| p == m.handle)).collect();
     if libres.is_empty() {
         i.phase = Phase::Absent { retour: apres(5.0) };
         return;

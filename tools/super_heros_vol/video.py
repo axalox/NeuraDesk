@@ -12,7 +12,7 @@ CONSIGNE = ("The superhero flies forward and spins around the axis of his body i
             "rotating 360 degrees again and again while flying, cape whipping and twirling around him. "
             "The camera tracks him so he stays in the center of the frame. "
             "The background stays a perfectly flat uniform pure green color during the whole video, nothing else appears.")
-NEGATIF_EN = ("green background, scenery, sky, clouds, city, landscape, ground, shadow, background change, gradient background, text, watermark, extra people, "
+NEGATIF_EN = os.environ.get("VOL_NEGATIF") or ("green background, scenery, sky, clouds, city, landscape, ground, shadow, background change, gradient background, text, watermark, extra people, "
               "letter S, S shield logo, superman logo, diamond shaped chest logo, blue costume, blue suit")
 BOUCLE = os.environ.get("VOL_BOUCLE") == "1" or bool(FIN)   # meme image au debut et a la fin -> clip qui boucle
 

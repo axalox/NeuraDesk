@@ -3038,6 +3038,26 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 Err(_) => crate::diag!("[heros] taille refusée : {pour_cent:?}"),
             },
             ["mascotte-heros-essai"] => crate::win32::super_heros::essayer(),
+            // Les grimpeurs de l'inactivité (voir `win32::grimpeurs`).
+            ["mascotte-grimpeurs", flag] => crate::win32::grimpeurs::choisir_actif(*flag == "1"),
+            ["mascotte-grimpeurs-delai", minutes] => match minutes.parse::<u32>() {
+                Ok(minutes) => crate::win32::grimpeurs::choisir_delai(minutes),
+                Err(_) => crate::diag!("[grimpeurs] délai refusé : {minutes:?}"),
+            },
+            ["mascotte-grimpeurs-choix", n] => match n.parse::<u32>() {
+                Ok(n) => crate::win32::grimpeurs::choisir_grimpeur(n),
+                Err(_) => crate::diag!("[grimpeurs] grimpeur refusé : {n:?}"),
+            },
+            ["mascotte-grimpeurs-taille", pour_cent] => match pour_cent.parse::<u32>() {
+                Ok(pour_cent) => crate::win32::grimpeurs::choisir_taille(pour_cent),
+                Err(_) => crate::diag!("[grimpeurs] taille refusée : {pour_cent:?}"),
+            },
+            // L'écran des animations : `pointeur`, `hasard` ou l'identité stable d'un écran (texte : décodé).
+            ["mascotte-ecran", choix] => {
+                let choix = crate::win32::cef_app::percent_decode(choix);
+                crate::win32::super_heros::choisir_ecran(&choix);
+            }
+            ["mascotte-grimpeurs-essai"] => crate::win32::grimpeurs::essayer(),
             // Les insectes (voir `win32::insectes`), chacun activé à part.
             ["mascotte-insecte", nom, flag] => match crate::win32::insectes::Espece::lire(nom) {
                 Some(espece) => crate::win32::insectes::choisir(espece, *flag == "1"),
@@ -5626,6 +5646,18 @@ fn push_state(refs: &mut SettingsRefs) {
         objet.insert("herosListe".into(), json!(crate::win32::super_heros::tous_les_heros()));
         objet.insert("mascotteHerosDelaiMin".into(), json!(crate::win32::mascotte::HEROS_DELAI_MIN));
         objet.insert("mascotteHerosDelaiMax".into(), json!(crate::win32::mascotte::HEROS_DELAI_MAX));
+        // Les grimpeurs (voir `win32::grimpeurs`).
+        objet.insert("mascotteGrimpeurs".into(), json!(mascotte.grimpeurs));
+        objet.insert("mascotteGrimpeursDelai".into(), json!(mascotte.grimpeurs_delai));
+        objet.insert("mascotteGrimpeursChoix".into(), json!(mascotte.grimpeurs_choix));
+        objet.insert("mascotteGrimpeursTaille".into(), json!(mascotte.grimpeurs_taille));
+        objet.insert("mascotteGrimpeursDelaiMin".into(), json!(crate::win32::mascotte::GRIMPEURS_DELAI_MIN));
+        objet.insert("mascotteGrimpeursDelaiMax".into(), json!(crate::win32::mascotte::GRIMPEURS_DELAI_MAX));
+        objet.insert("mascotteGrimpeursTailleMin".into(), json!(crate::win32::mascotte::GRIMPEURS_TAILLE_MIN));
+        objet.insert("mascotteGrimpeursTailleMax".into(), json!(crate::win32::mascotte::GRIMPEURS_TAILLE_MAX));
+        objet.insert("animationsEcran".into(), json!(mascotte.animations_ecran));
+        objet.insert("animationsEcrans".into(), json!(crate::win32::super_heros::ecrans_proposes()));
+        objet.insert("grimpeursListe".into(), json!(crate::win32::grimpeurs::tous_les_grimpeurs()));
         objet.insert(
             "insectesActifs".into(),
             json!(crate::win32::insectes::ESPECES
@@ -5992,7 +6024,7 @@ mod tests {
                 "la rangée « {cle} » n'est jamais rafraîchie par `updateSegmented`"
             );
         }
-        assert_eq!(vues, 20, "nombre de rangées de boutons dans la page (le MODE de défilement de l'éditeur, puis celui des barres gauche et droite, le 2026-11-25 ; le STYLE des super-héros, puis leur ANIMATION, le 2026-11-23 ; la LANGUE, le 2026-11-15 ; la texture de l'interface, puis celle des terminaux, le 2026-10-15 ; la couleur des ombres, le 2026-10-19 ; les coins du centre de la barre du haut, le 2026-10-31 ; les quatre formes des effets de fenêtres RETIRÉES le 2026-11-22 ; le PROFIL de performances, le 2026-11-11 ; la CARTE GRAPHIQUE, le 2026-11-14)");
+        assert_eq!(vues, 21, "nombre de rangées de boutons dans la page (l'ÉCRAN des mascottes, le 2026-11-28 ; le MODE de défilement de l'éditeur, puis celui des barres gauche et droite, le 2026-11-25 ; le STYLE des super-héros, puis leur ANIMATION, le 2026-11-23 ; la LANGUE, le 2026-11-15 ; la texture de l'interface, puis celle des terminaux, le 2026-10-15 ; la couleur des ombres, le 2026-10-19 ; les coins du centre de la barre du haut, le 2026-10-31 ; les quatre formes des effets de fenêtres RETIRÉES le 2026-11-22 ; le PROFIL de performances, le 2026-11-11 ; la CARTE GRAPHIQUE, le 2026-11-14)");
     }
 
     #[test]

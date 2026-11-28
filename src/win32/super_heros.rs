@@ -242,7 +242,7 @@ pub fn chemin_planche(dossier: &std::path::Path, n: u32, style: StyleHeros, clip
 }
 
 /// Un tirage dans 0..1, sans dépendance (xorshift sur l'horloge).
-fn hasard() -> f32 {
+pub(crate) fn hasard() -> f32 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static ETAT: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
@@ -377,7 +377,7 @@ fn avec<R>(f: impl FnOnce(&mut Etat) -> R) -> Option<R> {
 }
 
 /// `(GetTickCount de la dernière entrée, millisecondes d'inactivité)`.
-fn derniere_entree() -> (u32, Duration) {
+pub(crate) fn derniere_entree() -> (u32, Duration) {
     let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
         return (0, Duration::ZERO);
@@ -411,6 +411,12 @@ pub fn demarrer() {
         }
     });
     unsafe { SetTimer(Some(hwnd), MINUTERIE, SONDE_MS, None) };
+}
+
+/// Un héros est-il en vol, ou en préparation ? Les grimpeurs (`win32::grimpeurs`)
+/// n'arrivent jamais en même temps.
+pub fn en_vol() -> bool {
+    avec(|e| e.vol.is_some() || e.demande.is_some()).unwrap_or(false)
 }
 
 pub fn choisir_actif(oui: bool) {
@@ -480,7 +486,7 @@ pub fn essayer() {
 
 // ---------------------------------------------------------------- le vol
 
-fn ecran_du_pointeur() -> (HMONITOR, RECT, RECT) {
+pub(crate) fn ecran_du_pointeur() -> (HMONITOR, RECT, RECT) {
     let mut p = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut p);
@@ -489,6 +495,74 @@ fn ecran_du_pointeur() -> (HMONITOR, RECT, RECT) {
         let _ = GetMonitorInfoW(ecran, &mut info);
         (ecran, info.rcMonitor, info.rcWork)
     }
+}
+
+/// Indice tiré au hasard parmi `n` éléments (`tirage` dans [0, 1[).
+pub(crate) fn indice_au_hasard(n: usize, tirage: f32) -> usize {
+    ((tirage * n as f32) as usize).min(n.saturating_sub(1))
+}
+
+/// Les écrans proposés dans Réglages : identité stable + libellé lisible.
+pub fn ecrans_proposes() -> Vec<serde_json::Value> {
+    crate::win32::monitors::enumerate()
+        .iter()
+        .enumerate()
+        .filter_map(|(k, m)| {
+            let id = crate::win32::monitors::identifiant_stable(&m.device_name)?;
+            let (l, h) = (m.rect.right - m.rect.left, m.rect.bottom - m.rect.top);
+            let principal = if m.is_primary { " (principal)" } else { "" };
+            Some(serde_json::json!({ "id": id, "label": format!("Écran {}{} {}×{}", k + 1, principal, l, h) }))
+        })
+        .collect()
+}
+
+/// Enregistre l'écran des animations (`pointeur`, `hasard` ou une identité stable).
+pub fn choisir_ecran(choix: &str) {
+    if choix.trim().is_empty() {
+        return;
+    }
+    let mut r = crate::win32::mascotte::reglages();
+    r.animations_ecran = choix.trim().to_string();
+    crate::win32::mascotte::enregistrer(&r);
+}
+
+/// L'écran PRÉCIS choisi dans Réglages (`animations_ecran` = une identité stable), s'il est branché ;
+/// `None` pour « pointeur » et « hasard » (les insectes volent alors sur tous les écrans).
+pub(crate) fn ecran_precis() -> Option<HMONITOR> {
+    let choix = crate::win32::mascotte::reglages().animations_ecran;
+    crate::win32::monitors::enumerate()
+        .into_iter()
+        .find(|m| crate::win32::monitors::identifiant_stable(&m.device_name).as_deref() == Some(choix.as_str()))
+        .map(|m| m.handle)
+}
+
+/// ⭐ **L'écran où jouer une animation** (super-héros ET grimpeurs), d'après le réglage
+/// `animations_ecran` : celui du pointeur, un écran tiré au hasard, ou un écran précis (retrouvé par
+/// son identité stable ; absent — débranché — on retombe sur le pointeur). Avec `eviter_plein_ecran`,
+/// un écran occupé par un film ou un jeu est écarté (`None` s'il n'en reste aucun) : le tirage au
+/// hasard choisit parmi les écrans LIBRES, pour qu'une animation ne soit pas perdue sur un écran occupé.
+pub(crate) fn ecran_des_animations(hwnd: HWND, eviter_plein_ecran: bool) -> Option<(HMONITOR, RECT, RECT)> {
+    use crate::win32::mascotte::{ECRAN_HASARD, ECRAN_POINTEUR};
+    let libre = |h: HMONITOR| !eviter_plein_ecran || crate::win32::window::fullscreen_window_on_monitor(hwnd, h).is_none();
+    let choix = crate::win32::mascotte::reglages().animations_ecran;
+    let ecrans = crate::win32::monitors::enumerate();
+    let trouve = match choix.as_str() {
+        ECRAN_POINTEUR => None,
+        ECRAN_HASARD => {
+            let libres: Vec<_> = ecrans.iter().filter(|m| libre(m.handle)).collect();
+            if libres.is_empty() {
+                return None;
+            }
+            let m = libres[indice_au_hasard(libres.len(), hasard())];
+            Some((m.handle, m.rect, m.work_rect))
+        }
+        id => ecrans
+            .iter()
+            .find(|m| crate::win32::monitors::identifiant_stable(&m.device_name).as_deref() == Some(id))
+            .map(|m| (m.handle, m.rect, m.work_rect)),
+    };
+    let (h, r, z) = trouve.unwrap_or_else(ecran_du_pointeur);
+    libre(h).then_some((h, r, z))
 }
 
 /// Choisit un héros, un sens, une hauteur, et lance sa préparation.
@@ -516,7 +590,7 @@ fn lancer(hwnd: HWND, entree: u32, essai: bool) {
     };
     let presents = if atterrit { &atterrisseurs } else { &traverseurs };
     let n = choisir_numero(choix, presents, hasard());
-    let (ecran, rect, zone) = ecran_du_pointeur();
+    let Some((ecran, rect, zone)) = ecran_des_animations(hwnd, !essai) else { return };
     let dpi = crate::win32::dpi::get_dpi_for_monitor(ecran);
     let base = if atterrit { DEBOUT_LOGIQUE } else { HAUTEUR_LOGIQUE };
     let hauteur = hauteur_a_l_ecran(base, pour_cent, dpi, zone.bottom - zone.top);
@@ -612,9 +686,12 @@ fn avancer(e: &mut Etat, maintenant: Instant, entree: u32, inactif: Duration) ->
         if !doit_partir(inactif, e.delai, depuis_vol) {
             return Travail::Rien;
         }
+        // Jamais en même temps qu'un grimpeur.
+        if crate::win32::grimpeurs::en_cours() {
+            return Travail::Rien;
+        }
         // Jamais devant un film ou un jeu.
-        let (ecran, _, _) = ecran_du_pointeur();
-        if crate::win32::window::fullscreen_window_on_monitor(e.hwnd, ecran).is_some() {
+        if ecran_des_animations(e.hwnd, true).is_none() {
             return Travail::Rien;
         }
         return Travail::Lancer(e.hwnd);
@@ -699,7 +776,7 @@ fn creer_fenetre() -> Option<HWND> {
 }
 
 /// Peint `pixels` (BGRA prémultiplié, `l`×`h`) avec le coin haut-gauche en `position`.
-fn poser_image(hwnd: HWND, position: POINT, (l, h): (u32, u32), pixels: &[u8]) {
+pub(crate) fn poser_image(hwnd: HWND, position: POINT, (l, h): (u32, u32), pixels: &[u8]) {
     let (l, h) = (l as i32, h as i32);
     unsafe {
         let ecran = GetDC(None);
