@@ -360,6 +360,21 @@
     flex: 1;
     max-width: 260px;
   }
+  /* DEMANDE EXPLICITE (2026-11-28) : « entrer des valeurs directement à côté des curseurs de réglages, qui respectent les limites des
+     curseurs ». Le champ reprend le style du champ hexadécimal du sélecteur de couleur. */
+  input.slider-num {
+    width: 62px;
+    padding: 3px 6px;
+    border-radius: var(--nd-rayon-controle);
+    border: 1px solid rgba(var(--popup-accent-rgb), calc(0.3 * var(--popup-fond-alpha, 1)));
+    background: rgba(var(--popup-accent-rgb), calc(0.17 * var(--popup-fond-alpha, 1)));
+    color: rgba(var(--popup-fg-rgb), min(1, var(--popup-alpha)));
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  input.slider-num[hidden] { display: none; }
   .slider-value {
     min-width: 46px;
     text-align: right;
@@ -1441,6 +1456,20 @@
       return Math.round(Math.pow(t, 1 / curve) * CURVE_RAW_STEPS);
     }
 
+    // « 5 min » -> { nombre: 5, unite: "min" } ; « +3 px » -> { nombre: 3, unite: "px" } ; « comme le style » -> null.
+    function parseSliderLabel(etiquette) {
+      const m = String(etiquette).match(/^\s*([+-]?\d+(?:[.,]\d+)?)\s*(.*)$/);
+      return m ? { nombre: parseFloat(m[1].replace(",", ".")), unite: m[2] } : null;
+    }
+
+    // Une valeur saisie, BORNÉE aux limites du curseur et ramenée à son pas (le pas part du minimum, comme l'élément natif).
+    function clampToSlider(valeur, min, max, step) {
+      const borne = Math.min(max, Math.max(min, valeur));
+      const pas = step && step > 0 ? step : 1;
+      const ramene = min + Math.round((borne - min) / pas) * pas;
+      return Math.min(max, Math.max(min, Number(ramene.toFixed(6))));
+    }
+
     function slider(container, { label, valueLabel, min, max, step, value, onInput, onChange, dataKey, curve }) {
       const row = el("div", { class: "row" }, [el("h2", {}, [label])]);
       const wrap = el("div", { class: "row" });
@@ -1457,14 +1486,44 @@
       const toValue = curve && curve !== 1
         ? (raw) => Math.round(curveValueFromRaw(parseFloat(raw), min, max, curve))
         : (raw) => parseFloat(raw);
-      const valueEl = el("span", { class: "slider-value", "data-key": dataKey + "-value" }, [valueLabel(value)]);
+      const valueEl = el("span", { class: "slider-value", "data-key": dataKey + "-value" }, []);
+      // Le CHAMP NUMÉRIQUE : il montre le nombre de l'étiquette (« 5 » pour « 5 min », « 1.5 » pour « 1.5 s » alors que la valeur est 1500) ; l'unité
+      // reste dans l'étiquette à sa droite. Une étiquette sans nombre (« comme le style ») cache le champ.
+      const numEl = el("input", { type: "number", class: "slider-num", "data-key": dataKey + "-num", "aria-label": label });
+      const mesure = parseSliderLabel(valueLabel(max));
+      const echelle = mesure && mesure.nombre !== 0 ? Math.abs(max / mesure.nombre) : 1;      // valeur réelle = nombre affiché × échelle
+      const pas = Math.max(step ?? 1, 0) || 1;
+      numEl.min = String(min / echelle);
+      numEl.max = String(max / echelle);
+      numEl.step = String(pas / echelle);
+      const ecrire = (v) => {
+        const etiquette = valueLabel(v);
+        const m = parseSliderLabel(etiquette);
+        numEl.hidden = !m;
+        if (m) { numEl.value = String(m.nombre); valueEl.textContent = m.unite; } else { valueEl.textContent = etiquette; }
+      };
+      ecrire(value);
+      numEl._ecrire = ecrire;
       inputEl.addEventListener("input", () => {
         const v = toValue(inputEl.value);
-        valueEl.textContent = valueLabel(v);
+        ecrire(v);
         if (onInput) onInput(v);
       });
       if (onChange) inputEl.addEventListener("change", () => onChange(toValue(inputEl.value)));
+      // Valider la saisie (Entrée ou sortie du champ) : BORNÉE aux limites du curseur et ramenée à son pas, puis rejouée comme si on avait
+      // déplacé la poignée — les mêmes gestionnaires (onInput / onChange / courbe) s'exécutent, rien n'est dupliqué.
+      numEl.addEventListener("change", () => {
+        const saisi = parseFloat(String(numEl.value).replace(",", "."));
+        if (!Number.isFinite(saisi)) { ecrire(toValue(inputEl.value)); return; }
+        const v = clampToSlider(saisi * echelle, min, max, step);
+        inputEl.value = String(curve && curve !== 1 ? curveRawFromValue(v, min, max, curve) : v);
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+        ecrire(toValue(inputEl.value));
+      });
+      numEl.addEventListener("keydown", (e) => { if (e.key === "Enter") numEl.blur(); });
       wrap.appendChild(inputEl);
+      wrap.appendChild(numEl);
       wrap.appendChild(valueEl);
       row.appendChild(wrap);
       container.appendChild(row);
@@ -1493,10 +1552,12 @@
       //
       // Règle générale, celle qui gouvernait déjà la poignée : ne jamais
       // réécrire ce que l'utilisateur est en train de régler à la main.
-      const held = !!inputEl && document.activeElement === inputEl;
+      const numEl = document.querySelector(`input[data-key="${dataKey}-num"]`);
+      const held = (!!inputEl && document.activeElement === inputEl) || (!!numEl && document.activeElement === numEl);
       if (inputEl && !held) inputEl.value = String(value);
       const valueEl = document.querySelector(`[data-key="${dataKey}-value"]`);
-      if (valueEl && !held) valueEl.textContent = valueLabel(value);
+      if (numEl && numEl._ecrire) { if (!held) numEl._ecrire(value); }
+      else if (valueEl && !held) valueEl.textContent = valueLabel(value);
     }
 
     // Reflete l'état d'une CASE dans son `data-key`, sans reconstruire le DOM.

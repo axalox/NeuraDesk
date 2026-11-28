@@ -6027,6 +6027,25 @@ mod tests {
         assert_eq!(vues, 21, "nombre de rangées de boutons dans la page (l'ÉCRAN des mascottes, le 2026-11-28 ; le MODE de défilement de l'éditeur, puis celui des barres gauche et droite, le 2026-11-25 ; le STYLE des super-héros, puis leur ANIMATION, le 2026-11-23 ; la LANGUE, le 2026-11-15 ; la texture de l'interface, puis celle des terminaux, le 2026-10-15 ; la couleur des ombres, le 2026-10-19 ; les coins du centre de la barre du haut, le 2026-10-31 ; les quatre formes des effets de fenêtres RETIRÉES le 2026-11-22 ; le PROFIL de performances, le 2026-11-11 ; la CARTE GRAPHIQUE, le 2026-11-14)");
     }
 
+    /// ⭐ **UN CHAMP NUMÉRIQUE À CÔTÉ DE CHAQUE CURSEUR** (DEMANDE EXPLICITE 2026-11-28 : « entrer des valeurs directement à côté des curseurs de
+    /// réglages, qui respectent les limites des curseurs »). Il est créé par `slider()` — donc pour TOUS les curseurs — et rafraîchi par
+    /// `updateSlider()` ; la saisie est bornée (`clampToSlider`) puis rejouée comme un déplacement de poignée, sans second chemin d'envoi.
+    #[test]
+    fn chaque_curseur_a_un_champ_numerique_borne() {
+        const PAGE: &str = include_str!("../../assets/popups/settings.html");
+        let slider = PAGE.split("function slider(container").nth(1).and_then(|r| r.split("const ICON_GAP_BARRES").next()).expect("slider()");
+        for attendu in ["slider-num", "clampToSlider(", "dispatchEvent(new Event(\"input\"", "dispatchEvent(new Event(\"change\"", "numEl.min", "numEl.max"] {
+            assert!(slider.contains(attendu), "slider() n'a plus {attendu}");
+        }
+        let maj = PAGE.split("function updateSlider(").nth(1).and_then(|r| r.split("function ").next()).expect("updateSlider()");
+        assert!(maj.contains("-num") && maj.contains("_ecrire"), "updateSlider() ne rafraîchit plus le champ numérique");
+        // La saisie ne doit jamais être réécrite pendant qu'on tape : la garde couvre le champ comme la poignée.
+        assert!(maj.contains("document.activeElement === numEl"), "le champ numérique en cours de saisie serait réécrit");
+        // Chaque curseur passe par `slider()` (aucun ne se fabrique à la main avec type: "range" ailleurs).
+        let hors = PAGE.matches("type: \"range\"").count();
+        assert_eq!(hors, 2, "un curseur est construit hors de slider() : il n'aurait pas de champ numérique ({hors} occurrences)");
+    }
+
     #[test]
     fn les_curseurs_du_degrage_sont_tous_dans_la_page() {
         const PAGE: &str = include_str!("../../assets/popups/settings.html");
