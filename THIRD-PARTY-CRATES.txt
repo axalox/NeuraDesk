@@ -9,7 +9,7 @@ mention des licences MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
 CDLA-Permissive-2.0 et bzip2-1.0.6 de ces paquets.
 
 
-Liste générée depuis Cargo.lock — 338 paquets.
+Liste générée depuis Cargo.lock — 340 paquets.
 
 PAQUET · VERSION · LICENCE DÉCLARÉE
   adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0
@@ -24,9 +24,9 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   anstyle-parse 1.0.0 — MIT OR Apache-2.0
   anstyle-query 1.1.5 — MIT OR Apache-2.0
   anstyle-wincon 3.0.11 — MIT OR Apache-2.0
-  anyhow 1.0.104 — MIT OR Apache-2.0
+  anyhow 1.0.105 — MIT OR Apache-2.0
   argon2 0.6.0 — MIT OR Apache-2.0
-  arrayvec 0.7.8 — MIT OR Apache-2.0
+  arrayvec 0.7.9 — MIT OR Apache-2.0
   autocfg 1.5.1 — Apache-2.0 OR MIT
   base16ct 1.0.0 — Apache-2.0 OR MIT
   base64 0.23.1 — MIT OR Apache-2.0
@@ -43,10 +43,10 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   bytemuck 1.25.2 — Zlib OR Apache-2.0 OR MIT
   byteorder 1.5.0 — Unlicense OR MIT
   byteorder-lite 0.1.0 — Unlicense OR MIT
-  bytes 1.12.1 — MIT
+  bytes 1.12.2 — MIT
   bzip2 0.6.1 — MIT OR Apache-2.0
   cbc 0.2.1 — MIT OR Apache-2.0
-  cc 1.11.2 — MIT OR Apache-2.0
+  cc 1.12.0 — MIT OR Apache-2.0
   cef 151.8.1+151.3.24 — Apache-2.0 OR MIT
   cef-dll-sys 151.8.1+151.3.24 — Apache-2.0 OR MIT
   cfg-if 1.0.5 — MIT OR Apache-2.0
@@ -54,23 +54,23 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   chacha20 0.10.2 — MIT OR Apache-2.0
   chrono 0.4.45 — MIT OR Apache-2.0
   cipher 0.5.2 — MIT OR Apache-2.0
-  clap 4.6.7 — MIT OR Apache-2.0
-  clap_builder 4.6.7 — MIT OR Apache-2.0
-  clap_derive 4.6.7 — MIT OR Apache-2.0
-  clap_lex 1.1.1 — MIT OR Apache-2.0
+  clap 4.6.10 — MIT OR Apache-2.0
+  clap_builder 4.6.10 — MIT OR Apache-2.0
+  clap_derive 4.6.9 — MIT OR Apache-2.0
+  clap_lex 1.1.2 — MIT OR Apache-2.0
   cmake 0.1.58 — MIT OR Apache-2.0
   cmov 0.5.4 — Apache-2.0 OR MIT
   codespan-reporting 0.13.1 — Apache-2.0
   colorchoice 1.0.5 — MIT OR Apache-2.0
   console 0.16.6 — MIT
   const-oid 0.10.3 — Apache-2.0 OR MIT
-  constant_time_eq 0.6.1 — CC0-1.0 OR MIT-0 OR Apache-2.0
-  cookie 0.18.2 — MIT OR Apache-2.0
+  constant_time_eq 0.6.2 — CC0-1.0 OR MIT-0 OR Apache-2.0
+  cookie 0.18.3 — MIT OR Apache-2.0
   cookie_store 0.22.1 — MIT OR Apache-2.0
   core-foundation-sys 0.8.7 — MIT OR Apache-2.0
   cpubits 0.1.1 — MIT OR Apache-2.0
   cpufeatures 0.3.1 — MIT OR Apache-2.0
-  crc32fast 1.5.5 — MIT OR Apache-2.0
+  crc32fast 1.5.6 — MIT OR Apache-2.0
   crossbeam-utils 0.8.23 — MIT OR Apache-2.0
   crunchy 0.2.4 — MIT
   crypto-bigint 0.7.11 — Apache-2.0 OR MIT
@@ -78,7 +78,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   crypto-primes 0.7.2 — Apache-2.0 OR MIT
   ctr 0.10.1 — MIT OR Apache-2.0
   ctutils 0.4.8 — Apache-2.0 OR MIT
-  curve25519-dalek 5.0.0 — BSD-3-Clause
+  curve25519-dalek 5.1.0 — BSD-3-Clause
   curve25519-dalek-derive 0.1.1 — MIT/Apache-2.0
   dashmap 6.2.1 — MIT
   data-encoding 2.11.1 — MIT
@@ -102,11 +102,11 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   fdeflate 0.3.7 — MIT OR Apache-2.0
   ff 0.14.0 — MIT/Apache-2.0
   fiat-crypto 0.3.0 — MIT OR Apache-2.0 OR BSD-1-Clause
-  filetime 0.2.29 — MIT/Apache-2.0
-  find-msvc-tools 0.1.15 — MIT OR Apache-2.0
+  filetime 0.2.30 — MIT/Apache-2.0
+  find-msvc-tools 0.1.16 — MIT OR Apache-2.0
   flate2 1.1.11 — MIT OR Apache-2.0
   foldhash 0.2.0 — Zlib
-  form_urlencoded 1.2.2 — MIT OR Apache-2.0
+  form_urlencoded 1.2.3 — MIT OR Apache-2.0
   fs-err 3.3.2 — MIT OR Apache-2.0
   futures 0.3.34 — MIT OR Apache-2.0
   futures-channel 0.3.34 — MIT OR Apache-2.0
@@ -117,15 +117,14 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   futures-sink 0.3.34 — MIT OR Apache-2.0
   futures-task 0.3.34 — MIT OR Apache-2.0
   futures-util 0.3.34 — MIT OR Apache-2.0
-  generic-array 1.4.5 — MIT
   getrandom 0.2.17 — MIT OR Apache-2.0
   getrandom 0.4.3 — MIT OR Apache-2.0
   ghash 0.6.0 — Apache-2.0 OR MIT
-  gloo-timers 0.4.0 — MIT OR Apache-2.0
+  gloo-timers 0.4.1 — MIT OR Apache-2.0
   group 0.14.0 — MIT/Apache-2.0
   half 2.7.1 — MIT OR Apache-2.0
   hashbrown 0.14.5 — MIT OR Apache-2.0
-  hashbrown 0.17.1 — MIT OR Apache-2.0
+  hashbrown 0.17.2 — MIT OR Apache-2.0
   heck 0.5.0 — MIT OR Apache-2.0
   hex 0.4.3 — MIT OR Apache-2.0
   hex-literal 1.1.0 — MIT OR Apache-2.0
@@ -146,6 +145,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   idna 1.1.0 — MIT OR Apache-2.0
   idna_adapter 1.2.2 — Apache-2.0 OR MIT
   image 0.25.10 — MIT OR Apache-2.0
+  image-webp 0.2.4 — MIT OR Apache-2.0
   indexmap 2.14.2 — Apache-2.0 OR MIT
   indicatif 0.18.6 — MIT
   inout 0.2.6 — MIT OR Apache-2.0
@@ -154,13 +154,13 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   js-sys 0.3.107 — MIT OR Apache-2.0
   keccak 0.2.2 — Apache-2.0 OR MIT
   kem 0.3.0 — Apache-2.0 OR MIT
-  libbz2-rs-sys 0.2.6 — bzip2-1.0.6
+  libbz2-rs-sys 0.2.7 — bzip2-1.0.6
   libc 0.2.191 — MIT OR Apache-2.0
   libloading 0.9.1 — ISC
   libm 0.2.16 — MIT
   linux-raw-sys 0.12.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   litemap 0.8.3 — Unicode-3.0
-  litrs 1.0.1 — MIT OR Apache-2.0
+  litrs 1.1.0 — MIT OR Apache-2.0
   lock_api 0.4.14 — MIT OR Apache-2.0
   log 0.4.35 — MIT OR Apache-2.0
   md5 0.8.1 — Apache-2.0 OR MIT
@@ -173,7 +173,8 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   moxcms 0.8.1 — BSD-3-Clause OR Apache-2.0
   naga 30.0.2 — MIT OR Apache-2.0
   naga-types 30.0.2 — MIT OR Apache-2.0
-  nix 0.31.3 — MIT
+  nix 0.31.4 — MIT
+  nix 0.32.0 — MIT
   num-bigint 0.5.1 — MIT OR Apache-2.0
   num-conv 0.2.2 — MIT OR Apache-2.0
   num-integer 0.1.47 — MIT OR Apache-2.0
@@ -192,8 +193,8 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   pem-rfc7468 1.0.0 — Apache-2.0 OR MIT
   percent-encoding 2.3.2 — MIT OR Apache-2.0
   phc 0.6.1 — Apache-2.0 OR MIT
-  pin-project-lite 0.2.17 — Apache-2.0 OR MIT
-  pkcs1 0.8.0-rc.4 — Apache-2.0 OR MIT
+  pin-project-lite 0.2.18 — Apache-2.0 OR MIT
+  pkcs1 0.8.0 — Apache-2.0 OR MIT
   pkcs5 0.8.1 — Apache-2.0 OR MIT
   pkcs8 0.11.0 — Apache-2.0 OR MIT
   png 0.18.1 — MIT OR Apache-2.0
@@ -208,18 +209,19 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   proc-macro2 1.0.107 — MIT OR Apache-2.0
   pxfm 0.1.30 — BSD-3-Clause OR Apache-2.0
   qrcode 0.14.1 — MIT OR Apache-2.0
+  quick-error 2.0.1 — MIT/Apache-2.0
   quote 1.0.47 — MIT OR Apache-2.0
   r-efi 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
-  rand 0.10.3 — MIT OR Apache-2.0
+  rand 0.10.4 — MIT OR Apache-2.0
   rand_core 0.10.1 — MIT OR Apache-2.0
   redox_syscall 0.5.18 — MIT
-  regex 1.13.1 — MIT OR Apache-2.0
-  regex-automata 0.4.18 — MIT OR Apache-2.0
-  regex-syntax 0.8.11 — MIT OR Apache-2.0
+  regex 1.13.2 — MIT OR Apache-2.0
+  regex-automata 0.4.19 — MIT OR Apache-2.0
+  regex-syntax 0.8.12 — MIT OR Apache-2.0
   rfc6979 0.6.0 — Apache-2.0 OR MIT
   ring 0.17.14 — Apache-2.0 AND ISC
-  rsa 0.10.0-rc.18 — MIT OR Apache-2.0
-  russh 0.65.1 — Apache-2.0
+  rsa 0.10.0 — MIT OR Apache-2.0
+  russh 0.65.4 — Apache-2.0
   russh-cryptovec 0.62.0 — Apache-2.0
   russh-sftp 3.0.1 — Apache-2.0
   russh-util 0.52.0 — Apache-2.0
@@ -244,20 +246,20 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   serdect 0.4.3 — Apache-2.0 OR MIT
   sha1 0.11.0 — MIT OR Apache-2.0
   sha1_smol 1.0.1 — BSD-3-Clause
-  sha2 0.11.1 — MIT OR Apache-2.0
+  sha2 0.11.2 — MIT OR Apache-2.0
   sha3 0.12.0 — MIT OR Apache-2.0
   shake 0.1.0 — MIT OR Apache-2.0
   shlex 2.0.1 — MIT OR Apache-2.0
   signature 3.0.0 — Apache-2.0 OR MIT
   simd-adler32 0.3.10 — MIT
   slab 0.4.12 — MIT
-  smallvec 1.16.5 — MIT OR Apache-2.0
+  smallvec 1.16.6 — MIT OR Apache-2.0
   socket2 0.6.5 — MIT OR Apache-2.0
   spki 0.8.1 — Apache-2.0 OR MIT
   sponge-cursor 0.1.0 — MIT OR Apache-2.0
   ssh-cipher 0.3.0 — Apache-2.0 OR MIT
   ssh-encoding 0.3.0 — Apache-2.0 OR MIT
-  ssh-key 0.7.0-rc.11 — Apache-2.0 OR MIT
+  ssh-key 0.7.0-rc.12 — Apache-2.0 OR MIT
   stable_deref_trait 1.2.1 — MIT OR Apache-2.0
   static_assertions 1.1.0 — MIT OR Apache-2.0
   steam-vdf-parser 0.1.2 — MIT OR Apache-2.0
@@ -276,9 +278,9 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   tokio 1.54.1 — MIT
   tokio-macros 2.7.2 — MIT
   tokio-util 0.7.20 — MIT
-  toml 1.2.1+spec-1.1.0 — MIT OR Apache-2.0
+  toml 1.2.3+spec-1.1.0 — MIT OR Apache-2.0
   toml_datetime 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
-  toml_parser 1.1.5+spec-1.1.0 — MIT OR Apache-2.0
+  toml_parser 1.1.7+spec-1.1.0 — MIT OR Apache-2.0
   toml_writer 1.2.0+spec-1.1.0 — MIT OR Apache-2.0
   typed-path 0.13.0 — MIT OR Apache-2.0
   typenum 1.20.1 — MIT OR Apache-2.0
@@ -290,7 +292,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   untrusted 0.9.0 — ISC
   ureq 3.5.2 — MIT OR Apache-2.0
   ureq-proto 0.7.1 — MIT OR Apache-2.0
-  url 2.5.8 — MIT OR Apache-2.0
+  url 2.5.9 — MIT OR Apache-2.0
   utf8-zero 0.8.1 — MIT OR Apache-2.0
   utf8_iter 1.1.0 — Apache-2.0 OR MIT
   utf8parse 0.2.2 — Apache-2.0 OR MIT
@@ -336,17 +338,17 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   xattr 1.7.0 — MIT OR Apache-2.0
   yoke 0.8.4 — Unicode-3.0
   yoke-derive 0.8.4 — Unicode-3.0
-  zerocopy 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT
-  zerocopy-derive 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT
+  zerocopy 0.8.66 — BSD-2-Clause OR Apache-2.0 OR MIT
+  zerocopy-derive 0.8.66 — BSD-2-Clause OR Apache-2.0 OR MIT
   zerofrom 0.1.8 — Unicode-3.0
   zerofrom-derive 0.1.8 — Unicode-3.0
-  zeroize 1.9.1 — Apache-2.0 OR MIT
+  zeroize 1.9.2 — Apache-2.0 OR MIT
   zeroize_derive 1.5.0 — Apache-2.0 OR MIT
   zerotrie 0.2.5 — Unicode-3.0
   zerovec 0.11.9 — Unicode-3.0
   zerovec-derive 0.11.7 — Unicode-3.0
-  zip 9.5.1 — MIT
-  zlib-rs 0.6.8 — Zlib
+  zip 9.9.0 — MIT
+  zlib-rs 0.6.9 — Zlib
   zmij 1.0.23 — MIT
   zune-core 0.5.3 — MIT OR Apache-2.0 OR Zlib
   zune-jpeg 0.5.15 — MIT OR Apache-2.0 OR Zlib
@@ -585,7 +587,7 @@ limitations under the License.
 
 --- Texte L3 ---
 
-Employé par : adler2 2.0.1, anyhow 1.0.104, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, fs-err 3.3.2, group 0.14.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.17, portable-atomic 1.15.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.10.0-rc.18, rustc-hash 1.1.0, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, zmij 1.0.23
+Employé par : adler2 2.0.1, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, fs-err 3.3.2, group 0.14.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.18, portable-atomic 1.15.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.10.0, rustc-hash 1.1.0, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, zmij 1.0.23
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -615,7 +617,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L4 ---
 
-Employé par : aead 0.6.1, aes 0.9.4, aes-gcm 0.11.1, argon2 0.6.0, base16ct 1.0.0, base64ct 1.8.3, blake2 0.11.0, block-buffer 0.12.1, block-padding 0.4.2, blowfish 0.10.0, cbc 0.2.1, chacha20 0.10.2, cipher 0.5.2, const-oid 0.10.3, cpubits 0.1.1, cpufeatures 0.3.1, crypto-bigint 0.7.11, crypto-common 0.2.2, ctr 0.10.1, der 0.8.3, digest 0.11.3, elliptic-curve 0.14.3, ghash 0.6.0, hex-literal 1.1.0, hkdf 0.13.0, hmac 0.13.0, hybrid-array 0.4.15, inout 0.2.6, keccak 0.2.2, ml-kem 0.3.4, module-lattice 0.2.4, p256 0.14.0, p384 0.14.0, p521 0.14.0, password-hash 0.6.1, pbkdf2 0.13.0, pem-rfc7468 1.0.0, phc 0.6.1, pkcs1 0.8.0-rc.4, pkcs5 0.8.1, pkcs8 0.11.0, poly1305 0.9.1, polyval 0.7.3, primefield 0.14.0, primeorder 0.14.0, salsa20 0.11.0, scrypt 0.12.0, sec1 0.8.1, sha1 0.11.0, sha2 0.11.1, sha3 0.12.0, shake 0.1.0, signature 3.0.0, spki 0.8.1, sponge-cursor 0.1.0, ssh-cipher 0.3.0, ssh-encoding 0.3.0, ssh-key 0.7.0-rc.11, universal-hash 0.6.1, wnaf 0.14.1
+Employé par : aead 0.6.1, aes 0.9.4, aes-gcm 0.11.1, argon2 0.6.0, base16ct 1.0.0, base64ct 1.8.3, blake2 0.11.0, block-buffer 0.12.1, block-padding 0.4.2, blowfish 0.10.0, cbc 0.2.1, chacha20 0.10.2, cipher 0.5.2, const-oid 0.10.3, cpubits 0.1.1, cpufeatures 0.3.1, crypto-bigint 0.7.11, crypto-common 0.2.2, ctr 0.10.1, der 0.8.3, digest 0.11.3, elliptic-curve 0.14.3, ghash 0.6.0, hex-literal 1.1.0, hkdf 0.13.0, hmac 0.13.0, hybrid-array 0.4.15, inout 0.2.6, keccak 0.2.2, ml-kem 0.3.4, module-lattice 0.2.4, p256 0.14.0, p384 0.14.0, p521 0.14.0, password-hash 0.6.1, pbkdf2 0.13.0, pem-rfc7468 1.0.0, phc 0.6.1, pkcs1 0.8.0, pkcs5 0.8.1, pkcs8 0.11.0, poly1305 0.9.1, polyval 0.7.3, primefield 0.14.0, primeorder 0.14.0, salsa20 0.11.0, scrypt 0.12.0, sec1 0.8.1, sha1 0.11.0, sha2 0.11.2, sha3 0.12.0, shake 0.1.0, signature 3.0.0, spki 0.8.1, sponge-cursor 0.1.0, ssh-cipher 0.3.0, ssh-encoding 0.3.0, ssh-key 0.7.0-rc.12, universal-hash 0.6.1, wnaf 0.14.1
 
 ```
 Apache License
@@ -1076,7 +1078,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --- Texte L14 ---
 
-Employé par : anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, colorchoice 1.0.5, cookie_store 0.22.1, crc32fast 1.5.5, hex 0.4.3, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2
+Employé par : anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, colorchoice 1.0.5, cookie_store 0.22.1, crc32fast 1.5.6, hex 0.4.3, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, quick-error 2.0.1
 
 ```
 Apache License
@@ -1284,7 +1286,7 @@ Apache License
 
 --- Texte L15 ---
 
-Employé par : anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.7, clap_builder 4.6.7, clap_derive 4.6.7, clap_lex 1.1.1, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 1.1.3, toml 1.2.1+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.5+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
+Employé par : anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.10, clap_builder 4.6.10, clap_derive 4.6.9, clap_lex 1.1.2, colorchoice 1.0.5, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -1310,7 +1312,7 @@ SOFTWARE.
 
 --- Texte L16 ---
 
-Employé par : anyhow 1.0.104, constant_time_eq 0.6.1, itoa 1.0.19, libc 0.2.191, litrs 1.0.1, proc-macro2 1.0.107, quote 1.0.47, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, utf8parse 0.2.2
+Employé par : anyhow 1.0.105, constant_time_eq 0.6.2, itoa 1.0.19, libc 0.2.191, litrs 1.1.0, proc-macro2 1.0.107, quote 1.0.47, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, utf8parse 0.2.2
 
 ```
 Apache License
@@ -1493,7 +1495,7 @@ END OF TERMS AND CONDITIONS
 
 --- Texte L17 ---
 
-Employé par : argon2 0.6.0, crypto-bigint 0.7.11, phc 0.6.1, pkcs5 0.8.1, scrypt 0.12.0, sec1 0.8.1, spki 0.8.1, ssh-encoding 0.3.0, ssh-key 0.7.0-rc.11
+Employé par : argon2 0.6.0, crypto-bigint 0.7.11, phc 0.6.1, pkcs1 0.8.0, pkcs5 0.8.1, scrypt 0.12.0, sec1 0.8.1, spki 0.8.1, ssh-encoding 0.3.0, ssh-key 0.7.0-rc.12
 
 ```
 Copyright (c) 2021-2026 The RustCrypto Project Developers
@@ -1525,7 +1527,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L18 ---
 
-Employé par : arrayvec 0.7.8, autocfg 1.5.1, base64 0.23.1, bcrypt-pbkdf 0.11.0, bitflags 2.13.2, bumpalo 3.20.4, bzip2 0.6.1, cc 1.11.2, cfg-if 1.0.5, cmake 0.1.58, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, equivalent 1.0.3, errno 0.3.15, ff 0.14.0, filetime 0.2.29, find-msvc-tools 0.1.15, flate2 1.1.11, form_urlencoded 1.2.2, fs-err 3.3.2, group 0.14.0, hashbrown 0.14.5, hashbrown 0.17.1, heck 0.5.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, js-sys 0.3.107, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rsa 0.10.0-rc.18, rustc-hash 1.1.0, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, smallvec 1.16.5, socket2 0.6.5, stable_deref_trait 1.2.1, tar 0.4.46, unicode-width 0.2.3, unicode-xid 0.2.6, url 2.5.8, version_check 0.9.5, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, xattr 1.7.0
+Employé par : arrayvec 0.7.9, autocfg 1.5.1, base64 0.23.1, bcrypt-pbkdf 0.11.0, bitflags 2.13.2, bumpalo 3.20.4, bzip2 0.6.1, cc 1.12.0, cfg-if 1.0.5, cmake 0.1.58, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, equivalent 1.0.3, errno 0.3.15, ff 0.14.0, filetime 0.2.30, find-msvc-tools 0.1.16, flate2 1.1.11, form_urlencoded 1.2.3, fs-err 3.3.2, group 0.14.0, hashbrown 0.14.5, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, js-sys 0.3.107, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rsa 0.10.0, rustc-hash 1.1.0, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, tar 0.4.46, unicode-width 0.2.3, unicode-xid 0.2.6, url 2.5.9, version_check 0.9.5, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, xattr 1.7.0
 
 ```
 Apache License
@@ -1733,7 +1735,7 @@ limitations under the License.
 
 --- Texte L19 ---
 
-Employé par : arrayvec 0.7.8
+Employé par : arrayvec 0.7.9
 
 ```
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
@@ -2196,7 +2198,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L28 ---
 
-Employé par : bitflags 2.13.2, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11
+Employé par : bitflags 2.13.2, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -2460,7 +2462,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 --- Texte L36 ---
 
-Employé par : bytes 1.12.1
+Employé par : bytes 1.12.2
 
 ```
 Copyright (c) 2018 Carl Lerche
@@ -2557,7 +2559,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L39 ---
 
-Employé par : cc 1.11.2, cfg-if 1.0.5, cmake 0.1.58, filetime 0.2.29, find-msvc-tools 0.1.15, js-sys 0.3.107, socket2 0.6.5, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130
+Employé par : cc 1.12.0, cfg-if 1.0.5, cmake 0.1.58, filetime 0.2.30, find-msvc-tools 0.1.16, js-sys 0.3.107, socket2 0.6.5, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -2916,7 +2918,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L44 ---
 
-Employé par : clap 4.6.7, clap_builder 4.6.7, clap_derive 4.6.7, clap_lex 1.1.1, serde_spanned 1.1.3, toml 1.2.1+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.5+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
+Employé par : clap 4.6.10, clap_builder 4.6.10, clap_derive 4.6.9, clap_lex 1.1.2, serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
 
 ```
 Apache License
@@ -3124,7 +3126,7 @@ Apache License
 
 --- Texte L45 ---
 
-Employé par : cmov 0.5.4, codespan-reporting 0.13.1, crypto-primes 0.7.2, ctutils 0.4.8, encode_unicode 1.0.0, qrcode 0.14.1, russh-sftp 3.0.1, serdect 0.4.3, static_assertions 1.1.0, ureq 3.5.2, ureq-proto 0.7.1, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.1, zeroize_derive 1.5.0, zune-core 0.5.3, zune-jpeg 0.5.15
+Employé par : cmov 0.5.4, codespan-reporting 0.13.1, crypto-primes 0.7.2, ctutils 0.4.8, encode_unicode 1.0.0, qrcode 0.14.1, russh-sftp 3.0.1, serdect 0.4.3, static_assertions 1.1.0, ureq 3.5.2, ureq-proto 0.7.1, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.3, zune-jpeg 0.5.15
 
 ```
 Apache License
@@ -3424,7 +3426,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L49 ---
 
-Employé par : constant_time_eq 0.6.1
+Employé par : constant_time_eq 0.6.2
 
 ```
 Creative Commons Legal Code
@@ -3552,7 +3554,7 @@ express Statement of Purpose.
 
 --- Texte L50 ---
 
-Employé par : constant_time_eq 0.6.1
+Employé par : constant_time_eq 0.6.2
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a
@@ -3573,7 +3575,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --- Texte L51 ---
 
-Employé par : cookie 0.18.2
+Employé par : cookie 0.18.3
 
 ```
 Apache License
@@ -3782,7 +3784,7 @@ limitations under the License.
 
 --- Texte L52 ---
 
-Employé par : cookie 0.18.2
+Employé par : cookie 0.18.3
 
 ```
 Copyright (c) 2017 Sergio Benitez
@@ -3907,7 +3909,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L56 ---
 
-Employé par : crc32fast 1.5.5
+Employé par : crc32fast 1.5.6
 
 ```
 MIT License
@@ -4075,11 +4077,12 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L62 ---
 
-Employé par : curve25519-dalek 5.0.0
+Employé par : curve25519-dalek 5.1.0
 
 ```
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -5233,7 +5236,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L81 ---
 
-Employé par : fdeflate 0.3.7, half 2.7.1, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.17, portable-atomic 1.15.0, time 0.3.55, time-core 0.1.9, time-macros 0.2.32
+Employé par : fdeflate 0.3.7, half 2.7.1, image 0.25.10, image-webp 0.2.4, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.18, portable-atomic 1.15.0, time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 
 ```
 Apache License
@@ -5416,7 +5419,7 @@ Apache License
 
 --- Texte L82 ---
 
-Employé par : fdeflate 0.3.7, image 0.25.10
+Employé par : fdeflate 0.3.7, image 0.25.10, image-webp 0.2.4
 
 ```
 MIT License
@@ -5614,7 +5617,7 @@ the following restrictions:
 
 --- Texte L89 ---
 
-Employé par : form_urlencoded 1.2.2
+Employé par : form_urlencoded 1.2.3
 
 ```
 Copyright (c) 2013-2016 The rust-url developers
@@ -5888,34 +5891,6 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L92 ---
 
-Employé par : generic-array 1.4.5
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2015 Bartłomiej Kamiński
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
---- Texte L93 ---
-
 Employé par : getrandom 0.2.17, getrandom 0.4.3
 
 ```
@@ -6122,7 +6097,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L94 ---
+--- Texte L93 ---
 
 Employé par : getrandom 0.2.17
 
@@ -6155,7 +6130,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L95 ---
+--- Texte L94 ---
 
 Employé par : getrandom 0.4.3
 
@@ -6188,7 +6163,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L96 ---
+--- Texte L95 ---
 
 Employé par : half 2.7.1
 
@@ -6214,9 +6189,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L97 ---
+--- Texte L96 ---
 
-Employé par : hashbrown 0.14.5, hashbrown 0.17.1
+Employé par : hashbrown 0.14.5, hashbrown 0.17.2
 
 ```
 Copyright (c) 2016 Amanieu d'Antras
@@ -6246,7 +6221,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L98 ---
+--- Texte L97 ---
 
 Employé par : heck 0.5.0, unicode-width 0.2.3, unicode-xid 0.2.6
 
@@ -6278,7 +6253,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L99 ---
+--- Texte L98 ---
 
 Employé par : hex 0.4.3
 
@@ -6305,7 +6280,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L100 ---
+--- Texte L99 ---
 
 Employé par : hex-literal 1.1.0
 
@@ -6338,7 +6313,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L101 ---
+--- Texte L100 ---
 
 Employé par : hkdf 0.13.0
 
@@ -6371,7 +6346,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L102 ---
+--- Texte L101 ---
 
 Employé par : hmac 0.13.0
 
@@ -6403,7 +6378,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L103 ---
+--- Texte L102 ---
 
 Employé par : http 1.5.0
 
@@ -6611,7 +6586,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L104 ---
+--- Texte L103 ---
 
 Employé par : http 1.5.0
 
@@ -6643,7 +6618,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L105 ---
+--- Texte L104 ---
 
 Employé par : httparse 1.10.1
 
@@ -6669,7 +6644,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L106 ---
+--- Texte L105 ---
 
 Employé par : iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 
@@ -6877,7 +6852,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L107 ---
+--- Texte L106 ---
 
 Employé par : iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 
@@ -6909,7 +6884,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L108 ---
+--- Texte L107 ---
 
 Employé par : icu_collections 2.4.0, icu_locale_core 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
 
@@ -6962,9 +6937,9 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
---- Texte L109 ---
+--- Texte L108 ---
 
-Employé par : idna 1.1.0, percent-encoding 2.3.2, url 2.5.8
+Employé par : idna 1.1.0, percent-encoding 2.3.2, url 2.5.9
 
 ```
 Copyright (c) 2013-2025 The rust-url developers
@@ -6994,7 +6969,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L110 ---
+--- Texte L109 ---
 
 Employé par : idna_adapter 1.2.2
 
@@ -7026,7 +7001,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L111 ---
+--- Texte L110 ---
 
 Employé par : indexmap 2.14.2
 
@@ -7058,7 +7033,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L112 ---
+--- Texte L111 ---
 
 Employé par : inout 0.2.6
 
@@ -7091,9 +7066,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L113 ---
+--- Texte L112 ---
 
-Employé par : keccak 0.2.2, zeroize 1.9.1
+Employé par : keccak 0.2.2, zeroize 1.9.2
 
 ```
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -7123,7 +7098,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L114 ---
+--- Texte L113 ---
 
 Employé par : kem 0.3.0
 
@@ -7143,9 +7118,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L115 ---
+--- Texte L114 ---
 
-Employé par : libbz2-rs-sys 0.2.6
+Employé par : libbz2-rs-sys 0.2.7
 
 ```
 --------------------------------------------------------------------------
@@ -7197,7 +7172,7 @@ bzip2/libbzip2 version 1.1.0 of 6 September 2010
 --------------------------------------------------------------------------
 ```
 
---- Texte L116 ---
+--- Texte L115 ---
 
 Employé par : libc 0.2.191
 
@@ -7229,7 +7204,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L117 ---
+--- Texte L116 ---
 
 Employé par : libloading 0.9.1
 
@@ -7248,7 +7223,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
---- Texte L118 ---
+--- Texte L117 ---
 
 Employé par : libm 0.2.16
 
@@ -7513,9 +7488,9 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ```
 
---- Texte L119 ---
+--- Texte L118 ---
 
-Employé par : litrs 1.0.1
+Employé par : litrs 1.1.0
 
 ```
 Copyright (c) 2020 Project Developers
@@ -7545,7 +7520,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L120 ---
+--- Texte L119 ---
 
 Employé par : lock_api 0.4.14, parking_lot_core 0.9.12, rustc_version 0.4.1
 
@@ -7577,7 +7552,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L121 ---
+--- Texte L120 ---
 
 Employé par : md5 0.8.1
 
@@ -7633,7 +7608,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 ```
 
---- Texte L122 ---
+--- Texte L121 ---
 
 Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
 
@@ -7645,6 +7620,37 @@ Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
 Copyright (c) 2017 Frommi
 Copyright (c) 2017-2024 oyvindln
 
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+--- Texte L122 ---
+
+Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
+
+```
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -7670,37 +7676,6 @@ SOFTWARE.
 Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
 
 ```
-MIT License
-
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-Copyright (c) 2017 Frommi
-Copyright (c) 2017-2024 oyvindln
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
---- Texte L124 ---
-
-Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
-
-```
 Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
 Copyright (c) 2020 Frommi
@@ -7717,7 +7692,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
---- Texte L125 ---
+--- Texte L124 ---
 
 Employé par : mio 1.2.5
 
@@ -7743,7 +7718,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L126 ---
+--- Texte L125 ---
 
 Employé par : ml-kem 0.3.4, module-lattice 0.2.4
 
@@ -7769,7 +7744,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L127 ---
+--- Texte L126 ---
 
 Employé par : moxcms 0.8.1, pxfm 0.1.30
 
@@ -7977,7 +7952,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L128 ---
+--- Texte L127 ---
 
 Employé par : moxcms 0.8.1, pxfm 0.1.30
 
@@ -8010,9 +7985,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L129 ---
+--- Texte L128 ---
 
-Employé par : nix 0.31.3
+Employé par : nix 0.31.4, nix 0.32.0
 
 ```
 The MIT License (MIT)
@@ -8038,7 +8013,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L130 ---
+--- Texte L129 ---
 
 Employé par : num-conv 0.2.2
 
@@ -8064,7 +8039,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L131 ---
+--- Texte L130 ---
 
 Employé par : p384 0.14.0
 
@@ -8096,7 +8071,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L132 ---
+--- Texte L131 ---
 
 Employé par : pbkdf2 0.13.0
 
@@ -8129,9 +8104,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L133 ---
+--- Texte L132 ---
 
-Employé par : pem-rfc7468 1.0.0, pkcs1 0.8.0-rc.4
+Employé par : pem-rfc7468 1.0.0
 
 ```
 Copyright (c) 2021-2025 The RustCrypto Project Developers
@@ -8161,7 +8136,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L134 ---
+--- Texte L133 ---
 
 Employé par : png 0.18.1
 
@@ -8193,7 +8168,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L135 ---
+--- Texte L134 ---
 
 Employé par : poly1305 0.9.1
 
@@ -8225,7 +8200,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L136 ---
+--- Texte L135 ---
 
 Employé par : powerfmt 0.2.1
 
@@ -8433,7 +8408,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L137 ---
+--- Texte L136 ---
 
 Employé par : powerfmt 0.2.1
 
@@ -8459,7 +8434,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L138 ---
+--- Texte L137 ---
 
 Employé par : pp-rs 0.2.1
 
@@ -8495,7 +8470,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L139 ---
+--- Texte L138 ---
 
 Employé par : primefield 0.14.0
 
@@ -8527,7 +8502,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L140 ---
+--- Texte L139 ---
 
 Employé par : primeorder 0.14.0
 
@@ -8559,7 +8534,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L141 ---
+--- Texte L140 ---
 
 Employé par : qrcode 0.14.1
 
@@ -8584,9 +8559,35 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+--- Texte L141 ---
+
+Employé par : quick-error 2.0.1
+
+```
+Copyright (c) 2015 The quick-error Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 --- Texte L142 ---
 
-Employé par : rand 0.10.3
+Employé par : rand 0.10.4
 
 ```
 Apache License
@@ -8769,7 +8770,7 @@ END OF TERMS AND CONDITIONS
 
 --- Texte L143 ---
 
-Employé par : rand 0.10.3
+Employé par : rand 0.10.4
 
 ```
 Copyright 2018 Developers of the Rand project
@@ -9784,7 +9785,7 @@ SOFTWARE.
 
 --- Texte L158 ---
 
-Employé par : sha1 0.11.0, sha2 0.11.1
+Employé par : sha1 0.11.0, sha2 0.11.2
 
 ```
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -10062,7 +10063,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L166 ---
 
-Employé par : smallvec 1.16.5
+Employé par : smallvec 1.16.6
 
 ```
 Copyright (c) 2018 The Servo Project Developers
@@ -11542,7 +11543,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L198 ---
 
-Employé par : zerocopy 0.8.63, zerocopy-derive 0.8.63
+Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 ```
 Apache License
@@ -11750,7 +11751,7 @@ Apache License
 
 --- Texte L199 ---
 
-Employé par : zerocopy 0.8.63, zerocopy-derive 0.8.63
+Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 ```
 Copyright 2019 The Fuchsia Authors.
@@ -11781,7 +11782,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Texte L200 ---
 
-Employé par : zerocopy 0.8.63, zerocopy-derive 0.8.63
+Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 ```
 Copyright 2023 The Fuchsia Authors
@@ -11813,7 +11814,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L201 ---
 
-Employé par : zip 9.5.1
+Employé par : zip 9.9.0
 
 ```
 The MIT License (MIT)
@@ -11841,7 +11842,7 @@ SOFTWARE.
 
 --- Texte L202 ---
 
-Employé par : zlib-rs 0.6.8
+Employé par : zlib-rs 0.6.9
 
 ```
 (C) 2024 Trifecta Tech Foundation 
