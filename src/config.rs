@@ -8244,3 +8244,13 @@ mod tests_dash_dossier {
         let _ = std::fs::remove_file(&fichier);
     }
 }
+
+/// Les réglages de l'harmonisation des barres d'un thème (voir
+/// `win32::harmonie_barres`) : « actif,teinte,luminosite,ombre ».
+pub fn load_harmonie_barres() -> Option<String> {
+    fs::read_to_string(config_path("harmonie_barres.txt")?).ok()
+}
+
+pub fn save_harmonie_barres(contenu: &str) {
+    write_config("harmonie_barres.txt", contenu.to_string());
+}

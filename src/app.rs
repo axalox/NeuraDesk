@@ -4346,6 +4346,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if let Some(contenu) = config::load_ombre_ecrans() {
         crate::win32::ombre_barre::charger_ecrans(&contenu);
     }
+    crate::win32::harmonie_barres::charger_depuis_la_config();
     crate::win32::ombre_barre::activer_couleur_des_barres(config::load_bool_setting_or(config::OMBRE_COULEUR_DES_BARRES, false));
     crate::win32::ombre_barre::activer_zone_en_couleur(config::load_bool_setting_or(config::OMBRE_ZONE_EN_COULEUR, false));
     crate::win32::ombre_barre::choisir_couleur_affichee(config::load_bool_setting_or(config::OMBRE_COULEUR_AFFICHEE, true));
@@ -15973,7 +15974,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // séparateurs d'icones soit de la couleur principale du texte de
             // la barre à laquelle ils sont ratachés").
             let texte_barre: [f32; 4] = {
-                let rgb = if auto_color_scheme || color::mode_clair() { color::menu_fg() } else { topbar_text_color };
+                let rgb = if auto_color_scheme || color::mode_clair() || crate::win32::harmonie_barres::pilote_le_texte() {
+                    let [r, g, b, _] = dock.bar_color(0);
+                    crate::win32::harmonie_barres::texte_barre_haut(color::soften_tint([r, g, b], dark_mode))
+                } else {
+                    topbar_text_color
+                };
                 [rgb[0], rgb[1], rgb[2], 1.0]
             };
             let separator_color: [f32; 4] = dock.separator_color().unwrap_or(texte_barre);
@@ -16574,8 +16580,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // Le mode clair (thème « Windows clair ») impose son pôle même à un
             // texte manuel : un blanc choisi pour des barres sombres disparaîtrait
             // sur la surface claire.
-            let effective_topbar_text_color =
-                if auto_color_scheme || color::mode_clair() { color::menu_fg() } else { topbar_text_color };
+            // ⭐ Teinté de la couleur du thème et toujours lisible contre la barre PEINTE
+            // (`softened`, déjà dans `bar_instances[0]`) — voir `harmonie_barres::texte_barre_haut`.
+            let effective_topbar_text_color = if auto_color_scheme
+                || color::mode_clair()
+                || crate::win32::harmonie_barres::pilote_le_texte()
+            {
+                let c = bar_instances[0].color;
+                crate::win32::harmonie_barres::texte_barre_haut([c[0], c[1], c[2]])
+            } else {
+                topbar_text_color
+            };
 
             // Icône "réglages" : un icône du dock comme les autres depuis
             // `SETTINGS_ICON_INDEX` (voir sa doc), `Option<QuadInstance>`

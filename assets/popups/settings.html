@@ -3337,6 +3337,8 @@
         ombreZoneEnCouleur: state.ombreZoneEnCouleur,
         // La case des ombres à la couleur de leur barre, même piège.
         ombreCouleurDesBarres: state.ombreCouleurDesBarres,
+        // La case « Barres harmonisées » montre ou cache ses trois curseurs, même piège.
+        harmonieActif: !!(state.harmonieBarres && state.harmonieBarres.actif),
         // Le choix de sa couleur : un contrôle SEGMENTÉ (voir `runningDotShape`).
         ombreCouleurAffichee: state.ombreCouleurAffichee,
         // Les cases de l'ombre des autres barres, noire et colorée, même piège.
@@ -4442,6 +4444,73 @@
           dataKey: "theme-luminosite",
           onInput: (v) => go("force-theme", "luminosite", String(v / 100)),
         });
+        // ⭐ **L'HARMONISATION DES BARRES ET DES OMBRES** (voir `win32::harmonie_barres`) —
+        // DEMANDE EXPLICITE (2026-11-29). La case revient à une surface unique ; les
+        // curseurs règlent l'écart entre les barres, la part d'accent du thème dans la couleur
+        // des barres (les ombres de couleur les suivent), le texte et la zone centrale ;
+        // le dé tire une nouvelle couleur de fond et des écarts au hasard. ⛔ La case est dans `computeStructureKey`
+        // (elle montre ou cache les curseurs) ; les curseurs, eux, passent par `updateValues`.
+        const harmonie = state.harmonieBarres || { actif: true, teinte: 12, luminosite: 4, accent: 35, texte: 30, centre: 10, centreTeinte: 45, teinteMax: 45, luminositeMax: 12, accentMax: 100, texteMax: 100, centreMax: 20, centreTeinteMax: 90 };
+        checkboxRow(box, harmonie.actif, "Barres harmonisées avec le thème", (coche) => go("harmonie-barres", "actif", coche ? "1" : "0"), "harmonie-actif");
+        if (harmonie.actif) {
+          box.appendChild(el("p", { class: "hint" }, [
+            "Le haut garde la couleur du thème ; la gauche, la droite et le bas en sont des nuances voisines. Les ombres de couleur se teintent aussi de l'accent du thème.",
+          ]));
+          slider(box, {
+            label: "Écart de teinte entre les barres",
+            valueLabel: (v) => v + "°",
+            min: 0, max: harmonie.teinteMax, step: 1,
+            value: Math.round(harmonie.teinte),
+            dataKey: "harmonie-teinte",
+            onInput: (v) => go("harmonie-barres", "teinte", String(v)),
+          });
+          slider(box, {
+            label: "Écart de luminosité entre les barres",
+            valueLabel: (v) => v + "%",
+            min: 0, max: Math.round(harmonie.luminositeMax), step: 1,
+            value: Math.round(harmonie.luminosite),
+            dataKey: "harmonie-luminosite",
+            onInput: (v) => go("harmonie-barres", "luminosite", String(v)),
+          });
+          slider(box, {
+            label: "Part d'accent du thème dans la couleur des barres",
+            valueLabel: (v) => v + "%",
+            min: 0, max: harmonie.accentMax, step: 5,
+            value: Math.round(harmonie.accent),
+            dataKey: "harmonie-accent",
+            onInput: (v) => go("harmonie-barres", "accent", String(v)),
+          });
+          slider(box, {
+            label: "Écart de teinte de la zone centrale de la barre du haut",
+            valueLabel: (v) => v + "°",
+            min: 0, max: Math.round(harmonie.centreTeinteMax), step: 1,
+            value: Math.round(harmonie.centreTeinte),
+            dataKey: "harmonie-centre-teinte",
+            onInput: (v) => go("harmonie-barres", "centre-teinte", String(v)),
+          });
+          slider(box, {
+            label: "Écart de clarté de la zone centrale (plus claire, plus sombre en thème clair)",
+            valueLabel: (v) => v + "%",
+            min: 0, max: Math.round(harmonie.centreMax), step: 1,
+            value: Math.round(harmonie.centre),
+            dataKey: "harmonie-centre",
+            onInput: (v) => go("harmonie-barres", "centre", String(v)),
+          });
+          slider(box, {
+            label: "Part de la couleur du thème dans le texte de la barre du haut",
+            valueLabel: (v) => v + "%",
+            min: 0, max: harmonie.texteMax, step: 5,
+            value: Math.round(harmonie.texte),
+            dataKey: "harmonie-texte",
+            onInput: (v) => go("harmonie-barres", "texte", String(v)),
+          });
+          box.appendChild(el("p", { class: "hint" }, [
+            "Le texte reste toujours lisible : la part est réduite d'elle-même quand le contraste manquerait.",
+          ]));
+          box.appendChild(el("div", { class: "row", style: "margin-block: var(--espace-bloc, 12px);" }, [
+            el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie aléatoire"]),
+          ]));
+        }
         // ⭐ **LES FAMILLES CLAIR / SOMBRE** (voir `color::FAMILLES_THEMES`) —
         // DEMANDE EXPLICITE (2026-10-11) : des variantes des thèmes clair et
         // sombre, chacune avec sa couleur d'accentuation. La bascule du thème de
@@ -6604,6 +6673,15 @@
       const forcesTheme = state.themeForces || { saturation: 1, luminosite: 1 };
       updateSlider("theme-saturation", Math.round(forcesTheme.saturation * 100), (v) => v + "%");
       updateSlider("theme-luminosite", Math.round(forcesTheme.luminosite * 100), (v) => v + "%");
+      const harmonieEtat = state.harmonieBarres;
+      if (harmonieEtat) {
+        updateSlider("harmonie-teinte", Math.round(harmonieEtat.teinte), (v) => v + "°");
+        updateSlider("harmonie-luminosite", Math.round(harmonieEtat.luminosite), (v) => v + "%");
+        updateSlider("harmonie-accent", Math.round(harmonieEtat.accent), (v) => v + "%");
+        updateSlider("harmonie-texte", Math.round(harmonieEtat.texte), (v) => v + "%");
+        updateSlider("harmonie-centre", Math.round(harmonieEtat.centre), (v) => v + "%");
+        updateSlider("harmonie-centre-teinte", Math.round(harmonieEtat.centreTeinte), (v) => v + "°");
+      }
       updateSlider("desktop-dot-size", state.desktopDotSize, (v) => v + "px");
       updateSlider("topbar-text-size", state.topbarTextSize, (v) => v + "px");
       // LE MAXIMUM DU CURSEUR DE TEXTE SUIT L'ÉPAISSEUR DE LA BARRE (voir

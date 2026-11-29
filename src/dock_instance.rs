@@ -470,8 +470,11 @@ impl DockInstance {
         // Determine effective topbar text color
         // Même règle que `app::run` : le mode clair impose son pôle, sans quoi
         // un texte manuel blanc disparaîtrait sur la surface claire.
-        let effective_topbar_text_color = if self.auto_color_scheme || crate::ui::color::mode_clair() {
-            crate::ui::color::menu_fg()
+        let effective_topbar_text_color = if self.auto_color_scheme
+            || crate::ui::color::mode_clair()
+            || crate::win32::harmonie_barres::pilote_le_texte()
+        {
+            crate::win32::harmonie_barres::texte_barre_haut(self.couleurs_des_barres()[0])
         } else {
             // Convert from [u8; 4] to [f32; 3] (alpha ignored for now)
             [

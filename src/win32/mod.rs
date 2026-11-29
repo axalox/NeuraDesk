@@ -108,6 +108,7 @@ pub mod envoi_image;
 pub mod coins_ecran;
 pub mod coins_secondaires;
 pub mod centre_haut;
+pub mod harmonie_barres;
 pub mod ombre_barre;
 pub mod texture_terminaux;
 pub mod ecran_accueil;

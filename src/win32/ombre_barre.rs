@@ -525,7 +525,13 @@ fn teinte(couleur: [f32; 3]) -> [u8; 3] {
 
 /// Le profil d'une barre : celui RELU dans le rendu (`releve`, en couleur
 /// affichée), sinon `couleur` d'un bout à l'autre ; du noir si l'option est éteinte.
+///
+/// ⛔ PAS de part d'accent propre aux ombres (retour du 2026-11-29) : l'accent du
+/// thème colore les BARRES (`harmonie_barres`), et l'ombre de couleur les suit.
 fn profil_de(releve: Option<Profil>, couleur: [f32; 3]) -> Profil {
+    if !couleur_des_barres() {
+        return [teinte(couleur); SEGMENTS];
+    }
     match releve {
         Some(profil) if releve_utile() => profil,
         _ => [teinte(couleur); SEGMENTS],

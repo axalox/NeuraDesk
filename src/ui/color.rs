@@ -283,7 +283,7 @@ fn next_random_u64() -> u64 {
 
 /// `next_random_u64` normalisé en 0.0..1.0 — étape de calcul de
 /// `random_dark_theme`.
-fn random_unit() -> f32 {
+pub(crate) fn random_unit() -> f32 {
     (next_random_u64() >> 11) as f32 / (1u64 << 53) as f32
 }
 
@@ -725,6 +725,163 @@ pub fn harmonies(base: [f32; 3]) -> Vec<GroupeTeintes> {
                 .collect(),
         },
     ]
+}
+
+/// Écart de teinte maximal des barres harmonisées, en degrés — au-delà, les
+/// barres ne se lisent plus comme une famille (le schéma analogue classique
+/// s'arrête à 30°, `ANALOGUES_ECART`, et la bande basse en prend le double).
+pub const HARMONIE_TEINTE_MAX: f32 = 45.0;
+/// Écart de luminosité maximal des barres harmonisées. Au-delà de 0,12, une barre
+/// décalée de teinte (un jaune-vert, plus lumineux qu'un rouge à clarté HSL égale)
+/// sort de la plage où le texte se lit — voir `rendre_lisible`.
+pub const HARMONIE_LUMINOSITE_MAX: f32 = 0.12;
+
+/// ⭐ **LES QUATRE BARRES D'UN THÈME, HARMONISÉES** — DEMANDE EXPLICITE
+/// (2026-11-29) : « que les thèmes appliquent aussi des couleurs harmonisées, en
+/// rapport avec le thème choisi, aux barres ». `[haut, gauche, droite, bas]`.
+///
+/// Le HAUT garde la surface du thème, telle quelle. La gauche et la droite sont
+/// ses voisines analogues (`-ecart_teinte` / `+ecart_teinte`), un cran plus
+/// claires ; le bas prend deux écarts de teinte, un cran plus sombre : trois
+/// lectures d'une même famille, jamais une couleur sans rapport.
+///
+/// **À ÉCARTS NULS, LES QUATRE BARRES SONT LA SURFACE, À L'OCTET PRÈS** : on ne
+/// passe pas par l'aller-retour RGB → HSL → RGB (qui dérive en f32, voir
+/// `proche`) quand il n'y a rien à décaler. Un gris n'a pas de teinte : seuls
+/// ses écarts de luminosité jouent.
+///
+/// Les écarts sont bornés à `HARMONIE_*_MAX` : la lisibilité du texte sur la
+/// surface a été vérifiée pour les familles à ces bornes (voir les tests).
+pub fn barres_harmonisees(surface: [f32; 3], ecart_teinte: f32, ecart_luminosite: f32) -> [[f32; 3]; 4] {
+    let teinte = if ecart_teinte.is_finite() { ecart_teinte.clamp(0.0, HARMONIE_TEINTE_MAX) } else { 0.0 };
+    let marche = if ecart_luminosite.is_finite() { ecart_luminosite.clamp(0.0, HARMONIE_LUMINOSITE_MAX) } else { 0.0 };
+    let decale = |degres: f32, delta: f32| {
+        let c = if degres == 0.0 { surface } else { teinte_decalee(surface, degres) };
+        if delta == 0.0 { c } else { tone(c, delta) }
+    };
+    [
+        surface,
+        rendre_lisible(decale(-teinte, marche), surface),
+        rendre_lisible(decale(teinte, marche), surface),
+        rendre_lisible(decale(2.0 * teinte, -marche), surface),
+    ]
+}
+
+/// Part de l'accent mêlée à chaque barre `[haut, gauche, droite, bas]` à 100 % du
+/// curseur : DIFFÉRENTE d'une barre à l'autre, pour que le thème induise quatre
+/// couleurs distinctes et non une seule couleur répétée.
+const ACCENT_PAR_BARRE: [f32; 4] = [0.35, 0.65, 1.0, 0.8];
+
+/// L'accent qu'un thème PLAT (sans seconde couleur) prête aux barres : la teinte de
+/// la surface décalée de 45°, assez saturée et mi-claire pour se voir.
+pub fn accent_de_repli(surface: [f32; 3]) -> [f32; 3] {
+    let (h, s, _) = rgb_to_hsl(surface);
+    hsl_to_rgb((h + 45.0).rem_euclid(360.0), s.max(0.55), 0.5)
+}
+
+/// ⭐ **LA PART D'ACCENT DU THÈME DANS LES BARRES ELLES-MÊMES** — DEMANDE EXPLICITE
+/// (2026-11-29) : « une part d'accent dans la couleur des barres, avec des barres de
+/// couleurs différentes induites par le thème » (et non dans les ombres : celles-ci
+/// suivent les barres). Chaque barre est mêlée à `accent` de `part` × sa propre
+/// proportion (`ACCENT_PAR_BARRE`) ; le texte reste lisible (`rendre_lisible`
+/// contre `surface`). `part` à 0 : les barres telles quelles, à l'octet près.
+pub fn barres_avec_accent(barres: [[f32; 3]; 4], surface: [f32; 3], accent: [f32; 3], part: f32) -> [[f32; 3]; 4] {
+    let part = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.0 };
+    if part == 0.0 {
+        return barres;
+    }
+    let mut sortie = barres;
+    for (i, barre) in barres.iter().enumerate() {
+        sortie[i] = rendre_lisible(vers(*barre, accent, part * ACCENT_PAR_BARRE[i]), surface);
+    }
+    sortie
+}
+
+/// Écart de luminosité maximal de la zone centrale de la barre du haut par rapport
+/// à la barre (voir `centre_eclairci`).
+pub const CENTRE_ECLAIRCI_MAX: f32 = 0.20;
+/// Écart de teinte maximal de la zone centrale par rapport à la barre, en degrés
+/// (un quart de cercle : au-delà elle ne se lit plus comme une nuance du thème).
+pub const CENTRE_TEINTE_MAX: f32 = 90.0;
+/// Gain de saturation HSL de la zone centrale à l'écart de teinte maximal.
+const CENTRE_SATURATION_GAIN: f32 = 0.25;
+
+/// ⭐ **LA ZONE CENTRALE DE LA BARRE DU HAUT : UNE TEINTE UN PEU PLUS CLAIRE QUE LA
+/// BARRE** — DEMANDE EXPLICITE (2026-11-29). La barre du haut `haut`, éclaircie de
+/// `ecart` (luminosité HSL, teinte et saturation gardées) ; toujours lisible, car le
+/// texte de la zone est celui de la barre (voir `rendre_lisible`). À 0, la barre telle quelle.
+///
+/// ⭐ **ET UN ÉCART DE TEINTE** (`teinte`, en degrés, DEMANDE EXPLICITE du 2026-11-29 :
+/// « avec plus d'écart que celle de la barre du haut ») : la zone centrale se DISTINGUE
+/// de la barre par sa teinte autant que par sa clarté. Un gris n'a pas de teinte : seule
+/// sa clarté joue. Les deux à 0 : la barre telle quelle, à l'octet près.
+///
+/// ⭐ **POUR UN THÈME CLAIR, ELLE EST ASSOMBRIE** (`clair`, DEMANDE EXPLICITE du
+/// 2026-11-29) : sur une barre quasi blanche, une zone « plus claire » ne se verrait
+/// pas (mesuré sur la configuration de l'utilisateur : barres à 0,93–0,99). Le sens de
+/// l'écart de clarté s'inverse donc, et l'écart de teinte s'accompagne d'un gain de
+/// saturation (jusqu'à `CENTRE_SATURATION_GAIN` au plafond) — décaler la teinte d'une
+/// couleur presque grise ne change rien à l'écran.
+pub fn centre_de_barre(haut: [f32; 3], ecart: f32, teinte: f32, clair: bool) -> [f32; 3] {
+    let ecart = if ecart.is_finite() { ecart.clamp(0.0, CENTRE_ECLAIRCI_MAX) } else { 0.0 };
+    let teinte = if teinte.is_finite() { teinte.clamp(0.0, CENTRE_TEINTE_MAX) } else { 0.0 };
+    if ecart == 0.0 && teinte == 0.0 {
+        return haut;
+    }
+    let (h, s, l) = rgb_to_hsl(haut);
+    let h = (h + teinte).rem_euclid(360.0);
+    let s = (s + CENTRE_SATURATION_GAIN * teinte / CENTRE_TEINTE_MAX).clamp(0.0, 1.0);
+    let l = (l + if clair { -ecart } else { ecart }).clamp(0.0, 1.0);
+    rendre_lisible(hsl_to_rgb(h, s, l), haut)
+}
+
+/// Contraste minimal du texte sur une barre (WCAG AA, le même que les familles).
+const HARMONIE_CONTRASTE_MIN: f32 = 4.5;
+
+/// Ramène `barre` vers le côté de `surface` (plus sombre si la surface l'est,
+/// plus claire sinon) par pas de 0,01 de luminosité jusqu'à ce que son texte
+/// se lise — à clarté HSL égale un jaune est bien plus lumineux qu'un rouge, et
+/// un décalage de teinte peut faire passer une barre en zone médiane. Une
+/// surface qui se lit elle-même (garanti par `les_familles_se_lisent`) garantit
+/// la fin de la boucle ; elle est de toute façon bornée.
+fn rendre_lisible(barre: [f32; 3], surface: [f32; 3]) -> [f32; 3] {
+    let sens = if relative_luminance(surface) < 0.5 { -0.01 } else { 0.01 };
+    let mut courante = barre;
+    for _ in 0..100 {
+        if contrast_ratio(courante, readable_text_rgb(courante)) >= HARMONIE_CONTRASTE_MIN {
+            return courante;
+        }
+        courante = tone(courante, sens);
+    }
+    surface
+}
+
+/// ⭐ **LE TEXTE D'UNE BARRE, TEINTÉ DE LA COULEUR DU THÈME ET TOUJOURS LISIBLE**
+/// — DEMANDE EXPLICITE (2026-11-29) : « que la couleur du texte de la barre du
+/// haut s'harmonise aussi, en restant lisible ». On part du pôle de texte fixe
+/// (`menu_fg`, blanc ou quasi-noir selon le mode) et on le mêle à `cible` (l'accent
+/// du thème, ou la couleur de la barre) de la fraction `part` ; si le contraste
+/// contre `fond` (la couleur PEINTE de la barre) tombe sous `contraste_min`, la
+/// part est RÉDUITE par pas de 5 % jusqu'à ce qu'il tienne. Au pire on retombe sur
+/// le pôle lui-même — le comportement d'avant : le texte n'est JAMAIS moins lisible
+/// qu'avant. `part` à 0 rend le pôle tel quel.
+pub fn texte_harmonise(pole: [f32; 3], cible: [f32; 3], fond: [f32; 3], part: f32, contraste_min: f32) -> [f32; 3] {
+    let part = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.0 };
+    let mut t = part;
+    while t > 0.0 {
+        let candidat = vers(pole, cible, t);
+        if contrast_ratio(candidat, fond) >= contraste_min {
+            return candidat;
+        }
+        t -= 0.05;
+    }
+    pole
+}
+
+/// Mélange `rgb` vers `cible` de la fraction `t` (0 : `rgb`, 1 : `cible`).
+pub fn vers(rgb: [f32; 3], cible: [f32; 3], t: f32) -> [f32; 3] {
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    std::array::from_fn(|i| rgb[i] + (cible[i] - rgb[i]) * t)
 }
 
 /// La couleur de départ, puis toutes les teintes des groupes, **sans
@@ -1490,6 +1647,167 @@ mod tests {
                 }
             }
             assert_eq!(famille_theme(f.id).map(|x| x.nom), Some(f.nom));
+        }
+    }
+
+    #[test]
+    fn des_ecarts_nuls_laissent_les_quatre_barres_a_la_surface() {
+        let surface = [0.12, 0.34, 0.56];
+        assert_eq!(barres_harmonisees(surface, 0.0, 0.0), [surface; 4]);
+    }
+
+    #[test]
+    fn le_haut_est_toujours_la_surface_et_les_autres_s_en_distinguent() {
+        let surface = rgb3(0x1E, 0x5A, 0x8C);
+        let barres = barres_harmonisees(surface, 15.0, 0.05);
+        assert_eq!(barres[0], surface);
+        for i in 1..4 {
+            assert_ne!(barres[i], surface, "la barre {i} doit s'écarter de la surface");
+        }
+        assert_ne!(barres[1], barres[2], "gauche et droite sont de part et d'autre de la teinte");
+    }
+
+    #[test]
+    fn les_ecarts_sont_bornes_et_un_gris_garde_sa_teinte_nulle() {
+        // Un écart hors bornes vaut la borne ; NaN vaut zéro.
+        assert_eq!(barres_harmonisees([0.2, 0.3, 0.4], 999.0, 9.0), barres_harmonisees([0.2, 0.3, 0.4], HARMONIE_TEINTE_MAX, HARMONIE_LUMINOSITE_MAX));
+        assert_eq!(barres_harmonisees([0.2, 0.3, 0.4], f32::NAN, f32::NAN), [[0.2, 0.3, 0.4]; 4]);
+        // Un gris décalé en teinte seule reste gris.
+        for barre in barres_harmonisees([0.3, 0.3, 0.3], 30.0, 0.0) {
+            assert!((barre[0] - barre[1]).abs() < 1e-4 && (barre[1] - barre[2]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn le_texte_harmonise_reste_lisible_ou_retombe_sur_le_pole() {
+        let (blanc, noir) = ([1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+        // Part nulle ou NaN : le pôle, tel quel.
+        assert_eq!(texte_harmonise(blanc, [0.9, 0.1, 0.1], [0.1, 0.1, 0.2], 0.0, 4.5), blanc);
+        assert_eq!(texte_harmonise(blanc, [0.9, 0.1, 0.1], [0.1, 0.1, 0.2], f32::NAN, 4.5), blanc);
+        // Sur un fond sombre, un texte teinté d'un accent bleu clair est teinté ET lisible.
+        let fond = [0.08, 0.10, 0.18];
+        let texte = texte_harmonise(blanc, [0.40, 0.60, 1.0], fond, 0.5, 4.5);
+        assert_ne!(texte, blanc);
+        assert!(contrast_ratio(texte, fond) >= 4.5);
+        // Un accent très sombre sur un fond moyen ne tient pas : jamais moins lisible que le pôle.
+        let fond_moyen = [0.30, 0.30, 0.35];
+        let t = texte_harmonise(blanc, noir, fond_moyen, 1.0, 4.5);
+        assert!(contrast_ratio(t, fond_moyen) >= contrast_ratio(blanc, fond_moyen).min(4.5));
+        // Jamais moins lisible que le pôle seul, sur tous les fonds de toutes les familles.
+        for f in &FAMILLES_THEMES {
+            for (fond, clair) in [(Some(f.sombre), false), (f.clair, true)] {
+                let Some(fond) = fond else { continue };
+                let pole = poles(clair).0;
+                let cible = f.accent.unwrap_or(fond);
+                let texte = texte_harmonise(pole, cible, fond, 0.6, 4.5);
+                assert!(
+                    contrast_ratio(texte, fond) >= contrast_ratio(pole, fond).min(4.5),
+                    "{} (clair={clair}) : texte {texte:?} moins lisible que le pôle",
+                    f.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn le_centre_est_plus_clair_que_la_barre_et_reste_lisible() {
+        let barre = rgb3(0x2A, 0x2F, 0x55);
+        assert_eq!(centre_de_barre(barre, 0.0, 0.0, false), barre);
+        assert_eq!(centre_de_barre(barre, f32::NAN, f32::NAN, true), barre);
+        let centre = centre_de_barre(barre, 0.08, 0.0, false);
+        assert!(relative_luminance(centre) > relative_luminance(barre), "le centre doit être plus clair");
+        assert!(contrast_ratio(centre, readable_text_rgb(centre)) >= 4.5);
+        // Sur toutes les familles (sombres ET claires), au plafond : la zone reste lisible.
+        for f in &FAMILLES_THEMES {
+            for surface in [Some(f.sombre), f.clair].into_iter().flatten() {
+                for teinte in [0.0, CENTRE_TEINTE_MAX] {
+                    for clair in [false, true] {
+                        let centre = centre_de_barre(surface, CENTRE_ECLAIRCI_MAX, teinte, clair);
+                        assert!(contrast_ratio(centre, readable_text_rgb(centre)) >= 4.5, "{} : centre illisible", f.id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn l_ecart_de_teinte_du_centre_deplace_la_teinte_pas_la_clarte() {
+        let barre = rgb3(0x2A, 0x2F, 0x55);
+        let decale = centre_de_barre(barre, 0.0, 40.0, false);
+        assert_ne!(decale, barre, "la teinte doit bouger");
+        let (h0, _, _) = rgb_to_hsl(barre);
+        let (h1, _, _) = rgb_to_hsl(decale);
+        let ecart = (h1 - h0).rem_euclid(360.0);
+        assert!((ecart - 40.0).abs() < 2.0, "écart de teinte mesuré : {ecart}");
+        // Sans écart de teinte, un gris reste gris (seule sa clarté bouge).
+        let gris = centre_de_barre([0.3, 0.3, 0.3], 0.08, 0.0, false);
+        assert!((gris[0] - gris[1]).abs() < 1e-4 && (gris[1] - gris[2]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn pour_un_theme_clair_le_centre_est_plus_sombre_que_la_barre() {
+        // Les barres claires de l'utilisateur (0,93..0,99) : « plus clair » ne s'y verrait pas.
+        let barre = [0.9803, 0.9333, 0.9255];
+        let centre = centre_de_barre(barre, 0.08, 0.0, true);
+        assert!(relative_luminance(centre) < relative_luminance(barre), "le centre doit être plus sombre");
+        assert!(contrast_ratio(centre, readable_text_rgb(centre)) >= 4.5);
+        // Et en sombre, plus clair : le sens suit le mode.
+        let sombre = [0.12, 0.10, 0.15];
+        assert!(relative_luminance(centre_de_barre(sombre, 0.08, 0.0, false)) > relative_luminance(sombre));
+    }
+
+    #[test]
+    fn l_accent_colore_les_barres_differemment_et_reste_lisible() {
+        let surface = rgb3(0x1E, 0x24, 0x3C);
+        let base = barres_harmonisees(surface, 12.0, 0.04);
+        assert_eq!(barres_avec_accent(base, surface, [0.9, 0.4, 0.1], 0.0), base);
+        assert_eq!(barres_avec_accent(base, surface, [0.9, 0.4, 0.1], f32::NAN), base);
+        let a = barres_avec_accent(base, surface, [0.9, 0.4, 0.1], 0.6);
+        for i in 0..4 {
+            for j in (i + 1)..4 {
+                assert_ne!(a[i], a[j], "les barres {i} et {j} doivent différer");
+            }
+        }
+        for f in &FAMILLES_THEMES {
+            for (surface, accent) in [(Some(f.sombre), f.accent), (f.clair, f.accent)]
+                .into_iter()
+                .filter_map(|(s, a)| s.map(|s| (s, a.unwrap_or_else(|| accent_de_repli(s)))))
+            {
+                let b = barres_avec_accent(barres_harmonisees(surface, 45.0, 0.12), surface, accent, 1.0);
+                for barre in b {
+                    assert!(
+                        contrast_ratio(barre, readable_text_rgb(barre)) >= 4.5,
+                        "{} : barre illisible",
+                        f.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vers_va_de_la_couleur_a_la_cible() {
+        let (a, b) = ([0.0, 0.2, 1.0], [1.0, 0.6, 0.0]);
+        assert_eq!(vers(a, b, 0.0), a);
+        assert_eq!(vers(a, b, 1.0), b);
+        assert_eq!(vers(a, b, 7.0), b);
+        assert_eq!(vers(a, b, f32::NAN), a);
+    }
+
+    /// ⚠️ Le texte reste lisible sur CHAQUE barre harmonisée, aux écarts
+    /// maximaux, pour toutes les familles (le texte des barres est choisi sur la
+    /// couleur de la barre — voir `readable_text_rgb` — mais une surface qui
+    /// s'éclaircit d'une marche peut sortir de la plage où l'un des deux pôles tient 4,5).
+    #[test]
+    fn le_texte_se_lit_sur_les_barres_harmonisees() {
+        for f in &FAMILLES_THEMES {
+            for (surface, clair) in [(Some(f.sombre), false), (f.clair, true)] {
+                let Some(surface) = surface else { continue };
+                for barre in barres_harmonisees(surface, HARMONIE_TEINTE_MAX, HARMONIE_LUMINOSITE_MAX) {
+                    let texte = readable_text_rgb(barre);
+                    assert!(contrast_ratio(barre, texte) >= 4.5, "{} (clair={clair}) : barre {barre:?} illisible", f.id);
+                }
+            }
         }
     }
 

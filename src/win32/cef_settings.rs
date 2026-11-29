@@ -1744,6 +1744,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 with_data(|d| d.theme_base_color = theme);
                 config::save_theme_base_color(theme);
                 poser_bases_uniformes(theme, None);
+                poser_barres(refs, theme);
             }
             ["theme", "wallpaper"] => match crate::win32::wallpaper_color::extract_accent_color() {
                 Some(rgb) => {
@@ -1758,6 +1759,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     with_data(|d| d.theme_base_color = base);
                     config::save_theme_base_color(base);
                     poser_bases_uniformes(base, None);
+                    poser_barres(refs, base);
                 }
                 None => eprintln!("[neuradesk][cef] aucune couleur exploitable dans le fond d'écran actuel"),
             },
@@ -1892,6 +1894,37 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     // DEMANDÉ.
                     with_data(|d| d.theme_base_color = rgb);
                     poser_bases_uniformes(rgb, None);
+                    poser_barres(refs, rgb);
+                }
+            }
+            // ⭐ **L'HARMONISATION DES BARRES** (demande du 2026-11-29) : la case, les
+            // trois curseurs (`teinte`, `luminosite`, `ombre`) et le tirage au hasard.
+            // ⚠️ La mémoire d'abord, le disque ensuite ; et on repose les barres AUSSITÔT
+            // (sans cela, bouger un curseur ne changerait rien à l'écran).
+            ["harmonie-barres", nom, valeur] => {
+                use crate::win32::harmonie_barres as harmonie;
+                let nombre = valeur.parse::<f32>();
+                let retenus = match (*nom, nombre) {
+                    ("actif", _) => harmonie::modifier(|r| r.actif = *valeur == "1"),
+                    ("teinte", Ok(v)) => harmonie::modifier(|r| r.teinte = v),
+                    ("luminosite", Ok(v)) => harmonie::modifier(|r| r.luminosite = v),
+                    ("accent", Ok(v)) => harmonie::modifier(|r| r.accent = v),
+                    ("texte", Ok(v)) => harmonie::modifier(|r| r.texte = v),
+                    ("centre", Ok(v)) => harmonie::modifier(|r| r.centre = v),
+                    ("centre-teinte", Ok(v)) => harmonie::modifier(|r| r.centre_teinte = v),
+                    ("hasard", _) => harmonie::modifier(|r| *r = r.au_hasard()),
+                    (autre, _) => return eprintln!("[neuradesk][cef] harmonie des barres illisible : {autre:?} {valeur:?}"),
+                };
+                config::save_harmonie_barres(&retenus.serialiser());
+                crate::diag!("[reglages] harmonie des barres {retenus:?}");
+                // ⭐ « Harmonie aléatoire » COLORE LES BARRES ELLES-MÊMES (retour du
+                // 2026-11-29 : tirer seulement des écarts, c'était ne rien changer à
+                // l'écran) : une NOUVELLE couleur de base est tirée, puis harmonisée sur
+                // les quatre barres et la zone centrale.
+                if *nom == "hasard" {
+                    poser_barres(refs, harmonie::fond_au_hasard(color::mode_clair()));
+                } else {
+                    poser_barres_courantes(refs);
                 }
             }
             // **LES DEUX FORCES, RÉGLÉES DEPUIS LES RÉGLAGES.**
@@ -2008,8 +2041,25 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 for k in menu::MENU_COLOR_KEYS {
                     apply_color_to_target(&format!("menu:{k}"), color::random_dark_theme(), refs);
                 }
-                for b in ["bar_top", "bar_left", "bar_right", "bar_bottom", "centre_haut"] {
-                    apply_color_to_target(b, color::random_dark_theme(), refs);
+                // ⭐ Harmonisation active : UNE base tirée, harmonisée sur les quatre
+                // barres (et non quatre tirages sans lien) ; la zone centrale, elle,
+                // garde son tirage propre.
+                if crate::win32::harmonie_barres::reglages().actif {
+                    let base = color::random_dark_theme();
+                    let (saturation, luminosite) = forces_du_theme();
+                    let couleurs = crate::win32::harmonie_barres::reglages().barres(base);
+                    for (bar, nom) in BARRES {
+                        let propre = couleurs[bar_index(bar)];
+                        with_data(|d| {
+                            d.theme_bases.insert(nom, (propre, None));
+                        });
+                        apply_bar_color(refs.dock, bar, color::ajuster_theme(propre, saturation, luminosite));
+                    }
+                    poser_centre_haut(couleurs[0], saturation, luminosite);
+                } else {
+                    for b in ["bar_top", "bar_left", "bar_right", "bar_bottom", "centre_haut"] {
+                        apply_color_to_target(b, color::random_dark_theme(), refs);
+                    }
                 }
             }
             // Un menu revient à la couleur PARTAGÉE des menus (voir
@@ -3893,6 +3943,58 @@ fn poser_bases_uniformes(fond: [f32; 3], palette: Option<[f32; 3]>) {
     });
 }
 
+/// ⭐ **POSE LES QUATRE BARRES D'UN THÈME, HARMONISÉES** (`win32::harmonie_barres`,
+/// demande du 2026-11-29) à partir de la `surface` de base du thème — AVANT les
+/// forces : chaque barre devient SA propre base dans `theme_bases`, puis reçoit sa
+/// couleur échelonnée par les forces. Ainsi un curseur de saturation ou de
+/// luminosité, qui repart de ces bases (`reappliquer_forces`), garde l'harmonie.
+///
+/// ⛔ **N'APPELLE NI `apply_theme` NI `apply_famille`** : l'un et l'autre
+/// reposent l'accent de chaque panneau (voir la doc de `reappliquer_forces`).
+/// Éteinte, l'option rend la surface unique aux quatre barres — c'est ainsi que la
+/// case « Barres harmonisées » revient en arrière.
+fn poser_barres(refs: &mut SettingsRefs, surface: [f32; 3]) {
+    let couleurs = crate::win32::harmonie_barres::reglages().barres(surface);
+    let (saturation, luminosite) = forces_du_theme();
+    for (bar, nom) in BARRES {
+        let base = couleurs[bar_index(bar)];
+        with_data(|d| {
+            d.theme_bases.insert(nom, (base, None));
+        });
+        apply_bar_color(refs.dock, bar, color::ajuster_theme(base, saturation, luminosite));
+    }
+    poser_centre_haut(couleurs[0], saturation, luminosite);
+}
+
+/// ⭐ **LA ZONE CENTRALE DE LA BARRE DU HAUT, UNE TEINTE UN PEU PLUS CLAIRE QUE LA BARRE**
+/// — DEMANDE EXPLICITE (2026-11-29). `haut` est la base de la barre du haut (avant les
+/// forces) : la base du centre en est l'éclaircie (`harmonie_barres::Reglages::centre_de`),
+/// puis les forces s'y appliquent comme à tout élément (`reappliquer_forces`). Option
+/// éteinte : la couleur SECONDAIRE du thème (son accent), comme avant — ou rien si le
+/// thème n'en a pas. On ne touche QUE la couleur (largeur, fondu… restent à l'utilisateur).
+fn poser_centre_haut(haut: [f32; 3], saturation: f32, luminosite: f32) {
+    let reglages = crate::win32::harmonie_barres::reglages();
+    let base = if reglages.actif {
+        // ⚠️ La barre est PEINTE adoucie (`color::soften_tint`, voir `bar_instances`),
+        // la zone centrale telle quelle : l'éclaircir depuis la couleur BRUTE de la barre
+        // la laissait au niveau de la barre affichée (mesuré le 2026-11-29 : mêmes octets).
+        reglages.centre_de(color::soften_tint(haut, !color::mode_clair()), color::mode_clair())
+    } else if let Some(accent) = color::accent_du_theme() {
+        accent
+    } else {
+        return;
+    };
+    with_data(|d| {
+        d.theme_bases.insert("centre_haut", (base, None));
+    });
+    config::save_ombre_centre_haut(&crate::win32::centre_haut::poser_couleur(color::ajuster_theme(base, saturation, luminosite)));
+}
+
+/// `poser_barres` sur la surface du thème en cours (voir `surface_base_courante`).
+fn poser_barres_courantes(refs: &mut SettingsRefs) {
+    poser_barres(refs, surface_base_courante());
+}
+
 /// INVALIDE la base mémorisée d'UN panneau après un choix manuel de couleur —
 /// `cible` est p.ex. `"dash"` (fond) ou `"dash_palette"` (palette). Sans effet
 /// si la cible n'est pas un panneau à accent (barres, séparateur, menu…).
@@ -4150,6 +4252,8 @@ fn apply_famille(refs: &mut SettingsRefs, id: &str, light: bool) {
     // repasser par `apply_famille` (voir `reappliquer_forces`).
     poser_bases_uniformes(surface_base, Some(accent));
     set_light_mode(light);
+    // Après `set_light_mode` : l'adoucissement de la barre (donc la zone centrale) en dépend.
+    poser_barres(refs, surface_base);
     set_windows_theme_active(true);
     color::set_accent_du_theme(Some(accent));
 }
@@ -4361,6 +4465,7 @@ fn apply_color_to_target(target: &str, rgb: [f32; 3], refs: &mut SettingsRefs) {
             let theme = color::ajuster_theme(rgb, saturation, luminosite);
             apply_theme(refs, theme);
             poser_bases_uniformes(rgb, None);
+            poser_barres(refs, rgb);
         }
         _ => eprintln!("[neuradesk][cef] cible de couleur inconnue : {target:?}"),
     }
@@ -5801,6 +5906,23 @@ fn etat_ajoute() -> serde_json::Value {
         // passent par `etat_ajoute`, fusionné à plat — la page ne voit aucune
         // différence.
         "policeTerminal": crate::ui::style::police_des_terminaux().unwrap_or_default(),
+        // L'harmonisation des barres d'un thème : la case, les trois valeurs et
+        // leurs bornes (la page ne les recopie pas) — voir `win32::harmonie_barres`.
+        "harmonieBarres": {
+            "actif": crate::win32::harmonie_barres::reglages().actif,
+            "teinte": crate::win32::harmonie_barres::reglages().teinte,
+            "luminosite": crate::win32::harmonie_barres::reglages().luminosite,
+            "accent": crate::win32::harmonie_barres::reglages().accent,
+            "teinteMax": color::HARMONIE_TEINTE_MAX,
+            "luminositeMax": crate::win32::harmonie_barres::LUMINOSITE_MAX,
+            "accentMax": crate::win32::harmonie_barres::ACCENT_MAX,
+            "texte": crate::win32::harmonie_barres::reglages().texte,
+            "texteMax": crate::win32::harmonie_barres::TEXTE_MAX,
+            "centre": crate::win32::harmonie_barres::reglages().centre,
+            "centreMax": crate::win32::harmonie_barres::CENTRE_MAX,
+            "centreTeinte": crate::win32::harmonie_barres::reglages().centre_teinte,
+            "centreTeinteMax": crate::win32::harmonie_barres::CENTRE_TEINTE_MAX,
+        },
         // La langue : le choix enregistré, celle de la session, celle du
         // prochain démarrage (voir `ui::langue`).
         "langue": crate::ui::langue::preference().nom(),
@@ -6477,6 +6599,21 @@ mod tests {
             cle_de_structure.is_some_and(|s| s.contains("carteEnAttente:")),
             "la ligne « redémarrer » n'est pas dans la clé de structure"
         );
+    }
+
+    /// ⛔ « Harmonie aléatoire » ne faisait RIEN (2026-11-29) : la page envoyait
+    /// `go("harmonie-barres", "hasard")` — DEUX éléments — alors que le dispatch
+    /// n'écoute que `["harmonie-barres", nom, valeur]` : le message tombait dans le vide.
+    /// Chaque `go("harmonie-barres", …)` de la page doit donc porter une valeur.
+    #[test]
+    fn chaque_envoi_de_harmonie_barres_porte_une_valeur() {
+        const REGLAGES: &str = include_str!("../../assets/popups/settings.html");
+        let envois: Vec<&str> = REGLAGES.match_indices("go(\"harmonie-barres\"").map(|(i, _)| &REGLAGES[i..]).collect();
+        assert!(envois.len() >= 7, "les envois de la page ont disparu");
+        for envoi in envois {
+            let appel = envoi.split(')').next().unwrap_or("");
+            assert_eq!(appel.matches(',').count(), 2, "envoi sans valeur : {appel})");
+        }
     }
 }
 
