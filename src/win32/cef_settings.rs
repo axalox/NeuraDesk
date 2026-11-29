@@ -709,7 +709,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
         // Les polices installées, relues à chaque OUVERTURE (voir
         // `win32::polices`) : une police installée entre deux ouvertures y entre.
         crate::win32::polices::rafraichir();
-        // Les deux catalogues STATIQUES (120 thèmes, 48 préréglages
+        // Les deux catalogues STATIQUES (81 thèmes, 48 préréglages
         // Windows) sont poussés depuis `push_state` maintenant, PAS ici —
         // BUG RÉEL SIGNALÉ ("il manque des éléments" : les 48 couleurs
         // Windows n'apparaissaient jamais) : `execute_js` ici tourne
@@ -4678,7 +4678,7 @@ fn ecouter_son(index: &str) {
 }
 
 fn push_state(refs: &mut SettingsRefs) {
-    // Catalogues STATIQUES (120 thèmes, 48 préréglages Windows) — voir la
+    // Catalogues STATIQUES (81 thèmes, 48 préréglages Windows) — voir la
     // doc de `toggle`, ancien emplacement de cet envoi (BUG RÉEL : pouvait
     // arriver AVANT la fin du chargement de la page, silencieusement
     // perdu pour toujours). Recalculés à CHAQUE frame comme le reste de

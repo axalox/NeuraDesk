@@ -18,7 +18,7 @@
   voicemeeter.html (un curseur natif perd sa capture souris si son nœud DOM
   est retiré en plein glissement).
 
-  Deux catalogues STATIQUES (120 thèmes, 48 préréglages Windows) arrivent
+  Deux catalogues STATIQUES (81 thèmes, 48 préréglages Windows) arrivent
   UNE FOIS par window.setCatalog, à l'ouverture — pas à chaque frame comme
   window.setState (voir win32::cef_settings::toggle).
 
@@ -6912,7 +6912,7 @@
     // script ait fini de s'exécuter (chargement de page asynchrone), donc
     // avant même que cette fonction existe — l'appel échouait
     // silencieusement et `catalog` restait vide pour toujours (les 48
-    // couleurs Windows et les 120 thèmes n'apparaissaient jamais).
+    // couleurs Windows et les 81 thèmes n'apparaissaient jamais).
     window.setState = function (next) {
       state = next;
       catalog = next.catalog;

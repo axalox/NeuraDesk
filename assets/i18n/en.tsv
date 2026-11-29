@@ -569,7 +569,6 @@ Améthyste	Amethyst
 Anthracite	Charcoal
 Ardoise	Slate
 Couchant	Sunset
-Dragée	Sugared almond
 Flamant	Flamingo
 Lagon	Lagoon
 Menthe	Mint
@@ -1797,10 +1796,8 @@ Sélecteur de couleurs — pipette, historique et palettes	Color picker — eyed
 vue de la section	section view
 # == src/gfx/degrade.rs
 Amande	Almond
-Aurore	Aurora
 Automne	Autumn
 Bandes	Bands
-Bonbon	Candy
 Braise	Ember
 Braises	Embers
 Brume	Mist
@@ -1814,7 +1811,6 @@ Confettis	Confetti
 Conique	Conic
 Corail	Coral
 Coucher de soleil	Sunset
-Cristal	Crystal
 Crépuscule	Twilight
 Damier	Checkerboard
 Doux	Soft
@@ -1835,7 +1831,6 @@ Minuit	Midnight
 Mousse	Moss
 Nid d'abeille	Honeycomb
 Nordique	Nordic
-Nébuleuse	Nebula
 Néon	Neon
 Océan	Ocean
 Ondes	Waves
@@ -1844,7 +1839,6 @@ Phyllotaxie	Phyllotaxis
 Pierre	Stone
 Plan d'eau	Pond
 Pluie	Rain
-Prairie	Meadow
 Prisme	Prism
 Pêche	Peach
 Quasicristal	Quasicrystal
@@ -1853,7 +1847,6 @@ Remous	Eddies
 Ridé	Rippled
 Rosace	Rosette
 Ruban	Ribbon
-Rubis	Ruby
 Résonance	Resonance
 Sable	Sand
 Sauge	Sage
@@ -1929,7 +1922,6 @@ ce fichier n'est pas une archive .zip	this file is not a .zip archive
 ce n'est pas une configuration exportée par NeuraDesk	this is not a configuration exported by NeuraDesk
 l'archive ne contient aucun réglage	the archive contains no settings
 # == src/ui/color.rs
-Ambre nuit	Night amber
 Ambre olive	Olive amber
 Ambre olive nuit	Night olive amber
 Ambre olive profond	Deep olive amber
@@ -1950,7 +1942,6 @@ Bleu roi	Royal blue
 Bleu roi nuit	Night royal blue
 Bleu roi profond	Deep royal blue
 Bordeaux	Burgundy
-Bordeaux nuit	Night burgundy
 Bordeaux profond	Deep burgundy
 Brique	Brick
 Brique nuit	Night brick
@@ -1958,81 +1949,48 @@ Brique profond	Deep brick
 Cannelle	Cinnamon
 Cannelle nuit	Night cinnamon
 Cannelle profond	Deep cinnamon
-Cardinal nuit	Night cardinal
 Cardinal profond	Deep cardinal
 Complémentaire	Complementary
-Cyan nuit	Night cyan
 Cyan profond	Deep cyan
-Fuchsia nuit	Night fuchsia
-Fuchsia profond	Deep fuchsia
 Grenat	Garnet
 Grenat nuit	Night garnet
 Grenat profond	Deep garnet
-Indigo nuit	Night indigo
-Indigo profond	Deep indigo
-Indigo violet nuit	Night indigo violet
-Indigo violet profond	Deep indigo violet
 Jade nuit	Night jade
 Jade profond	Deep jade
 Magenta nuit	Night magenta
 Magenta profond	Deep magenta
-Menthe nuit	Night mint
 Menthe profond	Deep mint
 Olive doré	Golden olive
-Olive doré nuit	Night golden olive
-Olive doré profond	Deep golden olive
 Olive nuit	Night olive
 Olive profond	Deep olive
 Olive vert	Green olive
-Olive vert nuit	Night green olive
-Olive vert profond	Deep green olive
 Orchidée	Orchid
-Orchidée nuit	Night orchid
-Orchidée profond	Deep orchid
 Pourpre	Purple
-Pourpre nuit	Night purple
 Pourpre profond	Deep purple
 Quadriade	Tetradic
 Rose fuchsia	Fuchsia pink
 Rose fuchsia nuit	Night fuchsia pink
 Rose fuchsia profond	Deep fuchsia pink
 Rose grenat	Garnet pink
-Rose grenat nuit	Night garnet pink
 Rose grenat profond	Deep garnet pink
 Rouge nuit	Night red
 Rouge profond	Deep red
-Sarcelle nuit	Night teal
 Sarcelle profond	Deep teal
-Terracotta nuit	Night terracotta
 Terracotta profond	Deep terracotta
 Triade	Triadic
 Turquoise nuit	Night turquoise
 Turquoise profond	Deep turquoise
-Vert forêt	Forest green
 Vert forêt nuit	Night forest green
-Vert forêt profond	Deep forest green
 Vert menthe	Mint green
 Vert menthe nuit	Night mint green
-Vert menthe profond	Deep mint green
-Vert mousse	Moss green
-Vert mousse nuit	Night moss green
-Vert mousse profond	Deep moss green
 Vert olive	Olive green
 Vert olive nuit	Night olive green
 Vert olive profond	Deep olive green
 Vert sapin	Fir green
-Vert sapin nuit	Night fir green
 Vert sapin profond	Deep fir green
-Vert émeraude	Emerald green
-Vert émeraude nuit	Night emerald green
-Vert émeraude profond	Deep emerald green
-Violet nuit	Night violet
 Violet profond	Deep violet
-Violet royal	Royal violet
 Violet royal nuit	Night royal violet
-Violet royal profond	Deep royal violet
 Émeraude	Emerald
-Émeraude nuit	Night emerald
 Émeraude profond	Deep emerald
 # == src/ui/style.rs
 "aucune" ou "aluminium" attendu	"none" or "aluminum" expected
@@ -3676,9 +3634,6 @@ dégradé	gradient
 {} — surface #{}, accentuation #{}	{} — surface #{}, accent #{}
 {} — surfaces et couleur d'accentuation de Windows	{} — Windows surfaces and accent color
 {} — #{}	{} — #{}
-Rouge-brique	Brick red
-Rouge-brique nuit	Night brick red
-Rouge-brique profond	Deep brick red
 Café	Coffee
 Citrouille	Pumpkin
 Érable	Maple
@@ -3701,28 +3656,17 @@ Coquelicot	Poppy
 Capucine	Nasturtium
 Papaye	Papaya
 Mandarine	Mandarin
-Abricot	Apricot
 Mangue	Mango
-Safran	Saffron
 Tournesol	Sunflower
 Tilleul	Linden
 Pistache	Pistachio
-Anis	Anise
 Bambou	Bamboo
-Trèfle	Clover
 Caraïbes	Caribbean
-Paon	Peacock
 Lagune	Laguna
 Ciel d'été	Summer sky
-Azur	Azure
 Céruléen	Cerulean
 Bleuet	Cornflower
-Saphir	Sapphire
 Outremer	Ultramarine
-Myrtille	Blueberry
-Pervenche	Periwinkle
-Glycine	Wisteria
-Lilas	Lilac
 Violette	Violet
 Prune	Plum
 Cassis	Blackcurrant
@@ -3733,72 +3677,15 @@ Litchi	Lychee
 Fraise	Strawberry
 Bouton-d'or	Buttercup
 Pissenlit	Dandelion
-Miel	Honey
-Canari	Canary
-Jonquille	Daffodil
-Primevère	Primrose
-Topaze	Topaz
-Blé d'or	Golden wheat
-Doré	Golden
-Étincelle	Sparkle
-Été	Summer
-Lumière	Radiance
 Clémentine	Clementine
 Goyave	Guava
-Agrume	Citrus
-Cerise	Cherry
-Groseille	Redcurrant
-Pastèque	Watermelon
-Canneberge	Cranberry
 Vermillon	Vermilion
-Flamant rose	Flamingo
-Camélia	Camellia
-Azalée	Azalea
-Guimauve	Marshmallow
-Bégonia	Begonia
-Tulipe	Tulip
 Parme	Parma violet
 Jacinthe	Hyacinth
-Héliotrope	Heliotrope
 Mûre	Blackberry
-Raisin	Grape
-Licorne	Unicorn
-Anémone	Anemone
-Ancolie	Columbine
-Pensée	Pansy
-Clématite	Clematis
-Myosotis	Forget-me-not
-Ciel	Sky
 Lapis-lazuli	Lapis lazuli
-Porcelaine	Porcelain
 Hortensia	Hydrangea
-Grand large	Open sea
-Baltique	Baltic
-Méditerranée	Mediterranean
-Ondine	Undine
-Alizé	Trade wind
-Zénith	Zenith
-Céleste	Celestial
-Aigue-marine	Aquamarine
-Piscine	Swimming pool
-Embruns	Sea spray
-Ruisseau	Brook
-Céladon	Celadon
-Printemps	Spring
-Fougère	Fern
-Basilic	Basil
 Pomme verte	Green apple
-Bourgeon	Bud
-Gazon	Lawn
-Citron vert	Lime
-Sapin	Fir
-Verveine	Verbena
-Lierre	Ivy
-Amazonie	Amazon
-Péridot	Peridot
-Nénuphar	Water lily
-Jardin	Garden
-Mélisse	Lemon balm
 
 # == Restes relevés : applets
 (clic sur le logo) rassemble les applications ; les	(click the logo) gathers the applications; the
