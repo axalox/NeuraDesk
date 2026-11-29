@@ -308,7 +308,7 @@ pub fn dispatch_actions() {
                 push_state();
             }
             "vider" => lancer(dns::Demande::ViderCache),
-            // « Voir l'aide » : la section d'`aide.html` sur Unbound et AdGuard.
+            // « Voir l'aide » : la section d'`aide.html` sur Unbound et Zen.
             "aide" => crate::win32::cef_aide::demander(AIDE_ANCRE),
             "appliquer" => {
                 let cartes = morceaux.next().unwrap_or("");
@@ -506,7 +506,7 @@ mod tests {
             ("aide.en.html", include_str!("../../assets/popups/aide.en.html")),
         ] {
             assert!(aide.contains(&cible), "{nom} n'a pas de section {cible}");
-            for mot in ["Unbound", "AdGuard"] {
+            for mot in ["Unbound", "Zen"] {
                 assert!(aide.contains(mot), "{nom} ne parle pas de {mot}");
             }
         }
