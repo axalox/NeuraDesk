@@ -12604,6 +12604,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     network_state_changed = true;
                     continue;
                 }
+                if let Some(guid) = action.strip_prefix("network/filaire-bascule/") {
+                    crate::win32::cef_network::basculer_filaire(&crate::win32::cef_app::percent_decode(guid));
+                    continue;
+                }
                 match action.as_str() {
                     "network/toggle-wifi" => {
                         network::toggle_wifi();

@@ -108,6 +108,10 @@ windows = { version = "0.62", features = [
     "Win32_System_Pipes",
     "Media_Control",
     "Devices_Radios",
+    # Les appareils Bluetooth associés, listés dans l'applet « Modifier réglages
+    # réseau » (voir `win32::bluetooth_appareils`).
+    "Devices_Enumeration",
+    "Foundation",
     "Foundation_Collections",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
@@ -256,6 +260,9 @@ windows-core = "0.62"
 # `windows::Foundation` — dépendance directe nécessaire pour l'importer,
 # même si `windows` (ci-dessus) le tire déjà en transitif.
 windows-future = "0.3"
+# `IIterable<HSTRING>` : la liste des propriétés demandées à `DeviceInformation`
+# (voir `win32::bluetooth_appareils`) — même raison que `windows-future`.
+windows-collections = "0.3"
 base64 = "0.23"
 # Manifestes de l'Epic Games Launcher (voir `win32::epic_apps`), du vrai
 # JSON — contrairement à `toml` ci-dessus, pas de format texte maison

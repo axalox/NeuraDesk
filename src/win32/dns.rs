@@ -113,6 +113,10 @@ pub enum Demande {
     Connexion(crate::win32::reseau_connexion::DemandeConnexion),
     /// L'adresse MAC (voir `win32::reseau_mac`).
     Mac(crate::win32::reseau_mac::DemandeMac),
+    /// Activer ou désactiver une carte filaire (voir `win32::reseau_filaire`).
+    Filaire(crate::win32::reseau_filaire::DemandeFilaire),
+    /// Une propriété avancée du pilote d'une carte (voir `win32::reseau_avance`).
+    Avance(crate::win32::reseau_avance::DemandeAvance),
 }
 
 /// L'issue d'une demande, rendue à la page.
@@ -356,12 +360,14 @@ pub fn script(demande: &Demande) -> String {
         Demande::Ip(ip) => return crate::win32::reseau_ip::script(ip),
         Demande::Connexion(c) => return crate::win32::reseau_connexion::script(c),
         Demande::Mac(m) => return crate::win32::reseau_mac::script(m),
+        Demande::Filaire(f) => return crate::win32::reseau_filaire::script_bascule(f),
+        Demande::Avance(a) => return crate::win32::reseau_avance::script(a),
     };
     format!("$ErrorActionPreference='Stop'; try {{ {action}Clear-DnsClientCache; exit 0 }} catch {{ exit 1 }}")
 }
 
 /// `-EncodedCommand` : le script en base64 de son UTF-16 petit-boutiste.
-fn encoder(script: &str) -> String {
+pub(crate) fn encoder(script: &str) -> String {
     use base64::Engine;
     let octets: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     base64::engine::general_purpose::STANDARD.encode(octets)

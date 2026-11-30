@@ -197,8 +197,9 @@
   .action[hidden] { display: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .note { font-size: 11px; opacity: .6; }
+  #groupes { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
   #onglets { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
-  .onglet {
+  .onglet, .groupe {
     all: unset;
     padding: 6px 12px;
     font-size: 12px;
@@ -208,8 +209,8 @@
     white-space: nowrap;
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1)));
   }
-  .onglet:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.16 * var(--popup-fond-alpha, 1))); }
-  .onglet[aria-selected="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
+  .onglet:hover, .groupe:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.16 * var(--popup-fond-alpha, 1))); }
+  .onglet[aria-selected="true"], .groupe[aria-selected="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
   .vue { display: flex; flex-direction: column; gap: 12px; }
   .vue[hidden], section[hidden] { display: none; }
 </style>
@@ -221,12 +222,20 @@
     <button id="epingle" class="bouton" title="Rester au premier plan"><span class="ico ico-push-pin"></span></button>
     <button id="fermer" class="bouton" title="Fermer"><span class="ico ico-x"></span></button>
   </div>
+  <div id="groupes" role="tablist">
+    <button class="groupe" role="tab" data-groupe="filaire" aria-selected="true">Filaire</button>
+    <button class="groupe" role="tab" data-groupe="wifi" aria-selected="false">Wi-Fi</button>
+    <button class="groupe" role="tab" data-groupe="bluetooth" aria-selected="false">Bluetooth</button>
+  </div>
   <div id="onglets" role="tablist">
-    <button class="onglet" role="tab" data-onglet="dns" aria-selected="true">DNS</button>
+    <button class="onglet" role="tab" data-onglet="carte" aria-selected="true">Carte</button>
+    <button class="onglet" role="tab" data-onglet="wifi" aria-selected="false">Réseaux</button>
+    <button class="onglet" role="tab" data-onglet="dns" aria-selected="false">DNS</button>
     <button class="onglet" role="tab" data-onglet="ip" aria-selected="false">Adresse IP</button>
     <button class="onglet" role="tab" data-onglet="connexion" aria-selected="false">Connexion</button>
     <button class="onglet" role="tab" data-onglet="proxy" aria-selected="false">Proxy</button>
     <button class="onglet" role="tab" data-onglet="mac" aria-selected="false">Adresse MAC</button>
+    <button class="onglet" role="tab" data-onglet="avance" aria-selected="false">Avancé</button>
   </div>
   <div id="corps">
     <section id="section-cartes">
@@ -382,6 +391,74 @@
       <div id="mac-wifi-note" class="note" hidden>En Wi-Fi, Windows peut aussi utiliser une adresse aléatoire par réseau (Paramètres › Réseau › Wi-Fi).</div>
     </div>
 
+    <!-- ── Avancé : les réglages du pilote de la carte ── -->
+    <div id="vue-avance" class="vue" hidden>
+      <section>
+        <h2>Carte</h2>
+        <div id="avance-cartes"></div>
+        <div id="avance-aucune" class="note" hidden>Aucune carte de ce type sur ce PC.</div>
+      </section>
+      <section id="avance-section">
+        <h2>Réglages du pilote</h2>
+        <div id="avance-liste"></div>
+        <div id="avance-note" class="note" hidden></div>
+      </section>
+      <div class="note">Ces réglages sont ceux de l'onglet « Avancé » du Gestionnaire de périphériques : chaque pilote a les siens. Un changement demande l'autorisation administrateur et coupe la carte quelques secondes.</div>
+    </div>
+
+    <!-- ── Filaire : les cartes ── -->
+    <div id="vue-carte" class="vue" hidden>
+      <section>
+        <h2>Cartes filaires</h2>
+        <div id="carte-liste"></div>
+        <div id="carte-vide" class="note" hidden>Aucune carte filaire.</div>
+      </section>
+      <div class="note">Activer ou désactiver une carte demande l'autorisation administrateur. Les réglages de la carte (DNS, adresse IP, connexion, proxy, adresse MAC) sont dans les onglets voisins.</div>
+    </div>
+
+    <!-- ── Wi-Fi ── -->
+    <div id="vue-wifi" class="vue" hidden>
+      <section>
+        <h2>Radio Wi-Fi</h2>
+        <button id="wifi-radio" class="interrupteur"><span class="case"></span><span id="wifi-radio-texte">Wi-Fi</span></button>
+      </section>
+      <section id="wifi-liste-section">
+        <h2 id="wifi-liste-titre">Réseaux à portée</h2>
+        <div id="wifi-liste"></div>
+        <div id="wifi-vide" class="note" hidden>Aucun réseau à portée.</div>
+        <div id="wifi-refus" class="note" hidden>Windows refuse la liste des réseaux tant que la localisation est désactivée : voici les réseaux enregistrés sur ce PC.</div>
+      </section>
+      <section>
+        <h2>Paramètres de Windows</h2>
+        <div class="actions">
+          <button id="wifi-ouvrir" class="action">Paramètres Wi-Fi</button>
+          <button id="wifi-connus" class="action">Réseaux connus</button>
+          <button id="wifi-localisation" class="action" hidden>Localisation</button>
+        </div>
+      </section>
+      <div class="note">Se connecter à un nouveau réseau (mot de passe) et oublier un réseau se font dans les Paramètres de Windows. L'adresse MAC aléatoire se règle dans l'onglet Adresse MAC.</div>
+    </div>
+
+    <!-- ── Bluetooth ── -->
+    <div id="vue-bluetooth" class="vue" hidden>
+      <section>
+        <h2>Radio Bluetooth</h2>
+        <button id="bluetooth-radio" class="interrupteur"><span class="case"></span><span id="bluetooth-radio-texte">Bluetooth</span></button>
+      </section>
+      <section>
+        <h2>Appareils associés</h2>
+        <div id="bluetooth-liste"></div>
+        <div id="bluetooth-vide" class="note" hidden>Aucun appareil associé.</div>
+      </section>
+      <section>
+        <h2>Paramètres de Windows</h2>
+        <div class="actions">
+          <button id="bluetooth-ouvrir" class="action">Ajouter ou retirer un appareil</button>
+        </div>
+      </section>
+      <div class="note">Associer, connecter ou retirer un appareil se fait dans les Paramètres de Windows : cette liste montre ceux déjà associés.</div>
+    </div>
+
     <div id="note-admin" class="note">Windows demande l'autorisation administrateur à chaque changement.</div>
   </div>
   <div id="pied">
@@ -403,7 +480,20 @@
   const CHIFFRABLES = [];
   for (const p of PREREGLAGES) for (const a of p.adresses || []) CHIFFRABLES.push(a.toLowerCase());
   const TOUTES = "toutes";
-  const ONGLETS = ["dns", "ip", "connexion", "proxy", "mac"];
+  const ONGLETS = ["carte", "dns", "ip", "connexion", "proxy", "mac", "avance", "wifi", "bluetooth"];
+  // Trois GROUPES (la sorte de connexion), chacun avec ses sous-onglets : les
+  // réglages d'une carte (DNS, IP, connexion, proxy, MAC) valent pour le filaire
+  // comme pour le Wi-Fi, mais la liste des cartes se limite à celles du groupe.
+  const SOUS_ONGLETS = {
+    filaire: ["carte", "dns", "ip", "connexion", "proxy", "mac", "avance"],
+    wifi: ["wifi", "dns", "ip", "connexion", "proxy", "mac", "avance"],
+    bluetooth: [],
+  };
+  const DERNIER_ONGLET = { filaire: "carte", wifi: "wifi", bluetooth: "bluetooth" };
+  let groupe = "filaire";
+  // Les onglets qui ne règlent AUCUNE carte : ni liste de cartes, ni « Appliquer »,
+  // ni avertissement d'administrateur (leurs gestes sont immédiats et sans droits).
+  const SANS_CARTE = ["proxy", "wifi", "bluetooth", "carte", "avance"];
 
   function go(action) { location.href = "neuradesk://dns/" + action; }
   function $(id) { return document.getElementById(id); }
@@ -419,7 +509,7 @@
   let carteChoisie = null;     // un index, ou TOUTES
   let prereglageChoisi = null; // un id de PREREGLAGES, ou null (champs libres)
   let chiffrer = false;        // DNS chiffré demandé
-  let onglet = "dns";
+  let onglet = "carte";
   let famille = "4";           // l'adresse réglée dans l'onglet IP
   let ipManuelle = false;
   let ip6Manuelle = false;
@@ -443,7 +533,11 @@
   function estEteint(id) { return $(id).getAttribute("aria-disabled") === "true"; }
 
   function carteCourante() {
-    return (etat.cartes || []).find(function (c) { return c.index === carteChoisie; }) || null;
+    return cartesDuGroupe().find(function (c) { return c.index === carteChoisie; }) || null;
+  }
+  // Les cartes du groupe : le Wi-Fi d'un côté, tout le reste (câble, virtuelles) de l'autre.
+  function cartesDuGroupe() {
+    return (etat.cartes || []).filter(function (c) { return groupe === "wifi" ? c.wifi : !c.wifi; });
   }
 
   // ── La liste des cartes : ce que chaque onglet en montre ──
@@ -488,7 +582,7 @@
   function dessinerCartes() {
     const boite = $("cartes");
     boite.textContent = "";
-    const cartes = etat.cartes || [];
+    const cartes = cartesDuGroupe();
     $("vide").hidden = cartes.length > 0;
     if (onglet !== "dns" && carteChoisie === TOUTES) carteChoisie = null;
     if (carteChoisie !== TOUTES && cartes.every(function (c) { return c.index !== carteChoisie; })) {
@@ -593,7 +687,7 @@
 
   function appliquerDns() {
     if (carteChoisie === null) { montrerMessage("Choisissez une carte réseau.", "ko"); return; }
-    const cartes = carteChoisie === TOUTES ? etat.cartes.map(function (c) { return c.index; }) : [carteChoisie];
+    const cartes = carteChoisie === TOUTES ? cartesDuGroupe().map(function (c) { return c.index; }) : [carteChoisie];
     const liste = serveursChoisis();
     let quoi = "auto";
     if (liste !== null) {
@@ -848,16 +942,28 @@
     for (const b of document.querySelectorAll(".onglet")) b.setAttribute("aria-selected", String(b.dataset.onglet === quel));
     for (const nom of ONGLETS) $("vue-" + nom).hidden = nom !== quel;
     // Le proxy est un réglage de la SESSION : ni carte, ni autorisation.
-    $("section-cartes").hidden = quel === "proxy";
-    $("note-admin").hidden = quel === "proxy";
-    // La Connexion n'a que des gestes immédiats.
-    $("appliquer").hidden = quel === "connexion";
+    $("section-cartes").hidden = SANS_CARTE.indexOf(quel) >= 0;
+    $("note-admin").hidden = SANS_CARTE.indexOf(quel) >= 0;
+    // La Connexion, le Wi-Fi et le Bluetooth n'ont que des gestes immédiats.
+    $("appliquer").hidden = ["connexion", "wifi", "bluetooth", "carte", "avance"].indexOf(quel) >= 0;
+    DERNIER_ONGLET[groupe] = quel;
     if (quel === "proxy") remplirProxy(false);
+    if (quel === "avance") { dessinerAvance(); relireAvance(); }
     dessinerCartes();
     remplir(false);
     dessinerTout();
   }
   for (const b of document.querySelectorAll(".onglet")) b.addEventListener("click", function () { montrerOnglet(b.dataset.onglet); });
+  // Change de groupe : ne montre que ses sous-onglets et rouvre le dernier visité.
+  function montrerGroupe(quel) {
+    groupe = quel;
+    for (const b of document.querySelectorAll(".groupe")) b.setAttribute("aria-selected", String(b.dataset.groupe === quel));
+    for (const b of document.querySelectorAll(".onglet")) b.hidden = SOUS_ONGLETS[quel].indexOf(b.dataset.onglet) < 0;
+    $("onglets").hidden = SOUS_ONGLETS[quel].length === 0;
+    carteChoisie = null;
+    montrerOnglet(DERNIER_ONGLET[quel]);
+  }
+  for (const b of document.querySelectorAll(".groupe")) b.addEventListener("click", function () { montrerGroupe(b.dataset.groupe); });
 
   $("appliquer").addEventListener("click", function () {
     if (etat.enCours) return;
@@ -879,6 +985,8 @@
     vider: "Cache DNS vidé.",
     proxy: "Proxy mis à jour.",
     mac: "Adresse MAC changée.",
+    filaire: "Carte filaire mise à jour.",
+    avance: "Réglage du pilote mis à jour.",
   };
   function montrerMessage(texte, classe) {
     const m = $("message");
@@ -899,7 +1007,195 @@
       default: montrerMessage("", "");
     }
   }
+  // ── Onglets Wi-Fi et Bluetooth ──
+  // Les noms de réseaux et d'appareils sont du contenu de l'utilisateur : jamais
+  // traduits (`data-no-i18n`).
+  // `occupe` : une bascule est en cours (Windows met plusieurs secondes à allumer
+  // une radio) — l'interrupteur se fige et le dit.
+  function interrupteurRadio(id, texteId, valeur, nom, occupe) {
+    const bouton = $(id);
+    const absent = valeur === null || valeur === undefined;
+    bouton.setAttribute("aria-pressed", String(valeur === true));
+    bouton.setAttribute("aria-disabled", String(absent || occupe));
+    $(texteId).textContent = occupe ? nom + " : changement en cours…" : absent ? nom + " : indisponible sur cet appareil" : (valeur ? nom + " activé" : nom + " désactivé");
+  }
+  // `etat` est un mot de l'interface (traduit) ; `pourcent` est une valeur (jamais).
+  function ligneSansFil(nom, etat, pourcent, action) {
+    const enfants = [el("span", { class: "nom", texte: nom, "data-no-i18n": "" })];
+    const morceaux = [];
+    if (etat) morceaux.push(el("span", { texte: etat }));
+    if (pourcent) morceaux.push(el("span", { texte: (etat ? " · " : "") + pourcent, "data-no-i18n": "" }));
+    if (morceaux.length) enfants.push(el("span", { class: "mode" }, morceaux));
+    const b = el("button", { class: "carte", "aria-pressed": "false" }, [el("div", { class: "ligne" }, enfants)]);
+    if (action) b.addEventListener("click", action);
+    else b.setAttribute("aria-disabled", "true");
+    return b;
+  }
+  function dessinerWifi() {
+    const s = etat.sansFil || {};
+    interrupteurRadio("wifi-radio", "wifi-radio-texte", s.wifi, "Wi-Fi", s.radioEnCours);
+    const allume = s.wifi === true;
+    $("wifi-liste-section").hidden = !allume;
+    $("wifi-localisation").hidden = !s.refuse;
+    const liste = $("wifi-liste");
+    liste.textContent = "";
+    if (!allume) return;
+    const refuse = Boolean(s.refuse);
+    $("wifi-liste-titre").textContent = refuse ? "Réseaux enregistrés" : "Réseaux à portée";
+    $("wifi-refus").hidden = !refuse;
+    if (refuse) {
+      const profils = s.profils || [];
+      $("wifi-vide").hidden = profils.length > 0;
+      for (const profil of profils) {
+        liste.appendChild(ligneSansFil(profil, "", "", function () { go("wifi-connecter/" + encodeURIComponent(profil)); }));
+      }
+      return;
+    }
+    const reseaux = s.reseaux || [];
+    $("wifi-vide").hidden = reseaux.length > 0;
+    for (const r of reseaux) {
+      const action = r.profil && !r.connecte ? function () { go("wifi-connecter/" + encodeURIComponent(r.profil)); } : null;
+      const ligne = ligneSansFil((r.connecte ? "✓ " : "") + r.ssid, r.connecte ? "Connecté" : "", r.signal + " %", action);
+      if (!r.profil) ligne.title = "Mot de passe requis : à ajouter dans les Paramètres de Windows";
+      liste.appendChild(ligne);
+    }
+  }
+  let retraitDemande = null; // l'appareil dont le retrait attend sa confirmation
+  function dessinerBluetooth() {
+    const s = etat.sansFil || {};
+    interrupteurRadio("bluetooth-radio", "bluetooth-radio-texte", s.bluetooth, "Bluetooth", s.radioEnCours);
+    const liste = $("bluetooth-liste");
+    liste.textContent = "";
+    const appareils = s.appareils || [];
+    $("bluetooth-vide").hidden = appareils.length > 0;
+    for (const a of appareils) {
+      const ligne = ligneSansFil(a.nom, a.connecte ? "Connecté" : "Associé", "", null);
+      const confirme = retraitDemande === a.id;
+      const retirer = el("button", { class: "action", texte: confirme ? "Confirmer le retrait" : "Retirer" });
+      retirer.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (s.radioEnCours) return;
+        if (retraitDemande !== a.id) { retraitDemande = a.id; dessinerBluetooth(); return; }
+        retraitDemande = null;
+        go("bluetooth-retirer/" + encodeURIComponent(a.id));
+      });
+      const bloc = el("div", { class: "carte", "aria-pressed": "false" }, [ligne.firstChild, el("div", { class: "actions", style: "margin-top: 6px" }, [retirer])]);
+      liste.appendChild(bloc);
+    }
+  }
+  $("wifi-radio").addEventListener("click", function () {
+    if (estEteint("wifi-radio")) return;
+    go("wifi-bascule");
+  });
+  $("bluetooth-radio").addEventListener("click", function () {
+    if (estEteint("bluetooth-radio")) return;
+    go("bluetooth-bascule");
+  });
+  $("wifi-ouvrir").addEventListener("click", function () { go("ouvrir/wifi"); });
+  $("wifi-connus").addEventListener("click", function () { go("ouvrir/wifi-connus"); });
+  $("wifi-localisation").addEventListener("click", function () { go("ouvrir/localisation"); });
+  $("bluetooth-ouvrir").addEventListener("click", function () { go("ouvrir/bluetooth"); });
+
+  // ── Avancé : les propriétés du pilote d'une carte ──
+  // Les noms et les valeurs viennent du PILOTE (déjà dans la langue de Windows) :
+  // jamais traduits (`data-no-i18n`).
+  let carteAvance = null; // le GUID de la carte dont on règle le pilote
+  function cartesAvance() {
+    return groupe === "wifi" ? (etat.cartesWifi || []) : (etat.filaire || []);
+  }
+  function relireAvance() {
+    if (carteAvance) go("avance-lire/" + encodeURIComponent(carteAvance));
+  }
+  function choisirCarteAvance(guid) {
+    carteAvance = guid;
+    relireAvance();
+    dessinerAvance();
+  }
+  function dessinerAvance() {
+    const cartes = cartesAvance();
+    if (cartes.every(function (c) { return c.guid !== carteAvance; })) {
+      const premiere = cartes.length ? cartes[0].guid : null;
+      if (premiere !== carteAvance) {
+        carteAvance = premiere;
+        if (onglet === "avance") relireAvance();
+      }
+    }
+    const boite = $("avance-cartes");
+    boite.textContent = "";
+    $("avance-aucune").hidden = cartes.length > 0;
+    $("avance-section").hidden = cartes.length === 0;
+    for (const c of cartes) {
+      const b = el("button", { class: "carte", "aria-pressed": String(c.guid === carteAvance) }, [
+        el("div", { class: "ligne" }, [
+          el("span", { class: "nom", texte: c.name, "data-no-i18n": "" }),
+          el("span", { class: "mode" }, [el("span", { texte: c.connected ? "Connecté" : "Non connecté" })]),
+        ]),
+      ]);
+      b.addEventListener("click", function () { choisirCarteAvance(c.guid); });
+      boite.appendChild(b);
+    }
+    const liste = $("avance-liste");
+    liste.textContent = "";
+    const note = $("avance-note");
+    const a = etat.avance || {};
+    const lues = a.guid === carteAvance;
+    if (a.lecture || !lues) {
+      note.hidden = false;
+      note.textContent = !a.lecture && a.echec && carteAvance ? "Lecture impossible : actualisez pour réessayer." : "Lecture en cours…";
+      return;
+    }
+    const proprietes = a.proprietes || [];
+    note.hidden = proprietes.length > 0;
+    note.textContent = "Ce pilote n'expose aucun réglage avancé.";
+    for (const p of proprietes) {
+      const choix = el("div", { class: "actions" }, []);
+      if (p.choix.length === 0) {
+        choix.appendChild(el("span", { class: "mono", texte: p.valeur, "data-no-i18n": "" }));
+      }
+      for (const valeur of p.choix) {
+        const courant = valeur === p.valeur;
+        const bouton = el("button", { class: "action" + (courant ? " principale" : ""), texte: valeur, "data-no-i18n": "" });
+        bouton.addEventListener("click", function () {
+          if (etat.enCours || courant) return;
+          derniereAction = "avance";
+          go("avance-poser/" + encodeURIComponent(carteAvance) + "/" + encodeURIComponent(p.cle + "|" + valeur));
+        });
+        choix.appendChild(bouton);
+      }
+      liste.appendChild(el("div", { class: "carte", "aria-pressed": "false" }, [
+        el("div", { class: "ligne" }, [el("span", { class: "nom", texte: p.nom, "data-no-i18n": "" })]),
+        el("div", { style: "margin-top: 6px" }, [choix]),
+      ]));
+    }
+  }
+
+  // ── Filaire : activer ou désactiver une carte ──
+  function dessinerCarteFilaire() {
+    const liste = $("carte-liste");
+    liste.textContent = "";
+    const cartes = etat.filaire || [];
+    $("carte-vide").hidden = cartes.length > 0;
+    for (const c of cartes) {
+      const morceaux = [el("span", { texte: c.connected ? "Connecté" : "Non connecté" })];
+      if (c.connected && c.speed) morceaux.push(el("span", { texte: " · " + c.speed, "data-no-i18n": "" }));
+      const bascule = el("button", { class: "action", texte: c.connected ? "Désactiver" : "Activer" });
+      bascule.addEventListener("click", function () {
+        if (etat.enCours) return;
+        derniereAction = "filaire";
+        go("filaire-bascule/" + encodeURIComponent(c.guid));
+      });
+      liste.appendChild(el("div", { class: "carte", "aria-pressed": "false" }, [
+        el("div", { class: "ligne" }, [el("span", { class: "nom", texte: (c.connected ? "✓ " : "") + c.name, "data-no-i18n": "" }), el("span", { class: "mode" }, morceaux)]),
+        el("div", { class: "actions", style: "margin-top: 6px" }, [bascule]),
+      ]));
+    }
+  }
+
   function dessinerTout() {
+    dessinerAvance();
+    dessinerCarteFilaire();
+    dessinerWifi();
+    dessinerBluetooth();
     dessinerDns();
     dessinerIp();
     dessinerConnexion();
@@ -918,6 +1214,8 @@
     // Après une application réussie, les champs reprennent la carte relue —
     // une fois, quand le message ARRIVE (pas à chaque envoi qui suit).
     const relue = etat.message === "reussi" && messageAvant !== "reussi";
+    // La carte redémarre après un réglage du pilote : relire quand elle est revenue.
+    if (relue && derniereAction === "avance") setTimeout(relireAvance, 4000);
     dessinerPrereglages();
     dessinerCartes();
     remplir(relue);
@@ -929,6 +1227,7 @@
   dessinerCartes();
   remplir(true);
   dessinerTout();
+  montrerGroupe("filaire");
   // L'état poussé à l'ouverture précède ce script : le redemander.
   go("ready");
 </script>

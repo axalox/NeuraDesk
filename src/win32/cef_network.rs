@@ -14,6 +14,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -27,6 +28,7 @@ use crate::win32::cef_app::percent_decode;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::menu;
 use crate::win32::network;
+use crate::win32::reseau_filaire;
 use crate::win32::reseaux_wifi;
 
 thread_local! {
@@ -40,7 +42,14 @@ thread_local! {
     /// `wlanapi` coûte ~7 ms (mesuré le 2026-11-26, voir
     /// `reseaux_wifi::essai_reel_liste_des_reseaux`).
     static WIFI: RefCell<Option<(Instant, reseaux_wifi::EtatWifi)>> = const { RefCell::new(None) };
+    /// Les cartes filaires, relues au plus toutes les `WIFI_TTL` (voir `filaire_actuel`).
+    static FILAIRE: RefCell<Option<(Instant, Vec<reseau_filaire::CarteFilaire>)>> = const { RefCell::new(None) };
 }
+
+/// Une bascule de carte filaire est en cours sur son fil (UAC puis PowerShell).
+static BASCULE_EN_COURS: AtomicBool = AtomicBool::new(false);
+/// Une bascule vient de finir : le prochain `poll` relit les cartes tout de suite.
+static BASCULE_FINIE: AtomicBool = AtomicBool::new(false);
 
 /// Intervalle de relecture de la liste des réseaux (voir `WIFI`).
 const WIFI_TTL: Duration = Duration::from_secs(2);
@@ -85,6 +94,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
 /// de suite plutôt qu'au bout de `WIFI_TTL`.
 pub fn forcer_rafraichissement() {
     WIFI.with(|cache| *cache.borrow_mut() = None);
+    FILAIRE.with(|cache| *cache.borrow_mut() = None);
 }
 
 /// L'état Wi-Fi actuel, depuis le cache sauf si `forcer` ou s'il a expiré.
@@ -101,6 +111,24 @@ fn wifi_actuel(forcer: bool) -> reseaux_wifi::EtatWifi {
         let etat = reseaux_wifi::etat();
         *cache = Some((Instant::now(), etat.clone()));
         etat
+    })
+}
+
+/// Les cartes filaires, depuis le cache sauf si `forcer` ou s'il a expiré (même
+/// raison que `wifi_actuel` : `poll` pousse l'état à chaque frame).
+fn filaire_actuel(forcer: bool) -> Vec<reseau_filaire::CarteFilaire> {
+    FILAIRE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if !forcer {
+            if let Some((quand, cartes)) = cache.as_ref() {
+                if quand.elapsed() < WIFI_TTL {
+                    return cartes.clone();
+                }
+            }
+        }
+        let cartes = reseau_filaire::cartes();
+        *cache = Some((Instant::now(), cartes.clone()));
+        cartes
     })
 }
 
@@ -132,7 +160,12 @@ fn pousser(forcer: bool) {
         .collect();
     // `Option<bool>` rend `null` en JSON quand la radio est absente, ce que la
     // page distingue d'un « désactivé » (voir `js_bool_literal`, supprimé).
+    let filaire: Vec<_> = filaire_actuel(forcer)
+        .iter()
+        .map(|c| json!({ "name": c.nom, "guid": c.guid, "connected": c.connectee, "speed": reseau_filaire::formater_debit(c.debit_bps) }))
+        .collect();
     let payload = json!({
+        "wired": filaire,
         "wifi": network::wifi_state(),
         "bluetooth": network::bluetooth_state(),
         "networks": networks,
@@ -154,8 +187,36 @@ fn pousser(forcer: bool) {
 /// temps de charger entretemps. Un `poll()` par frame rattrape l'état dès
 /// que la page devient prête, sans avoir à détecter précisément ce moment.
 pub fn poll() {
+    if BASCULE_FINIE.swap(false, Ordering::SeqCst) {
+        forcer_rafraichissement();
+    }
     if cef_popup::is_visible(&SLOT) {
         push_state();
+    }
+}
+
+/// Active ou désactive la carte filaire de ce GUID (`network/filaire-bascule/<guid>`).
+/// Le GUID de la page n'est jamais cru : il doit être celui d'une carte de la liste
+/// qu'on vient de lire (voir `reseau_filaire::lire_demande`). Élevé (UAC) donc sur un
+/// fil de travail, une bascule à la fois.
+pub fn basculer_filaire(guid: &str) {
+    let Some(demande) = reseau_filaire::lire_demande(guid, &reseau_filaire::cartes()) else {
+        crate::diag!("[filaire] carte inconnue : {guid:?}");
+        return;
+    };
+    if BASCULE_EN_COURS.swap(true, Ordering::SeqCst) {
+        crate::diag!("[filaire] une bascule est déjà en cours");
+        return;
+    }
+    crate::diag!("[filaire] demande : {demande:?}");
+    let lance = std::thread::Builder::new().name("filaire-bascule".into()).spawn(move || {
+        let issue = crate::win32::dns::appliquer(&crate::win32::dns::Demande::Filaire(demande));
+        crate::diag!("[filaire] issue : {}", issue.code());
+        BASCULE_EN_COURS.store(false, Ordering::SeqCst);
+        BASCULE_FINIE.store(true, Ordering::SeqCst);
+    });
+    if lance.is_err() {
+        BASCULE_EN_COURS.store(false, Ordering::SeqCst);
     }
 }
 
@@ -164,7 +225,8 @@ pub fn poll() {
 /// `network/wifi-connect/<profil encodé>`, `network/ouvrir-localisation`,
 /// `network/wifi-balayer` — voir `assets/popups/network.html::go` et
 /// `app::run`, où ils sont appliqués.
-pub const VERBES: [&str; 6] = [
+pub const VERBES: [&str; 7] = [
+    "filaire-bascule",
     "toggle-wifi",
     "toggle-bluetooth",
     "wifi-connect",
@@ -241,8 +303,8 @@ mod tests {
         for verbe in VERBES {
             // `wifi-connect` porte un argument : le dispatch le cherche par le
             // PRÉFIXE (`network/wifi-connect/`), les autres par le littéral.
-            let cle = if verbe == "wifi-connect" {
-                "network/wifi-connect/".to_string()
+            let cle = if verbe == "wifi-connect" || verbe == "filaire-bascule" {
+                format!("network/{verbe}/")
             } else {
                 format!("\"network/{verbe}\"")
             };
@@ -255,7 +317,7 @@ mod tests {
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
         assert!(PAGE.contains("window.setState"), "network.html doit définir window.setState");
-        for champ in ["networks", "wifiProfiles", "wifiRefused"] {
+        for champ in ["networks", "wifiProfiles", "wifiRefused", "wired"] {
             assert!(PAGE.contains(champ), "la page n'exploite pas `{champ}`, que `pousser` envoie");
         }
     }

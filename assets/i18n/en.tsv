@@ -4320,3 +4320,36 @@ Le texte reste toujours lisible : la part est réduite d'elle-même quand le con
 Zone centrale de la barre du haut plus claire que la barre	Top bar center zone lighter than the bar
 Écart de teinte de la zone centrale de la barre du haut	Hue gap of the top bar center zone
 Écart de clarté de la zone centrale (plus claire, plus sombre en thème clair)	Center zone lightness gap (lighter, darker in a light theme)
+Ajouter ou retirer un appareil	Add or remove a device
+Appareils associés	Paired devices
+Associer, connecter ou retirer un appareil se fait dans les Paramètres de Windows : cette liste montre ceux déjà associés.	Pairing, connecting or removing a device is done in Windows Settings: this list shows the ones already paired.
+Associé	Paired
+Aucun appareil associé.	No paired device.
+Aucun réseau à portée.	No network in range.
+Localisation	Location
+Mot de passe requis : à ajouter dans les Paramètres de Windows	Password required: add it in Windows Settings
+Paramètres Wi-Fi	Wi-Fi settings
+Paramètres de Windows	Windows settings
+Radio Bluetooth	Bluetooth radio
+Radio Wi-Fi	Wi-Fi radio
+Réseaux connus	Known networks
+Réseaux à portée	Networks in range
+Se connecter à un nouveau réseau (mot de passe) et oublier un réseau se font dans les Paramètres de Windows. L'adresse MAC aléatoire se règle dans l'onglet Adresse MAC.	Connecting to a new network (password) and forgetting a network are done in Windows Settings. The random MAC address is set in the MAC address tab.
+Windows refuse la liste des réseaux tant que la localisation est désactivée : voici les réseaux enregistrés sur ce PC.	Windows refuses the network list while location is turned off: here are the networks saved on this PC.
+{} : changement en cours…	{}: changing…
+Filaire	Wired
+Réseaux	Networks
+Cartes filaires	Wired adapters
+Aucune carte filaire.	No wired adapter.
+Non connecté	Not connected
+Carte filaire mise à jour.	Wired adapter updated.
+Activer ou désactiver une carte demande l'autorisation administrateur. Les réglages de la carte (DNS, adresse IP, connexion, proxy, adresse MAC) sont dans les onglets voisins.	Enabling or disabling an adapter requires administrator permission. The adapter's settings (DNS, IP address, connection, proxy, MAC address) are in the neighboring tabs.
+Aucune carte de ce type sur ce PC.	No adapter of this type on this PC.
+Réglages du pilote	Driver settings
+Ces réglages sont ceux de l'onglet « Avancé » du Gestionnaire de périphériques : chaque pilote a les siens. Un changement demande l'autorisation administrateur et coupe la carte quelques secondes.	These are the settings of the "Advanced" tab in Device Manager: each driver has its own. A change requires administrator permission and cuts the adapter for a few seconds.
+Lecture en cours…	Reading…
+Lecture impossible : actualisez pour réessayer.	Could not read: refresh to try again.
+Ce pilote n'expose aucun réglage avancé.	This driver exposes no advanced setting.
+Réglage du pilote mis à jour.	Driver setting updated.
+Avancé	Advanced
+Confirmer le retrait	Confirm removal

@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::gfx::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec, PART_ECRAN};
-use crate::win32::{dns, reseau_connexion, reseau_ip, reseau_mac, reseau_proxy};
+use crate::win32::{bluetooth_appareils, dns, network, reseau_avance, reseau_connexion, reseau_filaire, reseau_ip, reseau_mac, reseau_proxy, reseaux_wifi};
 
 thread_local! {
     static SLOT: PopupSlot = PopupSlot::new();
@@ -47,12 +47,153 @@ thread_local! {
     static RAFALE: Cell<u32> = const { Cell::new(0) };
     static CARTES: RefCell<Vec<dns::Carte>> = const { RefCell::new(Vec::new()) };
     static PROXY: RefCell<Option<reseau_proxy::Proxy>> = const { RefCell::new(None) };
+    /// Les cartes filaires (onglet Carte du groupe Filaire), relues avec `relire`.
+    static FILAIRE: RefCell<Vec<reseau_filaire::CarteFilaire>> = const { RefCell::new(Vec::new()) };
+    /// Les cartes Wi-Fi matérielles (onglet Avancé du groupe Wi-Fi), relues avec `relire`.
+    static CARTES_WIFI: RefCell<Vec<reseau_filaire::CarteFilaire>> = const { RefCell::new(Vec::new()) };
+    /// Les propriétés avancées lues : `(GUID, propriétés)`.
+    static AVANCE: RefCell<Option<(String, Vec<reseau_avance::Propriete>)>> = const { RefCell::new(None) };
+    /// Ce que les onglets Wi-Fi et Bluetooth montrent (voir `relire_sans_fil`).
+    static SANS_FIL: RefCell<SansFil> = RefCell::new(SansFil::default());
     /// La dernière issue montrée par la page (`""` = aucune).
     static MESSAGE: RefCell<String> = const { RefCell::new(String::new()) };
     /// Relectures DIFFEREES apres une issue : une carte redemarree (adresse MAC)
     /// ou un bail renouvele n'a pas encore sa passerelle quand le script rend la
     /// main, et la premiere relecture la croirait deconnectee.
     static RELIRE_A: RefCell<Vec<std::time::Instant>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Une lecture des propriétés avancées en cours (PowerShell, ~1 s) sur son fil.
+static AVANCE_EN_LECTURE: AtomicBool = AtomicBool::new(false);
+/// La dernière lecture a échoué (PowerShell n'a pas répondu).
+static AVANCE_ECHEC: AtomicBool = AtomicBool::new(false);
+/// Ce que le fil de lecture rend, repris par `refresh_if_visible`.
+static AVANCE_RESULTAT: Mutex<Option<(String, Option<Vec<reseau_avance::Propriete>>)>> = Mutex::new(None);
+
+/// Les GUID des cartes qu'on vient de lire (câble et Wi-Fi) : la page ne peut viser
+/// que l'une d'elles.
+fn guid_connu(guid: &str) -> bool {
+    FILAIRE.with(|l| l.borrow().iter().any(|c| c.guid == guid)) || CARTES_WIFI.with(|l| l.borrow().iter().any(|c| c.guid == guid))
+}
+
+/// ⛔ Lance la lecture sur un fil de travail : PowerShell met ~1 s, et le fil de
+/// l'interface ne doit jamais attendre (voir `basculer_radio`).
+fn lire_avance(guid: &str) {
+    if !guid_connu(guid) {
+        refuser(&format!("avance-lire {guid:?}"));
+        return;
+    }
+    if AVANCE_EN_LECTURE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let guid = guid.to_string();
+    let lance = std::thread::Builder::new().name("avance-lire".into()).spawn({
+        let guid = guid.clone();
+        move || {
+            let lues = reseau_avance::lire(&guid);
+            if let Ok(mut r) = AVANCE_RESULTAT.lock() {
+                *r = Some((guid, lues));
+            }
+        }
+    });
+    if lance.is_err() {
+        AVANCE_EN_LECTURE.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Reprend le résultat du fil de lecture. `true` s'il y en avait un.
+fn reprendre_avance() -> bool {
+    let Some((guid, lues)) = AVANCE_RESULTAT.lock().ok().and_then(|mut r| r.take()) else { return false };
+    AVANCE_EN_LECTURE.store(false, Ordering::SeqCst);
+    AVANCE_ECHEC.store(lues.is_none(), Ordering::SeqCst);
+    AVANCE.with(|a| *a.borrow_mut() = lues.map(|l| (guid, l)));
+    true
+}
+
+/// Retire un appareil Bluetooth sur un fil de travail (l'identifiant doit être celui
+/// d'un appareil qu'on vient de lister), puis relit la liste comme `basculer_radio`.
+fn retirer_appareil(id: &str) {
+    let connu = SANS_FIL.with(|s| s.borrow().appareils.iter().any(|a| a.id == id));
+    if !connu {
+        refuser("bluetooth-retirer");
+        return;
+    }
+    if RADIO_EN_COURS.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let id = id.to_string();
+    let lance = std::thread::Builder::new().name("bluetooth-retirer".into()).spawn(move || {
+        let retire = bluetooth_appareils::retirer(&id);
+        crate::diag!("[bluetooth] retrait : {retire}");
+        let lues = RadiosLues { wifi: network::wifi_state(), bluetooth: network::bluetooth_state(), appareils: bluetooth_appareils::lister() };
+        if let Ok(mut r) = RADIO_RESULTAT.lock() {
+            *r = Some(lues);
+        }
+    });
+    if lance.is_err() {
+        RADIO_EN_COURS.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Une bascule de radio (Wi-Fi ou Bluetooth) en cours sur son fil.
+static RADIO_EN_COURS: AtomicBool = AtomicBool::new(false);
+/// Ce que le fil de bascule rend : l'état des deux radios et les appareils
+/// Bluetooth, relevés APRÈS la bascule. Repris par `refresh_if_visible`.
+static RADIO_RESULTAT: Mutex<Option<RadiosLues>> = Mutex::new(None);
+
+struct RadiosLues {
+    wifi: Option<bool>,
+    bluetooth: Option<bool>,
+    appareils: Vec<bluetooth_appareils::Appareil>,
+}
+
+/// ⛔ **ALLUMER UNE RADIO BLOQUE LONGTEMPS** (`SetStateAsync(...).join()` : mesuré par
+/// l'utilisateur, plusieurs secondes pour le Bluetooth) — sur le fil de l'interface,
+/// cela GELAIT toute l'application. La bascule et la relecture qui suit partent donc
+/// sur un fil de travail ; la page montre « … » en attendant (`radioEnCours`).
+fn basculer_radio(bluetooth: bool) {
+    if RADIO_EN_COURS.swap(true, Ordering::SeqCst) {
+        crate::diag!("[radio] une bascule est déjà en cours");
+        return;
+    }
+    let lance = std::thread::Builder::new().name("radio-bascule".into()).spawn(move || {
+        let debut = std::time::Instant::now();
+        if bluetooth {
+            network::toggle_bluetooth();
+        } else {
+            network::toggle_wifi();
+        }
+        let lues = RadiosLues { wifi: network::wifi_state(), bluetooth: network::bluetooth_state(), appareils: bluetooth_appareils::lister() };
+        crate::diag!("[radio] bascule {} en {:?}", if bluetooth { "Bluetooth" } else { "Wi-Fi" }, debut.elapsed());
+        if let Ok(mut r) = RADIO_RESULTAT.lock() {
+            *r = Some(lues);
+        }
+    });
+    if lance.is_err() {
+        RADIO_EN_COURS.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Reprend ce que le fil de bascule a relevé, et relit la liste Wi-Fi (`wlanapi`
+/// vit sur ce fil-ci, voir `reseaux_wifi::with_handle`). Rend `true` s'il y avait
+/// quelque chose.
+fn reprendre_radios() -> bool {
+    let Some(lues) = RADIO_RESULTAT.lock().ok().and_then(|mut r| r.take()) else { return false };
+    let wifi_etat = reseaux_wifi::etat();
+    SANS_FIL.with(|s| {
+        *s.borrow_mut() = SansFil { wifi: lues.wifi, bluetooth: lues.bluetooth, wifi_etat, appareils: lues.appareils };
+    });
+    RADIO_EN_COURS.store(false, Ordering::SeqCst);
+    true
+}
+
+/// L'état des deux radios, des réseaux Wi-Fi et des appareils Bluetooth.
+#[derive(Default)]
+struct SansFil {
+    wifi: Option<bool>,
+    bluetooth: Option<bool>,
+    wifi_etat: reseaux_wifi::EtatWifi,
+    appareils: Vec<bluetooth_appareils::Appareil>,
 }
 
 /// Les delais des relectures differees, apres l'issue.
@@ -114,6 +255,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
     }
     crate::diag!("[dns] ouverture : rect {rect:?} (x,y,largeur,hauteur)");
     relire();
+    relire_sans_fil();
     MESSAGE.with(|m| m.borrow_mut().clear());
     PAYLOAD.with(|p| *p.borrow_mut() = None);
     cef_popup::regler_zoom_textes(&SLOT, crate::win32::taille_panneaux::global(crate::win32::taille_panneaux::TEXTES), rect);
@@ -135,6 +277,43 @@ fn relire() {
     crate::diag!("[dns] {} carte(s) active(s)", cartes.len());
     CARTES.with(|c| *c.borrow_mut() = cartes);
     PROXY.with(|p| *p.borrow_mut() = Some(reseau_proxy::lire()));
+    FILAIRE.with(|f| *f.borrow_mut() = reseau_filaire::cartes());
+    CARTES_WIFI.with(|f| *f.borrow_mut() = reseau_filaire::cartes_wifi());
+}
+
+/// Relit les radios, la liste Wi-Fi et les appareils Bluetooth. ⛔ Elle BLOQUE
+/// (énumération WinRT, `wlanapi`) : à l'ouverture, sur « Actualiser » et après un
+/// geste de l'utilisateur, jamais à chaque image.
+fn relire_sans_fil() {
+    let etat = SansFil {
+        wifi: network::wifi_state(),
+        bluetooth: network::bluetooth_state(),
+        wifi_etat: reseaux_wifi::etat(),
+        appareils: bluetooth_appareils::lister(),
+    };
+    SANS_FIL.with(|s| *s.borrow_mut() = etat);
+}
+
+fn sans_fil_json() -> serde_json::Value {
+    SANS_FIL.with(|s| {
+        let s = s.borrow();
+        let reseaux: Vec<_> = s
+            .wifi_etat
+            .reseaux
+            .iter()
+            .map(|r| serde_json::json!({ "ssid": r.ssid, "signal": r.signal, "connecte": r.connecte, "profil": r.profil }))
+            .collect();
+        let appareils: Vec<_> = s.appareils.iter().map(|a| serde_json::json!({ "id": a.id, "nom": a.nom, "connecte": a.connecte })).collect();
+        serde_json::json!({
+            "wifi": s.wifi,
+            "bluetooth": s.bluetooth,
+            "reseaux": reseaux,
+            "profils": s.wifi_etat.profils,
+            "refuse": s.wifi_etat.localisation_refusee,
+            "appareils": appareils,
+            "radioEnCours": RADIO_EN_COURS.load(Ordering::SeqCst),
+        })
+    })
 }
 
 fn etat_json() -> String {
@@ -172,6 +351,34 @@ fn etat_json() -> String {
         // La langue de la session : la page masque Quad9 en français.
         "langue": crate::ui::langue::courante().code(),
         "cartes": cartes,
+        "sansFil": sans_fil_json(),
+        "cartesWifi": CARTES_WIFI.with(|f| {
+            f.borrow()
+                .iter()
+                .map(|c| serde_json::json!({ "name": c.nom, "guid": c.guid, "connected": c.connectee }))
+                .collect::<Vec<_>>()
+        }),
+        "avance": {
+            "lecture": AVANCE_EN_LECTURE.load(Ordering::SeqCst),
+            "echec": AVANCE_ECHEC.load(Ordering::SeqCst),
+            "guid": AVANCE.with(|a| a.borrow().as_ref().map(|(g, _)| g.clone())),
+            "proprietes": AVANCE.with(|a| {
+                a.borrow()
+                    .as_ref()
+                    .map(|(_, l)| {
+                        l.iter()
+                            .map(|p| serde_json::json!({ "nom": p.nom, "cle": p.cle, "valeur": p.valeur, "choix": p.choix }))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            }),
+        },
+        "filaire": FILAIRE.with(|f| {
+            f.borrow()
+                .iter()
+                .map(|c| serde_json::json!({ "name": c.nom, "guid": c.guid, "connected": c.connectee, "speed": reseau_filaire::formater_debit(c.debit_bps) }))
+                .collect::<Vec<_>>()
+        }),
         "proxy": PROXY.with(|p| p.borrow().as_ref().map(reseau_proxy::Proxy::en_json)),
         "enCours": EN_COURS.load(Ordering::SeqCst),
         "message": MESSAGE.with(|m| m.borrow().clone()),
@@ -196,6 +403,9 @@ pub fn push_state() {
 }
 
 pub fn refresh_if_visible() {
+    if reprendre_radios() | reprendre_avance() {
+        push_state();
+    }
     // L'issue d'une application se relève même fenêtre cachée : elle est
     // montrée à la prochaine ouverture si l'utilisateur a fermé entre-temps.
     let issue = ISSUE.lock().ok().and_then(|mut i| i.take());
@@ -304,10 +514,75 @@ pub fn dispatch_actions() {
             }
             "actualiser" => {
                 relire();
+                relire_sans_fil();
                 MESSAGE.with(|m| m.borrow_mut().clear());
                 push_state();
             }
             "vider" => lancer(dns::Demande::ViderCache),
+            // Les onglets Wi-Fi et Bluetooth : les gestes passent par les mêmes
+            // fonctions que le popup Réseau de la barre (pas d'élévation).
+            "wifi-bascule" => {
+                basculer_radio(false);
+                push_state();
+            }
+            "bluetooth-bascule" => {
+                basculer_radio(true);
+                push_state();
+            }
+            // Les réglages avancés du pilote : lire (fil de travail), puis poser (élevé).
+            "avance-lire" => {
+                relire();
+                lire_avance(&decoder(morceaux.next().unwrap_or("")));
+                push_state();
+            }
+            "avance-poser" => {
+                let guid = decoder(morceaux.next().unwrap_or(""));
+                // `<mot-clé>|<valeur>` encodés : un mot-clé de registre n'a jamais de `|`.
+                let reste = decoder(morceaux.next().unwrap_or(""));
+                let (cle, valeur) = reste.split_once('|').unwrap_or(("", ""));
+                let demande = AVANCE.with(|a| match a.borrow().as_ref() {
+                    Some((g, lues)) if *g == guid => reseau_avance::lire_demande(&guid, cle, valeur, lues),
+                    _ => None,
+                });
+                match demande {
+                    Some(demande) => lancer(dns::Demande::Avance(demande)),
+                    None => refuser(&format!("avance-poser {guid:?} {cle:?}")),
+                }
+            }
+            "bluetooth-retirer" => {
+                retirer_appareil(&decoder(morceaux.next().unwrap_or("")));
+                push_state();
+            }
+            // Activer ou désactiver une carte filaire : le GUID doit être celui d'une
+            // carte qu'on vient de lire (voir `reseau_filaire::lire_demande`).
+            "filaire-bascule" => {
+                let guid = decoder(morceaux.next().unwrap_or(""));
+                relire();
+                let demande = FILAIRE.with(|f| reseau_filaire::lire_demande(&guid, &f.borrow()));
+                match demande {
+                    Some(demande) => lancer(dns::Demande::Filaire(demande)),
+                    None => refuser(&format!("filaire-bascule {guid:?}")),
+                }
+            }
+            // Le profil vient de la page : il doit être l'un de ceux qu'on a lus.
+            "wifi-connecter" => {
+                let profil = decoder(morceaux.next().unwrap_or(""));
+                let connu = SANS_FIL.with(|s| s.borrow().wifi_etat.profils.contains(&profil));
+                if !connu {
+                    refuser(&format!("wifi-connecter {profil:?}"));
+                } else if !reseaux_wifi::connecter(&profil) {
+                    crate::diag!("[wifi] Windows a refusé la connexion à {profil:?}");
+                }
+                relire_sans_fil();
+                push_state();
+            }
+            // Une CLÉ, jamais une adresse (voir `network::uri_parametres`).
+            "ouvrir" => {
+                let cle = morceaux.next().unwrap_or("");
+                if !network::ouvrir_parametres_windows(cle) {
+                    refuser(&format!("ouvrir {cle:?}"));
+                }
+            }
             // « Voir l'aide » : la section d'`aide.html` sur Unbound et Zen.
             "aide" => crate::win32::cef_aide::demander(AIDE_ANCRE),
             "appliquer" => {
@@ -478,8 +753,11 @@ fn code_pour_point(rect: [i32; 4], (x, y): (i32, i32)) -> i32 {
 mod tests {
     use super::*;
 
-    fn verbes_connus() -> [&'static str; 13] {
-        ["deplacer", "epingler", "fermer", "ready", "actualiser", "vider", "aide", "appliquer", "ip", "ip6", "connexion", "mac", "proxy"]
+    fn verbes_connus() -> [&'static str; 21] {
+        [
+            "deplacer", "epingler", "fermer", "ready", "actualiser", "vider", "aide", "appliquer", "ip", "ip6", "connexion", "mac",
+            "proxy", "wifi-bascule", "bluetooth-bascule", "wifi-connecter", "ouvrir", "filaire-bascule", "avance-lire", "avance-poser", "bluetooth-retirer",
+        ]
     }
 
     #[test]

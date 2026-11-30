@@ -82,6 +82,12 @@ pub mod dns;
 /// L'adresse IPv4 d'une carte (automatique ou manuelle) : onglet de l'applet
 /// « Modifier réglages réseau » (voir `cef_dns`).
 pub mod reseau_ip;
+/// Les cartes Ethernet matérielles et leur état, lecture seule (voir `cef_network`).
+pub mod reseau_filaire;
+/// Les propriétés avancées du pilote d'une carte (voir `cef_dns`).
+pub mod reseau_avance;
+/// Les appareils Bluetooth associés, lecture seule (voir `cef_dns`).
+pub mod bluetooth_appareils;
 /// Le DNS chiffré (DNS over HTTPS) d'une carte : onglet DNS (voir `dns`).
 pub mod dns_doh;
 /// Catégorie, coût et renouvellement DHCP d'une carte : onglet Connexion.

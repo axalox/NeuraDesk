@@ -122,6 +122,19 @@
   .net-row.sans-profil .net-meta {
     opacity: 0.45;
   }
+  /* Les cartes FILAIRES : lecture seule, donc pas un bouton — nom à gauche, état et
+     débit négocié à droite, dans une colonne de largeur fixe (`em`) pour que les
+     lignes s'alignent d'une carte à l'autre. */
+  .fil-row {
+    display: grid;
+    grid-template-columns: 1fr 11em 6.5em;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+  }
+  .fil-row.debranchee {
+    opacity: 0.6;
+  }
   .note {
     margin: 4px 14px 6px;
     opacity: 0.75;
@@ -136,6 +149,11 @@
 </head>
 <body>
   <div class="menu">
+    <div id="filaire" hidden>
+      <h2>Réseau filaire</h2>
+      <div id="liste-filaire"></div>
+      <hr>
+    </div>
     <button id="wifi" disabled>Wi-Fi : …</button>
     <button id="bluetooth" disabled>Bluetooth : …</button>
     <div id="reseaux" hidden>
@@ -156,7 +174,7 @@
   </div>
   <script>
     const NAMES = { wifi: "Wi-Fi", bluetooth: "Bluetooth" };
-    const state = { wifi: null, bluetooth: null, networks: [], wifiProfiles: [], wifiRefused: false };
+    const state = { wifi: null, bluetooth: null, networks: [], wifiProfiles: [], wifiRefused: false, wired: [] };
     // Dernier JSON reçu — voir la doc de `setState` plus bas.
     let lastStateJson = null;
 
@@ -167,6 +185,7 @@
     }
 
     function render() {
+      renderFilaire();
       for (const key of Object.keys(NAMES)) {
         const btn = document.getElementById(key);
         const val = state[key];
@@ -190,6 +209,38 @@
 
       renderReseaux();
       renderProfils();
+    }
+
+    // Les cartes Ethernet matérielles (voir `win32::reseau_filaire`) : le nom de la
+    // carte est un nom de Windows, jamais traduit ; l'état, lui, l'est.
+    function renderFilaire() {
+      const conteneur = document.getElementById("filaire");
+      const liste = document.getElementById("liste-filaire");
+      liste.replaceChildren();
+      conteneur.hidden = state.wired.length === 0;
+      for (const carte of state.wired) {
+        const ligne = document.createElement("div");
+        ligne.className = "fil-row" + (carte.connected ? "" : " debranchee");
+        const nom = document.createElement("span");
+        nom.className = "net-name";
+        nom.textContent = (carte.connected ? "✓ " : "") + carte.name;
+        nom.dataset.noI18n = "";
+        const etat = document.createElement("span");
+        etat.className = "net-meta";
+        etat.textContent = carte.connected ? "Connecté" : "Non connecté";
+        if (carte.connected && carte.speed) {
+          const debit = document.createElement("span");
+          debit.dataset.noI18n = "";
+          debit.textContent = " · " + carte.speed;
+          etat.append(debit);
+        }
+        // Activer ou désactiver demande les droits d'administrateur (invite UAC).
+        const bascule = document.createElement("button");
+        bascule.textContent = carte.connected ? "Désactiver" : "Activer";
+        bascule.addEventListener("click", () => go("filaire-bascule", carte.guid));
+        ligne.append(nom, etat, bascule);
+        liste.append(ligne);
+      }
     }
 
     function renderReseaux() {

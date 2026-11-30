@@ -63,6 +63,30 @@ pub fn ouvrir_localisation() {
     }
 }
 
+/// Les pages des Paramètres de Windows qu'un bouton de l'applet « Modifier réglages
+/// réseau » peut ouvrir. ⚠️ La page envoie une CLÉ, jamais une adresse : seules ces
+/// adresses `ms-settings:` partent vers `explorer.exe`.
+pub fn uri_parametres(cle: &str) -> Option<&'static str> {
+    match cle {
+        "wifi" => Some("ms-settings:network-wifi"),
+        "wifi-connus" => Some("ms-settings:network-wifisettings"),
+        "bluetooth" => Some("ms-settings:bluetooth"),
+        "localisation" => Some(LOCALISATION_URI),
+        _ => None,
+    }
+}
+
+/// Ouvre la page des Paramètres désignée par sa clé (voir `uri_parametres`).
+pub fn ouvrir_parametres_windows(cle: &str) -> bool {
+    let Some(uri) = uri_parametres(cle) else { return false };
+    crate::diag!("réseau : ouverture de {uri}");
+    if let Err(err) = std::process::Command::new("explorer.exe").arg(uri).spawn() {
+        crate::diag!("réseau : lancement impossible — {err}");
+        return false;
+    }
+    true
+}
+
 const LOCALISATION_URI: &str = "ms-settings:privacy-location";
 
 fn find_radio(kind: RadioKind) -> Option<Radio> {
@@ -81,5 +105,21 @@ fn toggle_radio(kind: RadioKind) {
         // `win32::menu`), le changement d'état d'une radio est quasi
         // instantané en pratique.
         let _ = op.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seules_les_cles_connues_ouvrent_une_page() {
+        assert_eq!(uri_parametres("wifi"), Some("ms-settings:network-wifi"));
+        assert_eq!(uri_parametres("bluetooth"), Some("ms-settings:bluetooth"));
+        assert_eq!(uri_parametres("localisation"), Some("ms-settings:privacy-location"));
+        // Une adresse envoyée par la page n'est jamais ouverte.
+        assert_eq!(uri_parametres("calc.exe"), None);
+        assert_eq!(uri_parametres("ms-settings:network"), None);
+        assert_eq!(uri_parametres(""), None);
     }
 }
