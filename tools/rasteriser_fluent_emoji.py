@@ -48,7 +48,8 @@ EMOJI = [
     # appelé en fin de `main`) : Fluent Emoji n'a pas de bouton d'alimentation.
     ("alimentation", "Electric plug"),
     ("terminal", "Keyboard"),
-    ("notes", "Speech balloon"),
+    # L'applet Notes : une feuille et son crayon, emoji Memo (DEMANDE EXPLICITE 2026-11-30, en place de la bulle).
+    ("notes", "Memo"),
     ("theme", "First quarter moon"),
     ("mode_nuit", "Crescent moon"),
     ("imprimante", "Printer"),
