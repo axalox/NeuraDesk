@@ -1,0 +1,874 @@
+<!doctype html>
+<!--
+  win32::cef_agenda — « Agenda partagé », façon TimeTree, en applet de la zone Intégrés.
+
+  DEMANDE (2026-11-30) : « une applet comme TimeTree sur Android » — un calendrier PARTAGÉ avec
+  d'autres personnes (famille peu technique), en NOUVELLE applet : calendriers colorés,
+  événements (heure, lieu, note, répétition, rappel), commentaires par événement, mémos
+  partagés, import/export .ics.
+
+  La page montre ce que Rust lui pousse (`setState`) et demande à Rust d'enregistrer. Rust
+  REVALIDE tout (identifiants, dates, couleurs) : la page n'est qu'une commodité.
+
+  ⛔ AUCUN `<select>` : hors écran, CEF ne déroule pas sa liste. Tous les choix sont des boutons.
+
+  ⛔ **LE FORMULAIRE D'ÉVÉNEMENT N'EST JAMAIS RECONSTRUIT PAR `setState`** : un `<input type=date>`
+  perd sa saisie quand on le recrée sous les doigts. Le brouillon vit dans les champs, et ne
+  part qu'au clic sur « Enregistrer » (UN seul `go`, deux `location.href` se télescopent).
+  `setState` ne refait que les listes (jours, mémos, fil de commentaires).
+
+  ⚠️ Les titres, noms, lieux, notes et commentaires sont du CONTENU (`data-no-i18n`).
+
+  ⚠️ **AUCUN `background` sur `<html>`/`<body>`** : le fond est le BUREAU FLOUTÉ que Rust dessine
+  SOUS la page.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--nd-police);
+    font-size: 13px;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    user-select: none;
+  }
+  #barre {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
+    cursor: default;
+  }
+  #titre { flex: 1; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bouton {
+    all: unset;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--nd-rayon-petit);
+    font-family: "Segoe UI Symbol", "Segoe UI", sans-serif;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: calc(.85 * max(1, var(--popup-alpha, 1)));
+  }
+  .bouton:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.22 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  .bouton[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.45 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  #onglets { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
+  .onglet {
+    all: unset;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: var(--nd-rayon-controle, 8px);
+    cursor: pointer;
+    white-space: nowrap;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1)));
+  }
+  .onglet:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.16 * var(--popup-fond-alpha, 1))); }
+  .onglet[aria-selected="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
+  #corps { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  .vue { display: flex; flex-direction: column; gap: 12px; }
+  .vue[hidden], section[hidden], [hidden] { display: none; }
+  .note { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  .mono { font-family: var(--nd-police-mono, Consolas, monospace); }
+
+  /* Boutons d'action */
+  .action {
+    all: unset;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: var(--nd-rayon-controle, 8px);
+    cursor: pointer;
+    white-space: nowrap;
+    text-align: center;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.14 * var(--popup-fond-alpha, 1)));
+  }
+  .action:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.24 * var(--popup-fond-alpha, 1))); }
+  .action.principale { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
+  .action.principale:hover { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.70 * var(--popup-fond-alpha, 1))); }
+  .action.danger { background: rgba(230, 80, 80, calc(0.40 * var(--popup-fond-alpha, 1))); }
+  .action[hidden] { display: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  /* Un choix parmi plusieurs : un bouton qui porte une pastille de couleur. */
+  .choix {
+    all: unset;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    border-radius: var(--nd-rayon-controle, 8px);
+    cursor: pointer;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.10 * var(--popup-fond-alpha, 1)));
+  }
+  .choix:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1))); }
+  .choix[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.45 * var(--popup-fond-alpha, 1))); font-weight: 700; }
+  .pastille { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+  .pastille.grande { width: 22px; height: 22px; padding: 0; box-sizing: border-box; border: 2px solid transparent; cursor: pointer; }
+  .pastille.grande[aria-pressed="true"] { border-color: rgba(var(--popup-fg-rgb, 255, 255, 255), .95); }
+
+  /* Le mois */
+  #navigation, .navigation { display: flex; align-items: center; gap: 6px; }
+  #mois-titre, .titre-nav { flex: 1; text-align: center; font-size: 15px; font-weight: 700; }
+  .jour-semaine { margin-bottom: 8px; }
+  .jour-semaine .entete { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .jour-semaine .entete .nom-jour { flex: 1; font-size: 12px; font-weight: 700; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); cursor: pointer; }
+  .jour-semaine.aujourdhui .nom-jour { color: rgb(var(--popup-accent-rgb, 255, 255, 255)); opacity: 1; }
+  .jour-semaine .rien { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); padding-left: 10px; }
+  #entete-jours, #grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  #entete-jours span { text-align: center; font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); padding-bottom: 2px; }
+  .jour {
+    all: unset;
+    box-sizing: border-box;
+    min-height: 62px;
+    padding: 3px 4px;
+    border-radius: var(--nd-rayon-petit, 6px);
+    cursor: pointer;
+    overflow: hidden;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.06 * var(--popup-fond-alpha, 1)));
+  }
+  .jour:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.14 * var(--popup-fond-alpha, 1))); }
+  .jour.autre { opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  .jour.choisi { box-shadow: inset 0 0 0 2px rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.9 * var(--popup-fond-alpha, 1))); }
+  .jour .num { display: block; font-size: 11px; font-weight: 700; text-align: right; }
+  .jour.aujourdhui .num { color: rgb(var(--popup-accent-rgb, 255, 255, 255)); text-decoration: underline; }
+  .puce {
+    display: block;
+    margin-top: 2px;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 14px;
+    border-radius: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #fff;
+    text-shadow: 0 0 2px rgba(0, 0, 0, .6);
+  }
+  .plus { display: block; font-size: 10px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+
+  /* Une ligne d'événement */
+  .evenement {
+    all: unset;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 7px 10px;
+    margin-bottom: 4px;
+    border-radius: var(--nd-rayon-controle, 8px);
+    cursor: pointer;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1)));
+  }
+  .evenement:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.16 * var(--popup-fond-alpha, 1))); }
+  .evenement .barre-couleur { flex: 0 0 auto; width: 4px; align-self: stretch; border-radius: 2px; }
+  .evenement .corps { flex: 1; min-width: 0; }
+  .evenement .t { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .evenement .d { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .date-liste { font-size: 12px; font-weight: 700; margin: 6px 0 4px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
+  #vide-jour, #vide-liste, #vide-memos { opacity: calc(.75 * max(1, var(--popup-alpha, 1))); font-style: italic; }
+
+  /* Les champs */
+  .champs { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; }
+  .champs input, .champs textarea, .saisie {
+    all: unset;
+    box-sizing: border-box;
+    padding: 5px 8px;
+    border-radius: var(--nd-rayon-petit, 6px);
+    font-size: 12px;
+    user-select: text;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.10 * var(--popup-fond-alpha, 1)));
+    box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1)));
+  }
+  .champs textarea { min-height: 54px; white-space: pre-wrap; }
+  .champs input:focus, .champs textarea:focus, .saisie:focus { box-shadow: inset 0 0 0 2px rgba(var(--popup-accent-rgb, 255, 255, 255), .9); }
+  .champs input.faux, .saisie.faux { box-shadow: inset 0 0 0 2px rgba(230, 80, 80, .9); }
+  .saisie { flex: 1; min-width: 0; }
+  .ligne-saisie { display: flex; gap: 6px; align-items: center; }
+  .deux { display: flex; gap: 6px; align-items: center; }
+  .deux input { flex: 1; min-width: 0; }
+
+  /* Un interrupteur : un bouton qui porte une case. */
+  .interrupteur { all: unset; display: flex; align-items: center; gap: 10px; padding: 4px 2px; cursor: pointer; }
+  .interrupteur .case {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 16px;
+    border-radius: 8px;
+    position: relative;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.22 * var(--popup-fond-alpha, 1)));
+  }
+  .interrupteur .case::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: rgba(var(--popup-fg-rgb, 255, 255, 255), .9); }
+  .interrupteur[aria-pressed="true"] .case { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.8 * var(--popup-fond-alpha, 1))); }
+  .interrupteur[aria-pressed="true"] .case::after { left: 16px; }
+
+  /* Fil de commentaires, mémos, calendriers */
+  .commentaire { padding: 6px 10px; margin-bottom: 4px; border-radius: var(--nd-rayon-controle, 8px); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1))); }
+  .commentaire .qui { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); display: flex; gap: 6px; align-items: center; }
+  .commentaire .qui .espace { flex: 1; }
+  .commentaire .texte { white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .memo { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 4px; border-radius: var(--nd-rayon-controle, 8px); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1))); }
+  .memo .case-fait {
+    all: unset;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    border-radius: 5px;
+    cursor: pointer;
+    text-align: center;
+    line-height: 16px;
+    font-size: 12px;
+    box-shadow: inset 0 0 0 2px rgba(var(--popup-fg-rgb, 255, 255, 255), .5);
+  }
+  .memo .case-fait[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.8 * var(--popup-fond-alpha, 1))); }
+  .memo .texte { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .memo.fait .texte { text-decoration: line-through; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  .calendrier-ligne { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 4px; border-radius: var(--nd-rayon-controle, 8px); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1))); }
+  .calendrier-ligne .nom { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #pied { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); min-height: 18px; }
+  #message { flex: 1; font-size: 12px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
+  #message.ok { color: #6fd08c; opacity: 1; }
+  #message.ko { color: #ff8a80; opacity: 1; }
+</style>
+</head>
+<body>
+  <div id="barre">
+    <span id="titre">Agenda partagé</span>
+    <button id="actualiser" class="bouton" title="Actualiser"><span class="ico ico-arrow-clockwise"></span></button>
+    <button id="epingle" class="bouton" title="Rester au premier plan"><span class="ico ico-push-pin"></span></button>
+    <button id="fermer" class="bouton" title="Fermer"><span class="ico ico-x"></span></button>
+  </div>
+  <div id="onglets" role="tablist">
+    <button class="onglet" role="tab" data-vue="mois" aria-selected="true">Mois</button>
+    <button class="onglet" role="tab" data-vue="semaine" aria-selected="false">Semaine</button>
+    <button class="onglet" role="tab" data-vue="liste" aria-selected="false">À venir</button>
+    <button class="onglet" role="tab" data-vue="memos" aria-selected="false">Mémos</button>
+    <button class="onglet" role="tab" data-vue="calendriers" aria-selected="false">Calendriers</button>
+  </div>
+
+  <div id="corps">
+    <!-- ── Le mois ── -->
+    <div id="vue-mois" class="vue">
+      <div id="navigation">
+        <button id="mois-prec" class="bouton" title="Mois précédent">‹</button>
+        <div id="mois-titre"><span id="mois-nom"></span> <span id="mois-an" data-no-i18n></span></div>
+        <button id="mois-suiv" class="bouton" title="Mois suivant">›</button>
+        <button id="aujourdhui" class="action">Aujourd'hui</button>
+      </div>
+      <div id="entete-jours">
+        <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
+      </div>
+      <div id="grille"></div>
+      <section>
+        <h2 id="jour-titre"></h2>
+        <div id="jour-liste"></div>
+        <div id="vide-jour" hidden>Rien de prévu ce jour-là.</div>
+        <div class="actions" style="margin-top: 6px"><button id="nouvel-evenement" class="action principale">+ Ajouter un événement</button></div>
+      </section>
+    </div>
+
+    <!-- ── Semaine ── -->
+    <div id="vue-semaine" class="vue" hidden>
+      <div id="navigation-semaine" class="navigation">
+        <button id="semaine-prec" class="bouton" title="Semaine précédente">‹</button>
+        <div id="semaine-titre" class="titre-nav" data-no-i18n></div>
+        <button id="semaine-suiv" class="bouton" title="Semaine suivante">›</button>
+        <button id="semaine-auj" class="action">Aujourd'hui</button>
+      </div>
+      <div id="semaine-jours"></div>
+    </div>
+
+    <!-- ── À venir ── -->
+    <div id="vue-liste" class="vue" hidden>
+      <div id="liste-evenements"></div>
+      <div id="vide-liste" hidden>Aucun événement dans les 60 prochains jours.</div>
+    </div>
+
+    <!-- ── Mémos ── -->
+    <div id="vue-memos" class="vue" hidden>
+      <section>
+        <h2>Nouveau mémo</h2>
+        <div class="ligne-saisie"><input id="memo-texte" class="saisie" spellcheck="false" maxlength="1000" placeholder="ex. Acheter du pain" data-no-i18n><button id="memo-ajouter" class="action principale">Ajouter</button></div>
+        <div id="memo-calendriers" class="actions" style="margin-top: 6px"></div>
+      </section>
+      <section>
+        <h2>Mémos partagés</h2>
+        <div id="memo-liste"></div>
+        <div id="vide-memos" hidden>Aucun mémo.</div>
+      </section>
+    </div>
+
+    <!-- ── Calendriers ── -->
+    <div id="vue-calendriers" class="vue" hidden>
+      <section>
+        <h2>Mes calendriers</h2>
+        <div id="cal-liste"></div>
+      </section>
+      <section>
+        <h2 id="cal-form-titre">Nouveau calendrier</h2>
+        <div class="ligne-saisie"><input id="cal-nom" class="saisie" spellcheck="false" maxlength="40" placeholder="ex. Famille" data-no-i18n></div>
+        <div id="cal-couleurs" class="actions" style="margin-top: 8px"></div>
+        <div class="actions" style="margin-top: 8px">
+          <button id="cal-enregistrer" class="action principale">Créer</button>
+          <button id="cal-annuler" class="action" hidden>Annuler</button>
+        </div>
+      </section>
+      <section>
+        <h2>Importer, exporter</h2>
+        <div class="note" style="margin-bottom: 6px">Importer dans :</div>
+        <div id="ics-calendriers" class="actions"></div>
+        <div class="actions" style="margin-top: 8px">
+          <button id="ics-importer" class="action">Importer un fichier .ics</button>
+          <button id="ics-exporter" class="action">Exporter en .ics</button>
+        </div>
+      </section>
+      <section>
+        <h2>Partage</h2>
+        <div class="note">Pour l'instant, l'agenda reste sur ce PC. Le partage avec la famille (un code à coller pour rejoindre) arrive avec le serveur de synchronisation.</div>
+      </section>
+    </div>
+
+    <!-- ── L'événement (créer, modifier) ── -->
+    <div id="vue-editeur" class="vue" hidden>
+      <section>
+        <h2 id="ed-titre-vue">Nouvel événement</h2>
+        <div class="champs">
+          <label for="ed-titre">Titre</label>
+          <input id="ed-titre" spellcheck="false" maxlength="200" data-no-i18n>
+        </div>
+        <div id="ed-calendriers" class="actions" style="margin-top: 8px"></div>
+      </section>
+      <section>
+        <button id="ed-journee" class="interrupteur" aria-pressed="false"><span class="case"></span><span>Toute la journée</span></button>
+        <div class="champs" style="margin-top: 6px">
+          <label for="ed-debut">Début</label>
+          <div class="deux"><input id="ed-debut" type="date"><input id="ed-heure" type="time"></div>
+          <label for="ed-fin">Fin</label>
+          <div class="deux"><input id="ed-fin" type="date"><input id="ed-heure-fin" type="time"></div>
+          <label for="ed-lieu">Lieu</label>
+          <input id="ed-lieu" spellcheck="false" maxlength="200" data-no-i18n>
+          <label for="ed-note">Note</label>
+          <textarea id="ed-note" spellcheck="false" maxlength="2000" data-no-i18n></textarea>
+        </div>
+      </section>
+      <section>
+        <h2>Répéter</h2>
+        <div id="ed-repete" class="actions"></div>
+      </section>
+      <section>
+        <h2>Rappel</h2>
+        <div id="ed-rappel" class="actions"></div>
+      </section>
+      <div class="actions">
+        <button id="ed-enregistrer" class="action principale">Enregistrer</button>
+        <button id="ed-annuler" class="action">Annuler</button>
+        <button id="ed-supprimer" class="action danger" hidden>Supprimer</button>
+      </div>
+      <section id="ed-fil" hidden>
+        <h2>Commentaires</h2>
+        <div id="ed-commentaires"></div>
+        <div class="ligne-saisie"><input id="ed-commentaire" class="saisie" spellcheck="false" maxlength="2000" placeholder="Écrire un commentaire…" data-no-i18n><button id="ed-envoyer" class="action">Envoyer</button></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="pied"><span id="message"></span></div>
+
+<script>
+  "use strict";
+  const JOURS_NOMS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  const MOIS_NOMS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+  const COULEURS = ["#4aa3ff", "#34c38f", "#f1b44c", "#ff8a4c", "#f46a6a", "#a06bff", "#e86ab5", "#8a9199"];
+  const REPETITIONS = [
+    { code: null, nom: "Jamais" },
+    { code: "jour", nom: "Chaque jour" },
+    { code: "semaine", nom: "Chaque semaine" },
+    { code: "mois", nom: "Chaque mois" },
+    { code: "an", nom: "Chaque année" },
+  ];
+  const RAPPELS = [
+    { minutes: null, nom: "Aucun" },
+    { minutes: 0, nom: "À l'heure" },
+    { minutes: 10, nom: "10 minutes avant" },
+    { minutes: 60, nom: "1 heure avant" },
+    { minutes: 1440, nom: "1 jour avant" },
+  ];
+  const MESSAGES = {
+    invalide: ["ko", "Saisie invalide : rien n'a été enregistré."],
+    inconnu: ["ko", "Élément introuvable : il a peut-être été supprimé."],
+    dernier: ["ko", "Il faut garder au moins un calendrier."],
+    refuse: ["ko", "Seul l'auteur peut retirer ce commentaire."],
+    echec: ["ko", "Opération impossible."],
+  };
+
+  function go(action) { location.href = "neuradesk://agenda/" + action; }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, attrs, enfants) {
+    const n = document.createElement(tag);
+    for (const k in attrs || {}) {
+      if (k === "class") n.className = attrs[k];
+      else if (k === "texte") n.textContent = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    }
+    for (const e of enfants || []) n.appendChild(e);
+    return n;
+  }
+  function pastille(couleur, grande) {
+    const p = el(grande ? "button" : "span", { class: "pastille" + (grande ? " grande" : "") });
+    p.style.background = couleur;
+    return p;
+  }
+  function arg(objet) { return encodeURIComponent(JSON.stringify(objet)); }
+  function id2(n) { return String(n).padStart(2, "0"); }
+
+  $("barre").addEventListener("mousedown", function (e) {
+    if (e.target.closest("button")) return;
+    go("deplacer");
+  });
+  $("epingle").addEventListener("click", function () { go("epingler"); });
+  $("fermer").addEventListener("click", function () { go("fermer"); });
+  $("actualiser").addEventListener("click", function () { go("actualiser"); });
+
+  let etat = { calendriers: [], jours: {}, duJour: [], liste: [], commentaires: {}, memos: [], message: "", nombre: 0, mois: "2026-01", jour: "2026-01-01", auj: "2026-01-01" };
+  let vue = "mois";
+  let editeur = null;        // null, ou le brouillon de l'événement ouvert
+  let calMemo = null;        // le calendrier des nouveaux mémos
+  let calImport = null;      // le calendrier où importer un .ics
+  let calForm = { id: null, couleur: COULEURS[0] };
+  let suppressionDemandee = null; // « Supprimer » attend sa confirmation
+  const deja = {};           // la dernière version dessinée de chaque liste
+
+  // Ne reconstruit une liste que si ce qu'elle montre a changé.
+  function change(cle, valeur) {
+    const s = JSON.stringify(valeur);
+    if (deja[cle] === s) return false;
+    deja[cle] = s;
+    return true;
+  }
+  function calendrierParDefaut() {
+    return etat.calendriers.length ? etat.calendriers[0].id : null;
+  }
+  function calendrier(id) {
+    return etat.calendriers.find(function (c) { return c.id === id; }) || null;
+  }
+
+  // ── Les onglets ──
+  function montrerVue(quelle) {
+    vue = quelle;
+    editeur = null;
+    suppressionDemandee = null;
+    afficher();
+  }
+  for (const b of document.querySelectorAll(".onglet")) {
+    b.addEventListener("click", function () { montrerVue(b.getAttribute("data-vue")); });
+  }
+  function afficher() {
+    const edition = editeur !== null;
+    for (const v of ["mois", "semaine", "liste", "memos", "calendriers"]) $("vue-" + v).hidden = edition || v !== vue;
+    $("vue-editeur").hidden = !edition;
+    for (const b of document.querySelectorAll(".onglet")) b.setAttribute("aria-selected", String(!edition && b.getAttribute("data-vue") === vue));
+  }
+
+  // ── Le mois ──
+  function decalerMois(delta) {
+    const p = etat.mois.split("-");
+    const total = parseInt(p[0], 10) * 12 + (parseInt(p[1], 10) - 1) + delta;
+    go("mois/" + Math.floor(total / 12) + "-" + id2((total % 12) + 1));
+  }
+  $("mois-prec").addEventListener("click", function () { decalerMois(-1); });
+  $("mois-suiv").addEventListener("click", function () { decalerMois(1); });
+  $("aujourdhui").addEventListener("click", function () { go("aujourdhui"); });
+
+  function dateDepuis(an, mois, jour) { return an + "-" + id2(mois) + "-" + id2(jour); }
+  function libelleJour(texte) {
+    const p = texte.split("-");
+    return parseInt(p[2], 10) + " " + MOIS_NOMS[parseInt(p[1], 10) - 1].toLowerCase() + " " + p[0];
+  }
+
+  function dessinerMois() {
+    const p = etat.mois.split("-");
+    const an = parseInt(p[0], 10), mois = parseInt(p[1], 10);
+    $("mois-nom").textContent = MOIS_NOMS[mois - 1];
+    $("mois-an").textContent = p[0];
+    if (!change("grille", [etat.mois, etat.jour, etat.auj, etat.jours])) return;
+    const grille = $("grille");
+    grille.textContent = "";
+    // Le lundi qui ouvre la grille : on remonte du 1er jusqu'au lundi.
+    const premier = new Date(Date.UTC(an, mois - 1, 1));
+    const decalage = (premier.getUTCDay() + 6) % 7;
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(Date.UTC(an, mois - 1, 1 - decalage + i));
+      const texte = dateDepuis(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+      const evenements = etat.jours[texte] || [];
+      const cases = [el("span", { class: "num", texte: String(d.getUTCDate()), "data-no-i18n": "" })];
+      for (const e of evenements.slice(0, 3)) {
+        const puce = el("span", { class: "puce", texte: e.titre, "data-no-i18n": "" });
+        puce.style.background = e.couleur;
+        cases.push(puce);
+      }
+      if (evenements.length > 3) cases.push(el("span", { class: "plus", texte: "+" + (evenements.length - 3), "data-no-i18n": "" }));
+      const classes = "jour" + (d.getUTCMonth() + 1 !== mois ? " autre" : "") + (texte === etat.jour ? " choisi" : "") + (texte === etat.auj ? " aujourdhui" : "");
+      const b = el("button", { class: classes }, cases);
+      b.addEventListener("click", function () { go("jour/" + texte); });
+      grille.appendChild(b);
+    }
+  }
+
+  function heureTexte(e) {
+    if (!e.heure) return "";
+    return e.heure + (e.heure_fin && e.heure_fin !== e.heure ? "–" + e.heure_fin : "");
+  }
+  function ligneEvenement(e, avecDate) {
+    const detail = [];
+    if (avecDate && e.fin !== e.debut) detail.push(libelleJour(e.debut) + " → " + libelleJour(e.fin));
+    if (e.lieu) detail.push(e.lieu);
+    const h = heureTexte(e);
+    const barre = el("span", { class: "barre-couleur" });
+    barre.style.background = e.couleur;
+    const corps = el("span", { class: "corps" }, [
+      el("div", { class: "t", texte: (h ? h + "  " : "") + e.titre, "data-no-i18n": "" }),
+    ]);
+    if (detail.length) corps.appendChild(el("div", { class: "d", texte: detail.join(" · "), "data-no-i18n": "" }));
+    const b = el("button", { class: "evenement" }, [barre, corps]);
+    b.addEventListener("click", function () { ouvrirEditeur(e); });
+    return b;
+  }
+
+  function dessinerJour() {
+    $("jour-titre").textContent = libelleJour(etat.jour);
+    $("jour-titre").setAttribute("data-no-i18n", "");
+    if (!change("duJour", [etat.duJour, etat.calendriers])) return;
+    const liste = $("jour-liste");
+    liste.textContent = "";
+    $("vide-jour").hidden = etat.duJour.length > 0;
+    for (const e of etat.duJour) liste.appendChild(ligneEvenement(e, true));
+  }
+  $("nouvel-evenement").addEventListener("click", function () { ouvrirEditeur(null); });
+
+  // ── Semaine : sept jours, du lundi au dimanche, autour du jour choisi ──
+  function decalerJour(texte, delta) {
+    const p = texte.split("-");
+    const d = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) + delta));
+    return dateDepuis(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+  $("semaine-prec").addEventListener("click", function () { go("jour/" + decalerJour(etat.jour, -7)); });
+  $("semaine-suiv").addEventListener("click", function () { go("jour/" + decalerJour(etat.jour, 7)); });
+  $("semaine-auj").addEventListener("click", function () { go("aujourdhui"); });
+
+  function dessinerSemaine() {
+    const jours = etat.semaine || [];
+    if (jours.length === 7) {
+      const court = function (texte) {
+        const p = texte.split("-");
+        return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10))).toLocaleDateString(etat.langue === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+      };
+      $("semaine-titre").textContent = court(jours[0].date) + " – " + court(jours[6].date);
+    }
+    if (!change("semaine", [etat.semaine, etat.auj, etat.calendriers])) return;
+    const boite = $("semaine-jours");
+    boite.textContent = "";
+    jours.forEach(function (j, i) {
+      const p = j.date.split("-");
+      const nom = el("span", { class: "nom-jour" }, [el("span", { texte: JOURS_NOMS[i] }), el("span", { texte: " " + parseInt(p[2], 10), "data-no-i18n": "" })]);
+      nom.addEventListener("click", function () { go("jour/" + j.date); });
+      const plus = el("button", { class: "bouton", title: "Ajouter un événement ici", texte: "+" });
+      plus.addEventListener("click", function () { ouvrirEditeur(null, j.date); });
+      const bloc = el("div", { class: "jour-semaine" + (j.date === etat.auj ? " aujourdhui" : "") }, [el("div", { class: "entete" }, [nom, plus])]);
+      for (const e of j.evenements) bloc.appendChild(ligneEvenement(e, false));
+      if (j.evenements.length === 0) bloc.appendChild(el("div", { class: "rien", texte: "Rien de prévu." }));
+      boite.appendChild(bloc);
+    });
+  }
+
+  // ── À venir ──
+  function dessinerListe() {
+    if (!change("liste", [etat.liste, etat.calendriers])) return;
+    const boite = $("liste-evenements");
+    boite.textContent = "";
+    $("vide-liste").hidden = etat.liste.length > 0;
+    for (const j of etat.liste) {
+      boite.appendChild(el("div", { class: "date-liste", texte: libelleJour(j.date), "data-no-i18n": "" }));
+      for (const e of j.evenements) boite.appendChild(ligneEvenement(e, false));
+    }
+  }
+
+  // ── Les choix (calendrier, répétition, rappel) ──
+  function dessinerChoixCalendrier(boite, choisi, surChoix) {
+    boite.textContent = "";
+    for (const c of etat.calendriers) {
+      const b = el("button", { class: "choix", "aria-pressed": String(c.id === choisi) }, [pastille(c.couleur, false), el("span", { texte: c.nom, "data-no-i18n": "" })]);
+      b.addEventListener("click", function () { surChoix(c.id); });
+      boite.appendChild(b);
+    }
+  }
+
+  // ── Mémos ──
+  function dessinerMemos() {
+    if (!calendrier(calMemo)) calMemo = calendrierParDefaut();
+    if (!change("memos", [etat.memos, etat.calendriers, calMemo])) return;
+    dessinerChoixCalendrier($("memo-calendriers"), calMemo, function (id) { calMemo = id; dessinerMemos(); });
+    const liste = $("memo-liste");
+    liste.textContent = "";
+    $("vide-memos").hidden = etat.memos.length > 0;
+    for (const m of etat.memos) {
+      const case_ = el("button", { class: "case-fait", "aria-pressed": String(Boolean(m.fait)), texte: m.fait ? "✓" : "", title: "Cocher" });
+      case_.addEventListener("click", function () { go("memo-fait/" + m.id); });
+      const sup = el("button", { class: "bouton", title: "Supprimer", texte: "✕" });
+      sup.addEventListener("click", function () { go("memo-supprimer/" + m.id); });
+      const ligne = el("div", { class: "memo" + (m.fait ? " fait" : "") }, [pastille(m.couleur, false), case_, el("span", { class: "texte", texte: m.texte, "data-no-i18n": "" }), sup]);
+      liste.appendChild(ligne);
+    }
+  }
+  function ajouterMemo() {
+    const champ = $("memo-texte");
+    const texte = champ.value.trim();
+    if (!texte || !calMemo) { champ.classList.add("faux"); return; }
+    champ.classList.remove("faux");
+    champ.value = "";
+    go("memo-enregistrer/" + arg({ calendrier: calMemo, texte: texte }));
+  }
+  $("memo-ajouter").addEventListener("click", ajouterMemo);
+  $("memo-texte").addEventListener("keydown", function (e) { if (e.key === "Enter") ajouterMemo(); });
+
+  // ── Calendriers ──
+  function dessinerCouleurs() {
+    const boite = $("cal-couleurs");
+    boite.textContent = "";
+    for (const c of COULEURS) {
+      const p = pastille(c, true);
+      p.setAttribute("aria-pressed", String(c === calForm.couleur));
+      p.addEventListener("click", function () { calForm.couleur = c; dessinerCouleurs(); });
+      boite.appendChild(p);
+    }
+  }
+  function dessinerCalendriers() {
+    if (!calendrier(calImport)) calImport = calendrierParDefaut();
+    if (!change("calendriers", [etat.calendriers, calImport, calForm.id, suppressionDemandee])) return;
+    dessinerChoixCalendrier($("ics-calendriers"), calImport, function (id) { calImport = id; dessinerCalendriers(); });
+    const liste = $("cal-liste");
+    liste.textContent = "";
+    for (const c of etat.calendriers) {
+      const voir = el("button", { class: "interrupteur", "aria-pressed": String(c.visible), title: "Afficher ou masquer" }, [el("span", { class: "case" })]);
+      voir.addEventListener("click", function () { go("calendrier-voir/" + c.id); });
+      const modifier = el("button", { class: "action", texte: "Modifier" });
+      modifier.addEventListener("click", function () {
+        calForm = { id: c.id, couleur: c.couleur };
+        $("cal-nom").value = c.nom;
+        $("cal-form-titre").textContent = "Modifier le calendrier";
+        $("cal-enregistrer").textContent = "Enregistrer";
+        $("cal-annuler").hidden = false;
+        dessinerCouleurs();
+        change("calendriers", null);
+        dessinerCalendriers();
+      });
+      const confirme = suppressionDemandee === c.id;
+      const sup = el("button", { class: "action danger", texte: confirme ? "Confirmer" : "Supprimer" });
+      sup.addEventListener("click", function () {
+        if (!confirme) { suppressionDemandee = c.id; change("calendriers", null); dessinerCalendriers(); return; }
+        suppressionDemandee = null;
+        go("calendrier-supprimer/" + c.id);
+      });
+      liste.appendChild(el("div", { class: "calendrier-ligne" }, [voir, pastille(c.couleur, false), el("span", { class: "nom", texte: c.nom, "data-no-i18n": "" }), modifier, sup]));
+    }
+  }
+  function reinitialiserFormCalendrier() {
+    calForm = { id: null, couleur: COULEURS[0] };
+    $("cal-nom").value = "";
+    $("cal-form-titre").textContent = "Nouveau calendrier";
+    $("cal-enregistrer").textContent = "Créer";
+    $("cal-annuler").hidden = true;
+    dessinerCouleurs();
+  }
+  $("cal-enregistrer").addEventListener("click", function () {
+    const nom = $("cal-nom").value.trim();
+    if (!nom) { $("cal-nom").classList.add("faux"); return; }
+    $("cal-nom").classList.remove("faux");
+    const demande = { nom: nom, couleur: calForm.couleur };
+    if (calForm.id) demande.id = calForm.id;
+    reinitialiserFormCalendrier();
+    go("calendrier-enregistrer/" + arg(demande));
+  });
+  $("cal-annuler").addEventListener("click", function () { reinitialiserFormCalendrier(); change("calendriers", null); dessinerCalendriers(); });
+  $("ics-exporter").addEventListener("click", function () { go("ics-exporter"); });
+  $("ics-importer").addEventListener("click", function () { if (calImport) go("ics-importer/" + calImport); });
+
+  // ── L'éditeur d'événement ──
+  function fixer(champ, valeur) { $(champ).value = valeur || ""; $(champ).classList.remove("faux"); }
+  function ouvrirEditeur(e, date) {
+    suppressionDemandee = null;
+    const modif = e !== null;
+    editeur = {
+      id: modif ? e.id : null,
+      calendrier: modif ? e.calendrier : (calendrierParDefaut()),
+      journee: modif ? !e.heure : false,
+      repete: modif && e.repete ? e.repete : null,
+      rappel: modif ? e.rappel : null,
+    };
+    $("ed-titre-vue").textContent = modif ? "Modifier l'événement" : "Nouvel événement";
+    fixer("ed-titre", modif ? e.titre : "");
+    fixer("ed-debut", modif ? e.debut : (date || etat.jour));
+    fixer("ed-fin", modif ? e.fin : "");
+    fixer("ed-heure", modif ? e.heure : "09:00");
+    fixer("ed-heure-fin", modif ? e.heure_fin : "");
+    fixer("ed-lieu", modif ? e.lieu : "");
+    fixer("ed-note", modif ? e.note : "");
+    $("ed-supprimer").hidden = !modif;
+    $("ed-supprimer").textContent = "Supprimer";
+    $("ed-fil").hidden = !modif;
+    $("ed-commentaire").value = "";
+    dessinerEditeur();
+    afficher();
+    dessinerFil();
+  }
+  function dessinerEditeur() {
+    if (!editeur) return;
+    $("ed-journee").setAttribute("aria-pressed", String(editeur.journee));
+    $("ed-heure").disabled = editeur.journee;
+    $("ed-heure-fin").disabled = editeur.journee;
+    $("ed-heure").style.opacity = editeur.journee ? ".35" : "1";
+    $("ed-heure-fin").style.opacity = editeur.journee ? ".35" : "1";
+    dessinerChoixCalendrier($("ed-calendriers"), editeur.calendrier, function (id) { editeur.calendrier = id; dessinerEditeur(); });
+    const rep = $("ed-repete");
+    rep.textContent = "";
+    for (const r of REPETITIONS) {
+      const courant = (editeur.repete ? editeur.repete.freq : null) === r.code;
+      const b = el("button", { class: "choix", "aria-pressed": String(courant), texte: r.nom });
+      b.addEventListener("click", function () {
+        editeur.repete = r.code ? { freq: r.code, pas: 1, jusqu: editeur.repete && editeur.repete.freq === r.code ? editeur.repete.jusqu : null } : null;
+        dessinerEditeur();
+      });
+      rep.appendChild(b);
+    }
+    const rap = $("ed-rappel");
+    rap.textContent = "";
+    for (const r of RAPPELS) {
+      const b = el("button", { class: "choix", "aria-pressed": String(editeur.rappel === r.minutes), texte: r.nom });
+      b.addEventListener("click", function () { editeur.rappel = r.minutes; dessinerEditeur(); });
+      rap.appendChild(b);
+    }
+  }
+  $("ed-journee").addEventListener("click", function () { if (editeur) { editeur.journee = !editeur.journee; dessinerEditeur(); } });
+  $("ed-annuler").addEventListener("click", function () { editeur = null; suppressionDemandee = null; afficher(); });
+  $("ed-enregistrer").addEventListener("click", function () {
+    if (!editeur) return;
+    const titre = $("ed-titre").value.trim();
+    const debut = $("ed-debut").value;
+    const fin = $("ed-fin").value || debut;
+    $("ed-titre").classList.toggle("faux", !titre);
+    $("ed-debut").classList.toggle("faux", !debut);
+    $("ed-fin").classList.toggle("faux", Boolean(debut) && fin < debut);
+    if (!titre || !debut || fin < debut || !editeur.calendrier) return;
+    const demande = {
+      calendrier: editeur.calendrier,
+      titre: titre,
+      debut: debut,
+      fin: fin,
+      heure: editeur.journee ? null : ($("ed-heure").value || null),
+      heure_fin: editeur.journee ? null : ($("ed-heure-fin").value || null),
+      lieu: $("ed-lieu").value.trim(),
+      note: $("ed-note").value.trim(),
+      repete: editeur.repete,
+      rappel: editeur.rappel,
+    };
+    if (editeur.id) demande.id = editeur.id;
+    editeur = null;
+    afficher();
+    go("evenement-enregistrer/" + arg(demande));
+  });
+  $("ed-supprimer").addEventListener("click", function () {
+    if (!editeur || !editeur.id) return;
+    if (suppressionDemandee !== editeur.id) {
+      suppressionDemandee = editeur.id;
+      $("ed-supprimer").textContent = "Confirmer la suppression";
+      return;
+    }
+    const id = editeur.id;
+    editeur = null;
+    suppressionDemandee = null;
+    afficher();
+    go("evenement-supprimer/" + id);
+  });
+
+  // ── Le fil de commentaires de l'événement ouvert ──
+  function dessinerFil() {
+    if (!editeur || !editeur.id) return;
+    const liste = etat.commentaires[editeur.id] || [];
+    if (!change("fil", [editeur.id, liste])) return;
+    const boite = $("ed-commentaires");
+    boite.textContent = "";
+    for (const c of liste) {
+      const quand = new Date(c.modifie);
+      const entete = [el("span", { texte: c.auteur || "?", "data-no-i18n": "" }), el("span", { texte: quand.toLocaleString(), "data-no-i18n": "" }), el("span", { class: "espace" })];
+      if (c.mien) {
+        const sup = el("button", { class: "bouton", title: "Supprimer", texte: "✕" });
+        sup.addEventListener("click", function () { go("commentaire-supprimer/" + c.id); });
+        entete.push(sup);
+      }
+      boite.appendChild(el("div", { class: "commentaire" }, [el("div", { class: "qui" }, entete), el("div", { class: "texte", texte: c.texte, "data-no-i18n": "" })]));
+    }
+  }
+  function envoyerCommentaire() {
+    const champ = $("ed-commentaire");
+    const texte = champ.value.trim();
+    if (!editeur || !editeur.id || !texte) return;
+    champ.value = "";
+    go("commentaire-ajouter/" + arg({ evenement: editeur.id, texte: texte }));
+  }
+  $("ed-envoyer").addEventListener("click", envoyerCommentaire);
+  $("ed-commentaire").addEventListener("keydown", function (e) { if (e.key === "Enter") envoyerCommentaire(); });
+
+  // ── Le message du pied ──
+  function dessinerMessage() {
+    const m = $("message");
+    m.textContent = "";
+    m.className = "";
+    if (etat.message === "exporte" || etat.message === "importe") {
+      m.className = "ok";
+      m.appendChild(el("span", { texte: String(etat.nombre) + " ", "data-no-i18n": "" }));
+      m.appendChild(el("span", { texte: etat.message === "exporte" ? "événement(s) exporté(s)." : "événement(s) importé(s)." }));
+      return;
+    }
+    const connu = MESSAGES[etat.message];
+    if (connu) {
+      m.className = connu[0];
+      m.appendChild(el("span", { texte: connu[1] }));
+    }
+  }
+
+  window.setState = function (nouveau) {
+    etat = nouveau;
+    document.documentElement.lang = etat.langue || "fr";
+    presse("epingle", etat.epingle);
+    dessinerMois();
+    dessinerJour();
+    dessinerSemaine();
+    dessinerListe();
+    dessinerMemos();
+    dessinerCalendriers();
+    dessinerFil();
+    dessinerMessage();
+    // Un calendrier choisi dans le brouillon a pu être supprimé entre-temps.
+    if (editeur && !calendrier(editeur.calendrier)) { editeur.calendrier = calendrierParDefaut(); dessinerEditeur(); }
+  };
+  function presse(id, oui) { $(id).setAttribute("aria-pressed", String(Boolean(oui))); }
+
+  dessinerCouleurs();
+  afficher();
+  go("ready");
+</script>
+</body>
+</html>

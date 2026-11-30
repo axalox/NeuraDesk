@@ -1195,7 +1195,9 @@ mod tests {
         // applet) : **59 est redevenu une APPLET**, les trois remplisseurs sont
         // **62, 60 et 61**. Le test a rendu `[168, 61, 59, 148, 147, 146, 60]` contre
         // `[168, 61, 148, 147, 146, 60]`.
-        let haut_droite = vec![9, 11, 10, 62, 2, 60, 12, 1, 8, 148, 147, 146, 61];
+        // ⚠️ **REMONTÉES UNE VINGTIÈME FOIS le 2026-11-30** (l'Agenda partagé, 56ᵉ applet) : **60 est
+        // redevenu une APPLET**, les trois remplisseurs sont **63, 61 et 62**.
+        let haut_droite = vec![9, 11, 10, 63, 2, 61, 12, 1, 8, 148, 147, 146, 62];
         (gauche, droite, haut_gauche, haut_droite)
     }
 
@@ -1603,7 +1605,7 @@ mod tests {
         // ⚠️ Puis **57** le 2026-11-10 (Reversi), avec la fixture.
         // ⚠️ Puis **58** le 2026-11-10 (Bovo), avec la fixture.
         // ⚠️ Puis **59** le 2026-11-10 (la Patience), avec la fixture.
-        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(61));
+        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(62));
         // Au-dela du dernier rang, aucun espace.
         assert_eq!(dock.spacer_index_at_rank(ordres, cle(4)), None);
     }
@@ -1639,7 +1641,7 @@ mod tests {
         // remplisseurs de `haut_droite`, donc celui qui reste un espace le plus longtemps.
         // ⚠️ 58 → 59 le 2026-11-10 (Bovo), même raison.
         // ⚠️ 59 → 60 le 2026-11-10 (la Patience), même raison.
-        assert!(dock.is_spacer(62), "premisse : un remplisseur est bien un espace");
+        assert!(dock.is_spacer(63), "premisse : un remplisseur est bien un espace");
         // ⚠️ Les remplisseurs SONT des espaces, mais seuls ceux qu'une liste cite prennent un
         // rang. La barre de gauche en cite 3 (116..118) et non les 77 remplisseurs ; celle du
         // haut en cite 3 d'entre eux (35, 33, 34) en plus de ses 4 espaces « vrais ».

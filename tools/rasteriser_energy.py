@@ -57,6 +57,8 @@ ICONES = [
     ("enregistrer", "video"),
     # L'applet « DNS » (2026-11-22) : le carnet d'adresses (un nom → une adresse).
     ("dns", "address-book"),
+    # L'applet « Agenda partagé » (2026-11-30) : un calendrier marqué d'une étoile.
+    ("agenda", "calendar-star"),
 ]
 
 

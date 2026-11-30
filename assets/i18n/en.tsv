@@ -4353,3 +4353,63 @@ Ce pilote n'expose aucun réglage avancé.	This driver exposes no advanced setti
 Réglage du pilote mis à jour.	Driver setting updated.
 Avancé	Advanced
 Confirmer le retrait	Confirm removal
+Agenda partagé	Shared agenda
+Mois	Month
+Mémos	Memos
+Calendriers	Calendars
+Lun	Mon
+Mar	Tue
+Mer	Wed
+Jeu	Thu
+Ven	Fri
+Sam	Sat
+Dim	Sun
+Rien de prévu ce jour-là.	Nothing planned that day.
++ Ajouter un événement	+ Add an event
+Aucun événement dans les 60 prochains jours.	No event in the next 60 days.
+Nouveau mémo	New memo
+Mémos partagés	Shared memos
+Aucun mémo.	No memo.
+Mes calendriers	My calendars
+Nouveau calendrier	New calendar
+Importer, exporter	Import, export
+Importer dans :	Import into:
+Importer un fichier .ics	Import an .ics file
+Exporter en .ics	Export as .ics
+Pour l'instant, l'agenda reste sur ce PC. Le partage avec la famille (un code à coller pour rejoindre) arrive avec le serveur de synchronisation.	For now, the agenda stays on this PC. Sharing with your family (a code to paste to join) comes with the sync server.
+Nouvel événement	New event
+Modifier l'événement	Edit event
+Titre	Title
+Toute la journée	All day
+Début	Start
+Lieu	Place
+Note	Note
+Commentaires	Comments
+Écrire un commentaire…	Write a comment…
+Envoyer	Send
+Jamais	Never
+Chaque jour	Every day
+Chaque semaine	Every week
+Chaque mois	Every month
+Chaque année	Every year
+À l'heure	At the time
+10 minutes avant	10 minutes before
+1 heure avant	1 hour before
+1 jour avant	1 day before
+Saisie invalide : rien n'a été enregistré.	Invalid input: nothing was saved.
+Élément introuvable : il a peut-être été supprimé.	Item not found: it may have been deleted.
+Il faut garder au moins un calendrier.	At least one calendar must remain.
+Seul l'auteur peut retirer ce commentaire.	Only the author can remove this comment.
+Opération impossible.	Operation not possible.
+événement(s) exporté(s).	event(s) exported.
+événement(s) importé(s).	event(s) imported.
+Cocher	Check
+Afficher ou masquer	Show or hide
+Modifier le calendrier	Edit calendar
+ex. Acheter du pain	e.g. Buy bread
+ex. Famille	e.g. Family
+Semaine	Week
+Semaine précédente	Previous week
+Semaine suivante	Next week
+Ajouter un événement ici	Add an event here
+Rien de prévu.	Nothing planned.

@@ -87,6 +87,8 @@ EMOJI = [
     ("enregistrer", "Video camera"),
     # L'applet « DNS » (2026-11-22) : le fichier rotatif d'adresses.
     ("dns", "Card index"),
+    # L'applet « Agenda partagé » (2026-11-30) : le calendrier à effeuiller.
+    ("agenda", "Tear-off calendar"),
 ]
 
 

@@ -83,6 +83,9 @@ pub mod dns;
 /// « Modifier réglages réseau » (voir `cef_dns`).
 pub mod reseau_ip;
 /// Les cartes Ethernet matérielles et leur état, lecture seule (voir `cef_network`).
+pub mod agenda_ics;
+pub mod agenda_actions;
+pub mod agenda_partage;
 pub mod reseau_filaire;
 /// Les propriétés avancées du pilote d'une carte (voir `cef_dns`).
 pub mod reseau_avance;
@@ -101,6 +104,8 @@ pub mod reseau_proxy;
 pub mod reseaux_wifi;
 /// La FENÊTRE de l'applet DNS (voir `dns`).
 pub mod cef_dns;
+/// La FENÊTRE de l'applet « Agenda partagé » (voir `agenda_partage`).
+pub mod cef_agenda;
 /// La FENÊTRE de l'applet « Capture d'écran » — même présentation que
 /// l'enregistreur, avec la webcam en plus (voir `cef_capture`).
 pub mod cef_capture;

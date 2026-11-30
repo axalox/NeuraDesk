@@ -183,6 +183,7 @@ macro_rules! jeu_couleur {
         pub const PATIENCE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/patience.png"));
         pub const MASCOTTE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/mascotte.png"));
         pub const DNS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/dns.png"));
+        pub const AGENDA: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/agenda.png"));
         }
     };
 }
@@ -254,6 +255,9 @@ const MASCOTTE: Icone = Icone { png: texture::MASCOTTE_ICON_PNG, fluent: char::f
 /// monochromes, le fichier rotatif 📇 (Fluent Emoji, MIT) pour les thèmes
 /// couleur ; glyphe Segoe Fluent « Globe » (E774), distinct.
 const DNS: Icone = Icone { png: texture::DNS_ICON_PNG, fluent: char::from_u32(0xE774).unwrap(), fluent_couleur: fluent_couleur::DNS, fluent_3d: fluent_3d::DNS, energy: energy::DNS };
+/// ⭐ **AGENDA PARTAGÉ** — `calendar-star` (Energy Icons, MIT) pour les thèmes monochromes, 🗓️ (Fluent
+/// Emoji, MIT) pour les thèmes couleur ; glyphe Segoe Fluent « CalendarDay » (E161), distinct de E787.
+const AGENDA: Icone = Icone { png: texture::AGENDA_ICON_PNG, fluent: char::from_u32(0xE161).unwrap(), fluent_couleur: fluent_couleur::AGENDA, fluent_3d: fluent_3d::AGENDA, energy: energy::AGENDA };
 const PERIPHERIQUES: Icone = Icone { png: texture::DEVICE_MANAGER_ICON_PNG, fluent: '\u{EEA1}', fluent_couleur: fluent_couleur::PERIPHERIQUES, fluent_3d: fluent_3d::PERIPHERIQUES, energy: energy::PERIPHERIQUES };
 const REGLAGES_ECRAN: Icone = Icone { png: texture::DISPLAY_SETTINGS_ICON_PNG, fluent: '\u{E7F4}', fluent_couleur: fluent_couleur::REGLAGES_ECRAN, fluent_3d: fluent_3d::REGLAGES_ECRAN, energy: energy::REGLAGES_ECRAN };
 const CALCULATRICE: Icone = Icone { png: texture::CALCULATRICE_ICON_PNG, fluent: '\u{E8EF}', fluent_couleur: fluent_couleur::CALCULATRICE, fluent_3d: fluent_3d::CALCULATRICE, energy: energy::CALCULATRICE };
@@ -353,9 +357,9 @@ const LOUPE: Icone = Icone { png: texture::LOUPE_ICON_PNG, fluent: '\u{E8A3}', f
 /// `E9D9` (« Diagnostic ») : un écran traversé d'un tracé de pouls — VU au rendu.
 const MONITEUR: Icone = Icone { png: texture::MONITEUR_ICON_PNG, fluent: '\u{E9D9}', fluent_couleur: fluent_couleur::MONITEUR, fluent_3d: fluent_3d::MONITEUR, energy: energy::MONITEUR };
 
-/// Les cinquante-cinq icônes, pour les tests qui les parcourent toutes.
+/// Les cinquante-six icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 55] = [
+const TOUTES: [Icone; 56] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -385,6 +389,7 @@ const TOUTES: [Icone; 55] = [
     PATIENCE,
     MASCOTTE,
     DNS,
+    AGENDA,
     REGLAGES_ECRAN,
     CALCULATRICE,
     SSH,
@@ -446,6 +451,7 @@ pub struct JeuIcones {
     pub patience: Texture,
     pub mascotte: Texture,
     pub dns: Texture,
+    pub agenda: Texture,
     pub display_settings: Texture,
     pub calculatrice: Texture,
     pub ssh: Texture,
@@ -513,6 +519,7 @@ impl JeuIcones {
             patience: charger(PATIENCE)?,
             mascotte: charger(MASCOTTE)?,
             dns: charger(DNS)?,
+            agenda: charger(AGENDA)?,
             display_settings: charger(REGLAGES_ECRAN)?,
             calculatrice: charger(CALCULATRICE)?,
             ssh: charger(SSH)?,

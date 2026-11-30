@@ -698,3 +698,13 @@ DEMANDE : « dans intégrés je voudrais une applet pour modifier le dns de wind
 - `fluent_couleur/` et `fluent_3d/` : 📇 « Card index » de Fluent Emoji (MIT, © Microsoft),
   rendu par `tools/rasteriser_fluent_emoji.py` (entrée `dns`).
 - Script de la seule icône : `C:/ndwork/scripts/dns_icones.py`. Glyphe Fluent : E774 (Globe).
+
+## agenda.png — l'Agenda partagé (2026-11-30)
+
+DEMANDE : « une applet comme TimeTree » (`win32::cef_agenda`) : un calendrier partagé.
+
+- `agenda.png` et `energy/` : `calendar-star` d'Energy Icons (MIT, © 2026 Sam Passmore),
+  graisse `48-bold.svg`, rendu par `tools/rasteriser_energy.py` (entrée `agenda`).
+- `fluent_couleur/` et `fluent_3d/` : 🗓️ « Tear-off calendar » de Fluent Emoji (MIT, © Microsoft),
+  rendu par `tools/rasteriser_fluent_emoji.py` (entrée `agenda`).
+- Script de la seule icône : `C:/ndwork/scripts/agenda_icones.py`. Glyphe Fluent : E161 (CalendarDay).

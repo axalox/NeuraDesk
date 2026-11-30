@@ -692,7 +692,7 @@ pub fn dispatch_actions() {
 
 /// La page encode la liste (`encodeURIComponent`) : `:` et `,` y passent en
 /// `%3A` et `%2C`. Un `%` mal formé donne une chaîne que `lire_demande` refuse.
-fn decoder(s: &str) -> String {
+pub(crate) fn decoder(s: &str) -> String {
     let octets = s.as_bytes();
     let mut sortie = Vec::with_capacity(octets.len());
     let mut i = 0;

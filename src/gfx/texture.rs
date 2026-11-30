@@ -138,6 +138,8 @@ pub(crate) const PATIENCE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/pa
 pub(crate) const MASCOTTE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/mascotte.png");
 /// Le DNS (voir `win32::cef_dns`) : le carnet d'adresses d'Energy Icons (MIT).
 pub(crate) const DNS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/dns.png");
+/// L'Agenda partagé (voir `win32::cef_agenda`) : `calendar-star` d'Energy Icons (MIT).
+pub(crate) const AGENDA_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/agenda.png");
 /// Icône « minuteur » — comptes à rebours et alarmes (voir `win32::minuteur`).
 /// RASTÉRISÉE depuis Keyline Icons (MIT), comme la capture d'écran (voir
 /// `TopbarIcons/SOURCE.md`).

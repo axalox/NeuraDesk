@@ -84,7 +84,7 @@
     opacity: 1;
   }
   #corps { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
-  h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+  h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   .carte {
     all: unset;
     display: block;
@@ -104,10 +104,10 @@
   }
   .carte .ligne { display: flex; align-items: baseline; gap: 8px; }
   .carte .nom { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .carte .mode { font-size: 11px; opacity: .75; white-space: nowrap; }
-  .carte .desc { font-size: 11px; opacity: .6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .carte .serveurs { margin-top: 4px; font-family: var(--nd-police-mono, Consolas, monospace); font-size: 12px; opacity: .9; word-break: break-all; user-select: text; }
-  #vide { opacity: .7; font-style: italic; }
+  .carte .mode { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); white-space: nowrap; }
+  .carte .desc { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .carte .serveurs { margin-top: 4px; font-family: var(--nd-police-mono, Consolas, monospace); font-size: 12px; opacity: calc(.9 * max(1, var(--popup-alpha, 1))); word-break: break-all; user-select: text; }
+  #vide { opacity: calc(.75 * max(1, var(--popup-alpha, 1))); font-style: italic; }
   .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .prereglage {
     all: unset;
@@ -118,13 +118,13 @@
   }
   .prereglage:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1))); }
   .prereglage[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.45 * var(--popup-fond-alpha, 1))); }
-  .prereglage[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .prereglage[aria-disabled="true"] { opacity: calc(.4 * max(1, var(--popup-alpha, 1))); cursor: default; }
   .prereglage[aria-disabled="true"]:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.10 * var(--popup-fond-alpha, 1))); }
   .prereglage .p-nom { display: block; font-weight: 700; }
-  .prereglage .p-adr { display: block; font-size: 11px; opacity: .7; }
+  .prereglage .p-adr { display: block; font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   .mono { font-family: var(--nd-police-mono, Consolas, monospace); }
   .champs { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; }
-  .champs[aria-disabled="true"] { opacity: .45; }
+  .champs[aria-disabled="true"] { opacity: calc(.45 * max(1, var(--popup-alpha, 1))); }
   .champs input {
     all: unset;
     padding: 5px 8px;
@@ -166,7 +166,7 @@
   }
   .interrupteur[aria-pressed="true"] .case { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.8 * var(--popup-fond-alpha, 1))); }
   .interrupteur[aria-pressed="true"] .case::after { left: 16px; }
-  .interrupteur[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .interrupteur[aria-disabled="true"] { opacity: calc(.4 * max(1, var(--popup-alpha, 1))); cursor: default; }
   #pied {
     flex: 0 0 auto;
     display: flex;
@@ -175,7 +175,7 @@
     padding: 10px 12px 12px;
     border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
   }
-  #message { flex: 1; font-size: 12px; opacity: .85; }
+  #message { flex: 1; font-size: 12px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
   #message.ok { color: #6fd08c; opacity: 1; }
   #message.ko { color: #ff8a80; opacity: 1; }
   .action {
@@ -192,11 +192,11 @@
   .action:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.24 * var(--popup-fond-alpha, 1))); }
   .action.principale { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
   .action.principale:hover { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.70 * var(--popup-fond-alpha, 1))); }
-  .action:disabled, .action[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .action:disabled, .action[aria-disabled="true"] { opacity: calc(.4 * max(1, var(--popup-alpha, 1))); cursor: default; }
   /* `all: unset` remet `display` : sans ceci, `hidden` ne cache pas le bouton. */
   .action[hidden] { display: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .note { font-size: 11px; opacity: .6; }
+  .note { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   #groupes { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
   #onglets { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
   .onglet, .groupe {

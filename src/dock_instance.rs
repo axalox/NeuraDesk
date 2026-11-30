@@ -1031,6 +1031,12 @@ impl DockInstance {
         if let Some(instance) = &dns_instance {
             push_icon_batch(&mut batches, &textures.dns, instance, clipped_for(dns_icon_index));
         }
+        // AGENDA PARTAGÉ (voir `win32::cef_agenda`) — même règle, `+ 1`.
+        let agenda_icon_index = dns_icon_index + 1;
+        let agenda_instance = self.dock.external_glyph_instance(agenda_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &agenda_instance {
+            push_icon_batch(&mut batches, &textures.agenda, instance, clipped_for(agenda_icon_index));
+        }
         let moniteur_instance = self.dock.external_glyph_instance(moniteur_icon_index, &layout, effective_topbar_text_color);
         if let Some(instance) = &moniteur_instance {
             push_icon_batch(&mut batches, &textures.moniteur, instance, clipped_for(moniteur_icon_index));
@@ -1695,6 +1701,7 @@ pub struct DockTextures {
     pub patience: Texture,
     pub mascotte: Texture,
     pub dns: Texture,
+    pub agenda: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1726,7 +1733,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 51] = [
+    const APPLETS: [&str; 52] = [
         "alimentation",
         "terminal",
         "son",
@@ -1803,6 +1810,8 @@ mod tests {
         "mascotte",
         // DNS (2026-11-22) — même règle, EN FIN.
         "dns",
+        // AGENDA PARTAGÉ (2026-11-30) — même règle, EN FIN.
+        "agenda",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1928,6 +1937,7 @@ mod tests {
             patience: true,
             mascotte: true,
             dns: true,
+            agenda: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

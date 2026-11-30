@@ -3699,6 +3699,9 @@ pub const MASCOTTE_INTEGRES: &str = "mascotte_integres";
 /// **DRAPEAU DE MIGRATION DU DNS** (voir `win32::cef_dns`) : posé une fois dans
 /// Intégrés, après « Mascotte ». Le nom porte la ZONE.
 pub const DNS_INTEGRES: &str = "dns_integres";
+/// **DRAPEAU DE MIGRATION DE L'AGENDA PARTAGÉ** (voir `win32::cef_agenda`) : posé une fois
+/// dans Intégrés, après « DNS ». Le nom porte la ZONE.
+pub const AGENDA_INTEGRES: &str = "agenda_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.
