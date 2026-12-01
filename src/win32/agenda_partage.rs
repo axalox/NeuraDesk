@@ -254,13 +254,17 @@ impl Objet {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Magasin {
     pub objets: BTreeMap<String, Objet>,
-    /// La dernière révision du serveur déjà reçue.
-    pub revision: i64,
     /// Les objets modifiés ici, pas encore confirmés par le serveur.
     pub a_pousser: BTreeSet<String>,
 }
 
 impl Magasin {
+    /// Un magasin vide, utilisable dans un `static`.
+    pub const fn new() -> Magasin {
+        Magasin { objets: BTreeMap::new(), a_pousser: BTreeSet::new() }
+    }
+
+
     /// Pose (ou remplace) un objet modifié ICI : il part au prochain envoi.
     pub fn poser(&mut self, objet: Objet) {
         self.a_pousser.insert(objet.id.clone());
@@ -329,7 +333,6 @@ impl Magasin {
 
     pub fn en_json(&self) -> Value {
         json!({
-            "revision": self.revision,
             "objets": self.objets.values().map(Objet::en_json).collect::<Vec<_>>(),
             "a_pousser": self.a_pousser.iter().collect::<Vec<_>>(),
         })
@@ -347,7 +350,7 @@ impl Magasin {
             .and_then(Value::as_array)
             .map(|liste| liste.iter().filter_map(Value::as_str).filter(|id| objets.contains_key(*id)).map(str::to_string).collect())
             .unwrap_or_default();
-        Magasin { objets, revision: v.get("revision").and_then(Value::as_i64).unwrap_or(0).max(0), a_pousser }
+        Magasin { objets, a_pousser }
     }
 }
 
@@ -716,7 +719,6 @@ mod tests {
         let mut m = Magasin::default();
         m.poser(objet(ID1, Genre::Memo, json!({"texte": "x"}), 100, "anna"));
         m.fusionner(vec![objet(ID2, Genre::Memo, json!({"texte": "y"}), 50, "ben")]);
-        m.revision = 7;
         assert_eq!(Magasin::depuis_json(&m.en_json()), m);
     }
 

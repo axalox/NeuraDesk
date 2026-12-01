@@ -492,6 +492,10 @@ pub enum RaisonRappel {
     /// c'est l'utilisateur qui l'a posée sur une note, et c'est la seule source
     /// qui puisse sonner (voir `win32::son`).
     Note,
+    /// **UN RAPPEL DE L'AGENDA PARTAGÉ** (`win32::cef_agenda`) : un événement dont le rappel vient
+    /// de sonner. Il entre dans la liste de la CLOCHE (elle s'affiche, clignote et sonne), et un clic
+    /// dessus ouvre l'agenda. Sa `precision` est la clé `<id>@<jour>` de l'occurrence.
+    Agenda,
 }
 
 /// Un rappel du jour.
@@ -781,6 +785,8 @@ impl RaisonRappel {
             // un jour ferait resonner toutes les alarmes déjà acquittées, une
             // fois. Même contrat que `Categorie::cle` et `Genre::cle`.
             RaisonRappel::Note => "note",
+            // ⛔ Persistée elle aussi (empreinte d'acquittement) : ne pas la renommer.
+            RaisonRappel::Agenda => "agenda",
         }
     }
 }

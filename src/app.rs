@@ -8734,7 +8734,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         // cloche pendant que le mini calendrier est ouvert laisserait
                         // les deux fenêtres sur le MÊME rectangle, empilées.
                         crate::win32::cef_calendar::hide_if_visible();
-                        if let Some((w, h)) = clock_size {
+                        // ⭐ **UN RAPPEL D'AGENDA EN ATTENTE : LE CLIC OUVRE L'AGENDA**, pas le panneau
+                        // Calendrier — c'est lui que la cloche signalait. Les rappels sont alors vus
+                        // (retirés de la liste AVANT le calcul de l'empreinte plus bas, pour que ce qui
+                        // reste — fêtes, anniversaires — soit acquitté tel qu'il restera affiché).
+                        let agenda_attend = crate::win32::cef_agenda::a_des_rappels_en_attente();
+                        if agenda_attend {
+                            crate::win32::cef_agenda::acquitter_les_rappels();
+                            crate::win32::cef_agenda::ouvrir(crate::win32::cef_agenda::rect_pour_ecran_primaire(), &gfx);
+                        } else if let Some((w, h)) = clock_size {
                             let origin = hwnd_screen_origin(hwnd);
                             let _ = h;
                             let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
@@ -13560,6 +13568,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::win32::cef_dns::dispatch_actions();
             crate::win32::cef_dns::refresh_if_visible();
             crate::win32::cef_dns::render_if_visible(dns_tint_rgba, dns_accent.effective_palette(), dark_mode);
+            // ⭐ Un clic sur le toast d'un rappel d'agenda (voir `win32::ouvrir_agenda`) : on l'ouvre, et les
+            // rappels sont vus — la cloche s'éteint comme si on l'avait cliquée.
+            if crate::win32::cef_agenda::demande_d_ouverture() {
+                crate::win32::cef_agenda::acquitter_les_rappels();
+                crate::win32::cef_agenda::ouvrir(crate::win32::cef_agenda::rect_pour_ecran_primaire(), &gfx);
+            }
             crate::win32::cef_agenda::dispatch_actions();
             crate::win32::cef_agenda::refresh_if_visible();
             crate::win32::cef_agenda::render_if_visible(agenda_tint_rgba, agenda_accent.effective_palette(), dark_mode);
@@ -16799,12 +16813,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // le 2026-09-24). Chacune a donc son signal, sa vue et son
             // acquittement — la cloche une empreinte du jour, l'icône de note un
             // ensemble, parce qu'on l'acquitte PAR NOTE.
-            let rappels_fetes_du_jour = crate::win32::fetes::rappels_du_jour(
+            let mut rappels_fetes_du_jour = crate::win32::fetes::rappels_du_jour(
                 crate::win32::cef_calendar_applet::aujourdhui(),
                 &dates,
                 &rappels_fetes,
                 crate::win32::fetes::rappel_feries(),
             );
+            // ⭐ Les rappels de l'AGENDA PARTAGÉ qui viennent de sonner : la cloche s'affiche, clignote
+            // et sonne pour eux comme pour une fête. ⚠️ Même liste qu'au clic (plus bas dans `run`).
+            rappels_fetes_du_jour.extend(crate::win32::cef_agenda::rappels_en_attente());
             let (jour_local, heure_locale) = jour_et_heure_locaux();
             let rappels_notes_du_jour = crate::win32::fetes::rappels_des_notes(jour_local, heure_locale, &notes);
             let cloche_clignote = crate::win32::fetes::cloche_clignote_pour(

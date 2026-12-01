@@ -1,0 +1,19 @@
+[Unit]
+Description=Serveur de l'Agenda partage NeuraDesk
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=agenda
+EnvironmentFile=/etc/agenda.env
+WorkingDirectory=/var/lib/agenda
+ExecStart=/usr/bin/python3 -I /opt/serveur_agenda.py --ecoute ${AGENDA_ECOUTE} --port 8765 --base /var/lib/agenda/agenda.sqlite3
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agenda
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

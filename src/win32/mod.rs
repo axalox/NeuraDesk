@@ -85,6 +85,11 @@ pub mod reseau_ip;
 /// Les cartes Ethernet matérielles et leur état, lecture seule (voir `cef_network`).
 pub mod agenda_ics;
 pub mod agenda_actions;
+pub mod agenda_echange;
+pub mod agenda_http;
+pub mod agenda_reglages;
+pub mod agenda_sync;
+pub mod ouvrir_agenda;
 pub mod agenda_partage;
 pub mod reseau_filaire;
 /// Les propriétés avancées du pilote d'une carte (voir `cef_dns`).

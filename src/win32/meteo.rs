@@ -764,6 +764,11 @@ impl Client {
     /// **UN `GET` QUI LIT LE CORPS** — le statut et les octets, tels quels.
     /// Bloquant : appelé depuis un fil réseau seulement.
     pub(crate) fn get(&self, url: &str, accept: &str) -> Result<(u32, Vec<u8>), String> {
+        self.envoyer("GET", url, &[format!("Accept: {accept}")], &[])
+    }
+
+    /// **UNE REQUÊTE QUELCONQUE** (`GET`, `POST`…) avec ses en-têtes et son corps. Bloquant.
+    pub(crate) fn envoyer(&self, methode: &str, url: &str, entetes: &[String], corps_envoye: &[u8]) -> Result<(u32, Vec<u8>), String> {
         let url = decouper_url(url).ok_or("URL illisible")?;
         unsafe {
             let connexion = ouvrir(WinHttpConnect(self.session.0, &HSTRING::from(url.hote.as_str()), url.port, 0), "connexion")?;
@@ -771,7 +776,7 @@ impl Client {
             let demande = ouvrir(
                 WinHttpOpenRequest(
                     connexion.0,
-                    &HSTRING::from("GET"),
+                    &HSTRING::from(methode),
                     &HSTRING::from(url.chemin.as_str()),
                     PCWSTR::null(),
                     PCWSTR::null(),
@@ -783,8 +788,11 @@ impl Client {
             // ⚠️ **L'EN-TÊTE `Accept` N'EST PAS DÉCORATIF** : avec l'agent, c'est ce
             // qui permet de reconnaître NeuraDesk dans les journaux du service si un
             // jour il fallait lui écrire.
-            let entetes: Vec<u16> = format!("Accept: {accept}").encode_utf16().collect();
-            WinHttpSendRequest(demande.0, Some(&entetes), None, 0, 0, 0).map_err(|e| format!("envoi : {e}"))?;
+            let entetes: Vec<u16> = entetes.join("
+").encode_utf16().collect();
+            let longueur = u32::try_from(corps_envoye.len()).map_err(|_| "corps trop gros".to_string())?;
+            let donnees = if corps_envoye.is_empty() { None } else { Some(corps_envoye.as_ptr().cast()) };
+            WinHttpSendRequest(demande.0, Some(&entetes), donnees, longueur, longueur, 0).map_err(|e| format!("envoi : {e}"))?;
             WinHttpReceiveResponse(demande.0, std::ptr::null_mut()).map_err(|e| format!("réponse : {e}"))?;
 
             let mut statut = 0u32;

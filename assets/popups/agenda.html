@@ -27,6 +27,8 @@
 <meta charset="utf-8">
 <link rel="stylesheet" href="style.css">
 <style>
+  /* L'ACCENT BRUT, pas `--popup-accent-rgb` (une ombre de l'accent, presque noire : mises en avant noires). */
+  :root { --agenda-accent: var(--popup-accent-solid-rgb, 255, 255, 255); --agenda-sur-accent: var(--popup-on-accent-rgb, 0, 0, 0); }
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
   body {
     display: flex;
@@ -61,7 +63,7 @@
     opacity: calc(.85 * max(1, var(--popup-alpha, 1)));
   }
   .bouton:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.22 * var(--popup-fond-alpha, 1))); opacity: 1; }
-  .bouton[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.45 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  .bouton[aria-pressed="true"] { background: rgba(var(--agenda-accent), calc(0.45 * var(--popup-fond-alpha, 1))); opacity: 1; }
   #onglets { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
   .onglet {
     all: unset;
@@ -74,7 +76,7 @@
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1)));
   }
   .onglet:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.16 * var(--popup-fond-alpha, 1))); }
-  .onglet[aria-selected="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
+  .onglet[aria-selected="true"] { background: rgba(var(--agenda-accent), calc(0.50 * var(--popup-fond-alpha, 1))); }
   #corps { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
   h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   .vue { display: flex; flex-direction: column; gap: 12px; }
@@ -95,8 +97,8 @@
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.14 * var(--popup-fond-alpha, 1)));
   }
   .action:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.24 * var(--popup-fond-alpha, 1))); }
-  .action.principale { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
-  .action.principale:hover { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.70 * var(--popup-fond-alpha, 1))); }
+  .action.principale { background: rgba(var(--agenda-accent), calc(0.50 * var(--popup-fond-alpha, 1))); }
+  .action.principale:hover { background: rgba(var(--agenda-accent), calc(0.70 * var(--popup-fond-alpha, 1))); }
   .action.danger { background: rgba(230, 80, 80, calc(0.40 * var(--popup-fond-alpha, 1))); }
   .action[hidden] { display: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -113,7 +115,7 @@
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.10 * var(--popup-fond-alpha, 1)));
   }
   .choix:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1))); }
-  .choix[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.45 * var(--popup-fond-alpha, 1))); font-weight: 700; }
+  .choix[aria-pressed="true"] { background: rgba(var(--agenda-accent), calc(0.45 * var(--popup-fond-alpha, 1))); font-weight: 700; }
   .pastille { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
   .pastille.grande { width: 22px; height: 22px; padding: 0; box-sizing: border-box; border: 2px solid transparent; cursor: pointer; }
   .pastille.grande[aria-pressed="true"] { border-color: rgba(var(--popup-fg-rgb, 255, 255, 255), .95); }
@@ -124,7 +126,7 @@
   .jour-semaine { margin-bottom: 8px; }
   .jour-semaine .entete { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .jour-semaine .entete .nom-jour { flex: 1; font-size: 12px; font-weight: 700; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); cursor: pointer; }
-  .jour-semaine.aujourdhui .nom-jour { color: rgb(var(--popup-accent-rgb, 255, 255, 255)); opacity: 1; }
+  .jour-semaine.aujourdhui .nom-jour { color: rgb(var(--agenda-sur-accent)); background: rgb(var(--agenda-accent)); border-radius: var(--nd-rayon-petit, 6px); padding: 1px 8px; flex: 0 1 auto; opacity: 1; }
   .jour-semaine .rien { font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); padding-left: 10px; }
   #entete-jours, #grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
   #entete-jours span { text-align: center; font-size: 11px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); padding-bottom: 2px; }
@@ -140,9 +142,9 @@
   }
   .jour:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.14 * var(--popup-fond-alpha, 1))); }
   .jour.autre { opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
-  .jour.choisi { box-shadow: inset 0 0 0 2px rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.9 * var(--popup-fond-alpha, 1))); }
+  .jour.choisi { box-shadow: inset 0 0 0 2px rgba(var(--agenda-accent), calc(0.9 * var(--popup-fond-alpha, 1))); }
   .jour .num { display: block; font-size: 11px; font-weight: 700; text-align: right; }
-  .jour.aujourdhui .num { color: rgb(var(--popup-accent-rgb, 255, 255, 255)); text-decoration: underline; }
+  .jour.aujourdhui .num { color: rgb(var(--agenda-sur-accent)); background: rgb(var(--agenda-accent)); border-radius: var(--nd-rayon-petit, 6px); padding: 0 5px; margin-left: auto; width: fit-content; }
   .puce {
     display: block;
     margin-top: 2px;
@@ -193,12 +195,36 @@
     box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1)));
   }
   .champs textarea { min-height: 54px; white-space: pre-wrap; }
-  .champs input:focus, .champs textarea:focus, .saisie:focus { box-shadow: inset 0 0 0 2px rgba(var(--popup-accent-rgb, 255, 255, 255), .9); }
+  .champs input:focus, .champs textarea:focus, .saisie:focus { box-shadow: inset 0 0 0 2px rgba(var(--agenda-accent), .9); }
   .champs input.faux, .saisie.faux { box-shadow: inset 0 0 0 2px rgba(230, 80, 80, .9); }
   .saisie { flex: 1; min-width: 0; }
   .ligne-saisie { display: flex; gap: 6px; align-items: center; }
   .deux { display: flex; gap: 6px; align-items: center; }
-  .deux input { flex: 1; min-width: 0; }
+  .deux input, .deux .champ-bouton { flex: 1; min-width: 0; }
+  /* Date et heure : des BOUTONS — le sélecteur natif de Chromium ne s'ouvre pas hors écran. */
+  .champ-bouton {
+    all: unset;
+    box-sizing: border-box;
+    padding: 5px 8px;
+    border-radius: var(--nd-rayon-petit, 6px);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: center;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.10 * var(--popup-fond-alpha, 1)));
+    box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1)));
+  }
+  .champ-bouton:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.18 * var(--popup-fond-alpha, 1))); }
+  .champ-bouton[aria-expanded="true"] { box-shadow: inset 0 0 0 2px rgba(var(--agenda-accent), .9); }
+  .champ-bouton.faux { box-shadow: inset 0 0 0 2px rgba(230, 80, 80, .9); }
+  .champ-bouton:disabled { cursor: default; }
+  .selecteur { margin-top: 6px; padding: 6px; border-radius: var(--nd-rayon-controle, 8px); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1))); }
+  .selecteur[hidden] { display: none; }
+  .sel-tete { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+  .sel-grille { display: grid; gap: 3px; }
+  .sel-grille .choix { justify-content: center; padding: 4px 0; min-width: 0; }
+  .sel-grille .choix.autre { opacity: .45; }
+  .sel-nom { text-align: center; font-size: 10px; opacity: .6; }
+  .sel-pied { display: flex; gap: 6px; margin-top: 6px; }
 
   /* Un interrupteur : un bouton qui porte une case. */
   .interrupteur { all: unset; display: flex; align-items: center; gap: 10px; padding: 4px 2px; cursor: pointer; }
@@ -211,7 +237,7 @@
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.22 * var(--popup-fond-alpha, 1)));
   }
   .interrupteur .case::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: rgba(var(--popup-fg-rgb, 255, 255, 255), .9); }
-  .interrupteur[aria-pressed="true"] .case { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.8 * var(--popup-fond-alpha, 1))); }
+  .interrupteur[aria-pressed="true"] .case { background: rgba(var(--agenda-accent), calc(0.8 * var(--popup-fond-alpha, 1))); }
   .interrupteur[aria-pressed="true"] .case::after { left: 16px; }
 
   /* Fil de commentaires, mémos, calendriers */
@@ -233,7 +259,7 @@
     font-size: 12px;
     box-shadow: inset 0 0 0 2px rgba(var(--popup-fg-rgb, 255, 255, 255), .5);
   }
-  .memo .case-fait[aria-pressed="true"] { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.8 * var(--popup-fond-alpha, 1))); }
+  .memo .case-fait[aria-pressed="true"] { background: rgba(var(--agenda-accent), calc(0.8 * var(--popup-fond-alpha, 1))); }
   .memo .texte { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; user-select: text; }
   .memo.fait .texte { text-decoration: line-through; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   .calendrier-ligne { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 4px; border-radius: var(--nd-rayon-controle, 8px); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.08 * var(--popup-fond-alpha, 1))); }
@@ -338,7 +364,33 @@
       </section>
       <section>
         <h2>Partage</h2>
-        <div class="note">Pour l'instant, l'agenda reste sur ce PC. Le partage avec la famille (un code à coller pour rejoindre) arrive avec le serveur de synchronisation.</div>
+        <div id="partage-aucun">
+          <div class="note">L'agenda reste sur ce PC. Pour le partager avec la famille, créez un agenda partagé, ou collez le code reçu d'un proche.</div>
+          <div class="actions" style="margin-top: 8px"><button id="partage-creer" class="action principale">Créer un agenda partagé</button></div>
+          <div class="ligne-saisie" style="margin-top: 8px"><input id="partage-code" class="saisie" spellcheck="false" maxlength="2000" placeholder="NDAG1.…" data-no-i18n><button id="partage-rejoindre" class="action">Rejoindre</button></div>
+          <div id="partage-garder-ligne" class="actions" style="margin-top: 8px" hidden>
+            <button id="partage-garder" class="interrupteur" aria-pressed="true"><span class="case"></span></button>
+            <span>Ajouter mes événements et mémos actuels à l'agenda partagé</span>
+          </div>
+        </div>
+        <div id="partage-actif" hidden>
+          <div id="partage-statut" class="note"></div>
+          <div id="partage-echecs"></div>
+          <div class="actions" style="margin-top: 8px">
+            <button id="partage-synchroniser" class="action">Synchroniser maintenant</button>
+            <button id="partage-inviter" class="action principale">Inviter quelqu'un</button>
+          </div>
+          <div id="partage-invitation" hidden>
+            <div class="note" style="margin-top: 8px">Donnez ce code à la personne : elle le colle dans « Rejoindre ».</div>
+            <textarea id="partage-invitation-code" class="saisie" rows="3" readonly spellcheck="false" data-no-i18n></textarea>
+          </div>
+          <div class="actions" style="margin-top: 8px">
+            <button id="partage-ecoute" class="interrupteur" aria-pressed="false"><span class="case"></span></button>
+            <span>Recevoir directement les échanges des autres PC (utile sans serveur)</span>
+          </div>
+          <div id="partage-ecoute-etat" class="note"></div>
+          <div class="actions" style="margin-top: 8px"><button id="partage-quitter" class="action danger">Quitter le partage</button></div>
+        </div>
       </section>
     </div>
 
@@ -356,9 +408,15 @@
         <button id="ed-journee" class="interrupteur" aria-pressed="false"><span class="case"></span><span>Toute la journée</span></button>
         <div class="champs" style="margin-top: 6px">
           <label for="ed-debut">Début</label>
-          <div class="deux"><input id="ed-debut" type="date"><input id="ed-heure" type="time"></div>
+          <div>
+            <div class="deux"><button type="button" id="ed-debut" class="champ-bouton" data-genre="date" data-zone="sel-debut"></button><button type="button" id="ed-heure" class="champ-bouton" data-genre="heure" data-zone="sel-debut"></button></div>
+            <div id="sel-debut" class="selecteur" hidden></div>
+          </div>
           <label for="ed-fin">Fin</label>
-          <div class="deux"><input id="ed-fin" type="date"><input id="ed-heure-fin" type="time"></div>
+          <div>
+            <div class="deux"><button type="button" id="ed-fin" class="champ-bouton" data-genre="date" data-zone="sel-fin"></button><button type="button" id="ed-heure-fin" class="champ-bouton" data-genre="heure" data-zone="sel-fin"></button></div>
+            <div id="sel-fin" class="selecteur" hidden></div>
+          </div>
           <label for="ed-lieu">Lieu</label>
           <input id="ed-lieu" spellcheck="false" maxlength="200" data-no-i18n>
           <label for="ed-note">Note</label>
@@ -412,6 +470,7 @@
     inconnu: ["ko", "Élément introuvable : il a peut-être été supprimé."],
     dernier: ["ko", "Il faut garder au moins un calendrier."],
     refuse: ["ko", "Seul l'auteur peut retirer ce commentaire."],
+    code_invalide: ["ko", "Ce code d'invitation n'est pas valide."],
     echec: ["ko", "Opération impossible."],
   };
 
@@ -644,6 +703,76 @@
   $("memo-ajouter").addEventListener("click", ajouterMemo);
   $("memo-texte").addEventListener("keydown", function (e) { if (e.key === "Enter") ajouterMemo(); });
 
+  // ── Partage ──
+  let garderLocal = true;     // « ajouter mes événements actuels » (choix avant de rejoindre)
+  let quitterDemande = false; // « Quitter » attend sa confirmation
+  const ECOUTE_ETATS = {
+    active: "En écoute : les autres PC peuvent se connecter.",
+    tailscale_absent: "Tailscale n'est pas connecté : ce PC ne peut pas recevoir pour l'instant.",
+    port_occupe: "Le port d'écoute est déjà utilisé par autre chose.",
+  };
+  function dessinerPartage() {
+    const p = etat.partage || { configure: false };
+    if (!change("partage", [p, etat.contenu_local, etat.invitation, garderLocal, quitterDemande])) return;
+    $("partage-aucun").hidden = p.configure;
+    $("partage-actif").hidden = !p.configure;
+    $("partage-garder-ligne").hidden = !etat.contenu_local;
+    $("partage-garder").setAttribute("aria-pressed", String(garderLocal));
+    if (!p.configure) return;
+    const statut = $("partage-statut");
+    statut.textContent = "";
+    if (p.derniere_reussite) {
+      statut.appendChild(el("span", { texte: "Dernière synchronisation :" }));
+      statut.appendChild(el("span", { texte: " ", "data-no-i18n": "" }));
+      statut.appendChild(el("span", { texte: new Date(p.derniere_reussite).toLocaleTimeString(), "data-no-i18n": "" }));
+    } else {
+      statut.appendChild(el("span", { texte: p.en_cours ? "Synchronisation en cours…" : "Pas encore synchronisé." }));
+    }
+    const echecs = $("partage-echecs");
+    echecs.textContent = "";
+    for (const e of p.echecs || []) {
+      const ligne = el("div", { class: "note ko" });
+      ligne.appendChild(el("span", { texte: e.jeton_refuse ? "Code refusé par :" : "Injoignable :" }));
+      ligne.appendChild(el("span", { texte: " ", "data-no-i18n": "" }));
+      ligne.appendChild(el("span", { texte: e.cible, "data-no-i18n": "" }));
+      echecs.appendChild(ligne);
+    }
+    $("partage-invitation").hidden = !etat.invitation;
+    $("partage-invitation-code").value = etat.invitation || "";
+    $("partage-ecoute").setAttribute("aria-pressed", String(Boolean(p.ecoute)));
+    const info = $("partage-ecoute-etat");
+    info.textContent = "";
+    if (p.ecoute) {
+      const texte = ECOUTE_ETATS[p.ecoute_etat];
+      if (texte) info.appendChild(el("span", { texte: texte }));
+      if (p.ecoute_etat === "active") {
+        info.appendChild(el("span", { texte: " " }));
+        info.appendChild(el("span", { texte: p.adresse || "", "data-no-i18n": "" }));
+        if (!p.dernier_contact_entrant) {
+          info.appendChild(el("div", { texte: "Aucun autre PC ne s'est encore connecté. Si Windows a demandé d'autoriser le réseau, acceptez." }));
+        }
+      }
+    }
+    $("partage-quitter").textContent = quitterDemande ? "Confirmer : quitter le partage" : "Quitter le partage";
+  }
+  $("partage-creer").addEventListener("click", function () { go("partage-creer"); });
+  $("partage-rejoindre").addEventListener("click", function () {
+    const code = $("partage-code").value.trim();
+    if (!code) { $("partage-code").classList.add("faux"); return; }
+    $("partage-code").classList.remove("faux");
+    go("partage-rejoindre/" + arg({ code: code, garder: garderLocal || !etat.contenu_local }));
+    $("partage-code").value = "";
+  });
+  $("partage-garder").addEventListener("click", function () { garderLocal = !garderLocal; dessinerPartage(); });
+  $("partage-synchroniser").addEventListener("click", function () { go("partage-synchroniser"); });
+  $("partage-inviter").addEventListener("click", function () { go("partage-inviter"); });
+  $("partage-ecoute").addEventListener("click", function () { go("partage-ecoute/" + ((etat.partage && etat.partage.ecoute) ? "0" : "1")); });
+  $("partage-quitter").addEventListener("click", function () {
+    if (!quitterDemande) { quitterDemande = true; dessinerPartage(); return; }
+    quitterDemande = false;
+    go("partage-quitter");
+  });
+
   // ── Calendriers ──
   function dessinerCouleurs() {
     const boite = $("cal-couleurs");
@@ -706,10 +835,118 @@
   $("ics-exporter").addEventListener("click", function () { go("ics-exporter"); });
   $("ics-importer").addEventListener("click", function () { if (calImport) go("ics-importer/" + calImport); });
 
+  // ── Les sélecteurs de date et d'heure (des boutons : le natif ne s'ouvre pas hors écran) ──
+  // La valeur vit dans le `value` du bouton (`AAAA-MM-JJ` ou `HH:MM`, vide = aucune) : le
+  // formulaire la lit comme celle d'un champ ordinaire.
+  let selecteur = null; // { champ, mois: "AAAA-MM" } — le sélecteur ouvert
+  const MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+  function etiqueter(bouton) {
+    const v = bouton.value;
+    bouton.setAttribute("data-no-i18n", "");
+    bouton.textContent = bouton.getAttribute("data-genre") === "date" ? (v ? libelleJour(v) : "—") : (v || "—");
+  }
+  function fermerSelecteur() {
+    selecteur = null;
+    for (const z of document.querySelectorAll(".selecteur")) { z.hidden = true; z.textContent = ""; }
+    for (const b of document.querySelectorAll(".champ-bouton")) b.setAttribute("aria-expanded", "false");
+  }
+  function poserValeur(champ, valeur) {
+    const b = $(champ);
+    b.value = valeur;
+    b.classList.remove("faux");
+    etiqueter(b);
+  }
+  function pied(champ, avecAujourdhui) {
+    const boite = el("div", { class: "sel-pied" });
+    if (avecAujourdhui) {
+      const auj = el("button", { class: "choix", texte: "Aujourd'hui" });
+      auj.addEventListener("click", function () { poserValeur(champ, etat.auj); fermerSelecteur(); });
+      boite.appendChild(auj);
+    }
+    const effacer = el("button", { class: "choix", texte: "Effacer" });
+    effacer.addEventListener("click", function () { poserValeur(champ, ""); fermerSelecteur(); });
+    boite.appendChild(effacer);
+    return boite;
+  }
+  function dessinerSelecteurDate(zone, champ) {
+    const [an, mois] = selecteur.mois.split("-").map(Number);
+    const tete = el("div", { class: "sel-tete" });
+    const prec = el("button", { class: "choix", texte: "‹", "data-no-i18n": "" });
+    const suiv = el("button", { class: "choix", texte: "›", "data-no-i18n": "" });
+    const decaler = function (delta) {
+      const total = an * 12 + (mois - 1) + delta;
+      selecteur.mois = Math.floor(total / 12) + "-" + id2((total % 12) + 1);
+      dessinerSelecteur();
+    };
+    prec.addEventListener("click", function () { decaler(-1); });
+    suiv.addEventListener("click", function () { decaler(1); });
+    tete.appendChild(prec);
+    tete.appendChild(el("span", { texte: MOIS_NOMS[mois - 1] + " " + an, "data-no-i18n": "" }));
+    tete.appendChild(suiv);
+    zone.appendChild(tete);
+    const grille = el("div", { class: "sel-grille", style: "grid-template-columns: repeat(7, 1fr)" });
+    for (const j of JOURS_NOMS) grille.appendChild(el("span", { class: "sel-nom", texte: j.slice(0, 2), "data-no-i18n": "" }));
+    const decalage = (new Date(Date.UTC(an, mois - 1, 1)).getUTCDay() + 6) % 7;
+    const actuel = $(champ).value;
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(Date.UTC(an, mois - 1, 1 - decalage + i));
+      const texte = dateDepuis(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+      const b = el("button", { class: "choix" + (d.getUTCMonth() + 1 !== mois ? " autre" : ""), "aria-pressed": String(texte === actuel), texte: String(d.getUTCDate()), "data-no-i18n": "" });
+      b.addEventListener("click", function () { poserValeur(champ, texte); fermerSelecteur(); });
+      grille.appendChild(b);
+    }
+    zone.appendChild(grille);
+    zone.appendChild(pied(champ, true));
+  }
+  function dessinerSelecteurHeure(zone, champ) {
+    const v = $(champ).value;
+    const [h, m] = v ? v.split(":").map(Number) : [null, null];
+    const heures = el("div", { class: "sel-grille", style: "grid-template-columns: repeat(8, 1fr)" });
+    for (let i = 0; i < 24; i++) {
+      const b = el("button", { class: "choix", "aria-pressed": String(i === h), texte: id2(i), "data-no-i18n": "" });
+      b.addEventListener("click", function () { poserValeur(champ, id2(i) + ":" + id2(m === null ? 0 : m)); dessinerSelecteur(); });
+      heures.appendChild(b);
+    }
+    const minutes = el("div", { class: "sel-grille", style: "grid-template-columns: repeat(6, 1fr); margin-top: 6px" });
+    for (const i of MINUTES) {
+      const b = el("button", { class: "choix", "aria-pressed": String(i === m), texte: ":" + id2(i), "data-no-i18n": "" });
+      b.addEventListener("click", function () { poserValeur(champ, id2(h === null ? 9 : h) + ":" + id2(i)); fermerSelecteur(); });
+      minutes.appendChild(b);
+    }
+    zone.appendChild(heures);
+    zone.appendChild(minutes);
+    zone.appendChild(pied(champ, false));
+  }
+  function dessinerSelecteur() {
+    for (const z of document.querySelectorAll(".selecteur")) { z.hidden = true; z.textContent = ""; }
+    for (const b of document.querySelectorAll(".champ-bouton")) b.setAttribute("aria-expanded", String(selecteur !== null && b.id === selecteur.champ));
+    if (!selecteur) return;
+    const bouton = $(selecteur.champ);
+    const zone = $(bouton.getAttribute("data-zone"));
+    zone.hidden = false;
+    if (bouton.getAttribute("data-genre") === "date") dessinerSelecteurDate(zone, selecteur.champ);
+    else dessinerSelecteurHeure(zone, selecteur.champ);
+  }
+  for (const b of document.querySelectorAll(".champ-bouton")) {
+    b.addEventListener("click", function () {
+      if (b.disabled) return;
+      if (selecteur && selecteur.champ === b.id) { fermerSelecteur(); return; }
+      const v = b.value;
+      selecteur = { champ: b.id, mois: (/^\d{4}-\d{2}/.test(v) ? v : etat.jour).slice(0, 7) };
+      dessinerSelecteur();
+    });
+  }
+
   // ── L'éditeur d'événement ──
-  function fixer(champ, valeur) { $(champ).value = valeur || ""; $(champ).classList.remove("faux"); }
+  function fixer(champ, valeur) {
+    const n = $(champ);
+    n.value = valeur || "";
+    n.classList.remove("faux");
+    if (n.classList.contains("champ-bouton")) etiqueter(n);
+  }
   function ouvrirEditeur(e, date) {
     suppressionDemandee = null;
+    fermerSelecteur();
     const modif = e !== null;
     editeur = {
       id: modif ? e.id : null,
@@ -761,7 +998,7 @@
       rap.appendChild(b);
     }
   }
-  $("ed-journee").addEventListener("click", function () { if (editeur) { editeur.journee = !editeur.journee; dessinerEditeur(); } });
+  $("ed-journee").addEventListener("click", function () { if (editeur) { editeur.journee = !editeur.journee; if (editeur.journee) fermerSelecteur(); dessinerEditeur(); } });
   $("ed-annuler").addEventListener("click", function () { editeur = null; suppressionDemandee = null; afficher(); });
   $("ed-enregistrer").addEventListener("click", function () {
     if (!editeur) return;
@@ -859,6 +1096,7 @@
     dessinerListe();
     dessinerMemos();
     dessinerCalendriers();
+    dessinerPartage();
     dessinerFil();
     dessinerMessage();
     // Un calendrier choisi dans le brouillon a pu être supprimé entre-temps.

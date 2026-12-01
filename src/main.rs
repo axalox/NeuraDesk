@@ -88,6 +88,13 @@ fn main() {
     plantages::attendre_si_demande();
     diag::init();
 
+    // ⭐ **UN CLIC SUR LE TOAST D'UN RAPPEL D'AGENDA** relance l'exécutable avec l'URL
+    // `neuradesk-ouvrir:agenda` (voir `win32::ouvrir_agenda`) : la demande est déposée ICI, avant CEF,
+    // et c'est l'instance qui tourne — celle-ci si elle démarre, sinon l'ancienne — qui l'exécute.
+    if win32::ouvrir_agenda::demande_dans(std::env::args_os()) {
+        win32::ouvrir_agenda::poser_la_demande();
+    }
+
     // QUELLE LIGNÉE DE WINDOWS — après `diag::init` (avant, la ligne serait
     // perdue), et avant toute décision de comportement : c'est la seule source
     // qui distingue Windows 10 de Windows 11, le majeur valant 10 des deux

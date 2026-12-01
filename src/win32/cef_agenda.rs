@@ -15,6 +15,7 @@
 //! serveur viendra se brancher ici sans changer le modèle.
 
 use std::cell::{Cell, RefCell};
+use std::sync::Mutex;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
@@ -29,9 +30,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::gfx::GfxDevice;
 use crate::win32::agenda_partage::{self as modele, Date, Evenement, Genre, Magasin, Objet};
 use crate::win32::agenda_actions as actions;
+use crate::win32::agenda_sync;
+use crate::win32::ouvrir_agenda;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec, PART_ECRAN};
 use crate::win32::{agenda_ics, file_dialog};
 
+/// L'identifiant du calendrier « Famille » créé d'office (le même sur tous les PC).
+const CALENDRIER_PAR_DEFAUT: &str = "00000000000000000000000000000001";
 /// Le fichier de l'agenda, dans `%APPDATA%\NeuraDesk`.
 const FICHIER: &str = "agenda_partage.json";
 /// Le plus gros `.ics` lu (octets).
@@ -40,14 +45,86 @@ const ICS_MAX: u64 = 5 * 1024 * 1024;
 const JOURS_DE_LISTE: i64 = 60;
 /// Les rappels se vérifient toutes les 20 secondes, pas à chaque image.
 const PERIODE_RAPPELS: std::time::Duration = std::time::Duration::from_secs(20);
+/// Le fichier d'une demande d'ouverture (clic sur un toast) est regardé deux fois par seconde.
+const PERIODE_DEMANDE: std::time::Duration = std::time::Duration::from_millis(500);
 /// Le fichier des rappels déjà sonnés (clé `<événement>@<jour>`).
 const FICHIER_RAPPELS: &str = "agenda_rappels.json";
+
+/// ⭐ **LA COPIE LOCALE, PARTAGÉE ENTRE LES FILS** : l'interface, le fil de synchro et l'écouteur
+/// (`agenda_sync`) la touchent. ⛔ Jamais de verrou tenu pendant un appel réseau ; seul le fil de
+/// l'interface écrit le fichier et pousse l'état à la page (voir `a_sauver`).
+pub static MAGASIN: Mutex<Magasin> = Mutex::new(Magasin::new());
+
+/// Verrouille la copie locale le temps de `f` (un verrou empoisonné par un fil tombé est repris :
+/// mieux vaut un agenda lisible qu'une fenêtre morte).
+pub fn avec_magasin<R>(f: impl FnOnce(&mut Magasin) -> R) -> R {
+    let mut garde = MAGASIN.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut garde)
+}
+
+/// Un rappel sonné et pas encore vu : la cloche de la barre le montre jusqu'à ce qu'on ouvre l'agenda.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EnAttente {
+    cle: String,
+    titre: String,
+    date: Date,
+}
+
+/// Lue par le fil de l'interface seulement (la barre et l'agenda), mais gardée dans un `Mutex` comme
+/// la copie locale : un `static` ne peut pas être `thread_local` ET lu depuis `app`.
+static EN_ATTENTE: Mutex<Vec<EnAttente>> = Mutex::new(Vec::new());
+
+/// Garde les rappels d'aujourd'hui ou à venir : un rappel de la veille que personne n'a vu n'a plus de
+/// raison de faire clignoter la cloche. PURE, donc testée.
+fn garder_les_actuels(liste: &mut Vec<EnAttente>, auj: Date) {
+    liste.retain(|r| r.date >= auj);
+}
+
+/// Ce que la cloche doit signaler pour l'agenda, au format de ses autres rappels.
+pub fn rappels_en_attente() -> Vec<crate::win32::fetes::Rappel> {
+    let mut liste = EN_ATTENTE.lock().unwrap_or_else(|e| e.into_inner());
+    garder_les_actuels(&mut liste, aujourdhui());
+    liste
+        .iter()
+        .map(|r| crate::win32::fetes::Rappel {
+            nom: r.titre.clone(),
+            raison: crate::win32::fetes::RaisonRappel::Agenda,
+            precision: Some(r.cle.clone()),
+        })
+        .collect()
+}
+
+pub fn a_des_rappels_en_attente() -> bool {
+    !rappels_en_attente().is_empty()
+}
+
+/// Les rappels ont été vus (l'agenda s'ouvre) : la cloche n'a plus à les montrer.
+pub fn acquitter_les_rappels() {
+    EN_ATTENTE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// `true` quand un clic sur un toast d'agenda a demandé l'ouverture (voir `ouvrir_agenda`). Le fichier
+/// n'est regardé que deux fois par seconde : cette fonction est appelée à chaque image.
+pub fn demande_d_ouverture() -> bool {
+    let maintenant = std::time::Instant::now();
+    if PROCHAINE_DEMANDE.with(|p| p.get()).is_some_and(|t| maintenant < t) {
+        return false;
+    }
+    PROCHAINE_DEMANDE.with(|p| p.set(Some(maintenant + PERIODE_DEMANDE)));
+    ouvrir_agenda::prendre_la_demande()
+}
+
+/// Ouvre l'agenda s'il ne l'est pas (contrairement à `toggle`, ne le referme jamais).
+pub fn ouvrir(rect: [i32; 4], gfx: &GfxDevice) {
+    if !cef_popup::is_visible(&SLOT) {
+        toggle(rect, gfx);
+    }
+}
 
 thread_local! {
     static SLOT: PopupSlot = PopupSlot::new();
     static PAYLOAD: RefCell<Option<String>> = const { RefCell::new(None) };
     static RAFALE: Cell<u32> = const { Cell::new(0) };
-    static MAGASIN: RefCell<Magasin> = RefCell::new(Magasin::default());
     /// Les calendriers CACHÉS sur ce PC (un choix local, jamais partagé).
     static MASQUES: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
     static MOIS: Cell<(i32, u32)> = const { Cell::new((2026, 1)) };
@@ -55,7 +132,10 @@ thread_local! {
     /// La dernière issue montrée par la page (`""` = aucune), plus un nombre éventuel.
     /// Les rappels déjà sonnés ; `None` tant que le fichier n'est pas lu.
     static DEJA_SONNES: RefCell<Option<BTreeSet<String>>> = const { RefCell::new(None) };
+    static PROCHAINE_DEMANDE: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
     static PROCHAINE_VERIF: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// Le code d'invitation montré (demandé par « Inviter »), jusqu'à ce qu'on quitte ou rejoigne.
+    static INVITATION: RefCell<Option<String>> = const { RefCell::new(None) };
     static CHARGE: Cell<bool> = const { Cell::new(false) };
     static MESSAGE: RefCell<(String, usize)> = const { RefCell::new((String::new(), 0)) };
 }
@@ -152,10 +232,27 @@ fn charger() {
         .and_then(Value::as_array)
         .map(|l| l.iter().filter_map(Value::as_str).filter(|id| modele::id_valide(id)).map(str::to_string).collect())
         .unwrap_or_default();
-    let cree = magasin.vivants(Genre::Calendrier).next().is_none()
-        && actions::enregistrer_calendrier(&mut magasin, &json!({ "nom": "Famille", "couleur": actions::COULEUR_DEFAUT }), &auteur(), modele::maintenant_ms()).is_ok();
-    MAGASIN.with(|m| *m.borrow_mut() = magasin);
+    // ⭐ Le calendrier par défaut a un identifiant FIXE et un horodatage minimal (1) : sur deux PC qui
+    // rejoignent le même groupe, c'est le MÊME objet (pas deux « Famille »), et il ne l'emporte jamais
+    // sur un renommage ni sur une suppression faits ensuite.
+    let cree = magasin.vivants(Genre::Calendrier).next().is_none() && !magasin.objets.contains_key(CALENDRIER_PAR_DEFAUT) && {
+        magasin.poser(Objet {
+            id: CALENDRIER_PAR_DEFAUT.to_string(),
+            genre: Genre::Calendrier,
+            calendrier: String::new(),
+            donnees: json!({ "nom": "Famille", "couleur": actions::COULEUR_DEFAUT }),
+            modifie: 1,
+            supprime: false,
+            auteur: String::new(),
+        });
+        true
+    };
+    avec_magasin(|m| *m = magasin);
     CHARGE.with(|c| c.set(true));
+    // ⛔ La synchro ne démarre QU'ICI, une fois la copie du disque en place (voir `agenda_sync`).
+    agenda_sync::demarrer();
+    // Le protocole du toast cliquable existe dès que l'agenda est chargé, avant tout rappel.
+    ouvrir_agenda::enregistrer_le_protocole();
     MASQUES.with(|m| *m.borrow_mut() = masques);
     if cree {
         sauver();
@@ -163,7 +260,7 @@ fn charger() {
 }
 
 fn sauver() {
-    let mut valeur = MAGASIN.with(|m| m.borrow().en_json());
+    let mut valeur = avec_magasin(|m| m.en_json());
     valeur["masques"] = json!(MASQUES.with(|m| m.borrow().iter().cloned().collect::<Vec<_>>()));
     if !crate::config::write_config_atomique(FICHIER, valeur.to_string()) {
         crate::diag!("[agenda] ⛔ l'agenda n'a PAS pu être écrit");
@@ -173,10 +270,11 @@ fn sauver() {
 /// Applique une modification validée, la sauve, et montre son issue.
 fn modifier(quoi: &str, f: impl FnOnce(&mut Magasin, &str, i64) -> actions::Resultat) {
     let (auteur, maintenant) = (auteur(), modele::maintenant_ms());
-    let issue = MAGASIN.with(|m| f(&mut m.borrow_mut(), &auteur, maintenant));
+    let issue = avec_magasin(|m| f(m, &auteur, maintenant));
     match issue {
         Ok(()) => {
             sauver();
+            agenda_sync::demander();
             MESSAGE.with(|m| *m.borrow_mut() = (String::new(), 0));
         }
         Err(code) => {
@@ -217,8 +315,8 @@ fn etat_json() -> String {
     let jour = jour_choisi();
     let masques = MASQUES.with(|m| m.borrow().clone());
     let (message, nombre) = MESSAGE.with(|m| m.borrow().clone());
-    let corps = MAGASIN.with(|m| {
-        let m = m.borrow();
+    let corps = avec_magasin(|m| {
+        let m: &Magasin = m;
         let calendriers: Vec<Value> = m
             .vivants(Genre::Calendrier)
             .map(|c| json!({ "id": c.id, "nom": c.donnees["nom"], "couleur": c.donnees["couleur"], "visible": !masques.contains(&c.id) }))
@@ -294,6 +392,9 @@ fn etat_json() -> String {
     etat["jour"] = json!(jour.ecrire());
     etat["message"] = json!(message);
     etat["nombre"] = json!(nombre);
+    etat["partage"] = agenda_sync::etat_json();
+    etat["contenu_local"] = json!(avec_magasin(|m| [Genre::Evenement, Genre::Memo, Genre::Commentaire].iter().any(|g| m.vivants(*g).next().is_some())));
+    etat["invitation"] = json!(INVITATION.with(|i| i.borrow().clone()));
     etat.to_string()
 }
 
@@ -314,11 +415,22 @@ pub fn push_state() {
 }
 
 pub fn refresh_if_visible() {
+    // Ce que le réseau a changé : le fil de l'interface est le seul à écrire le fichier.
+    if agenda_sync::prendre_a_sauver() {
+        sauver();
+        push_state();
+    }
+    agenda_sync::fenetre_ouverte(cef_popup::is_visible(&SLOT));
+    if agenda_sync::prendre_a_afficher() && cef_popup::is_visible(&SLOT) {
+        push_state();
+    }
     verifier_les_rappels();
     if !cef_popup::is_visible(&SLOT) {
         return;
     }
     appliquer_le_premier_plan();
+    // L'agenda est sous les yeux : les rappels sont vus.
+    acquitter_les_rappels();
     let restante = RAFALE.with(|r| r.get());
     if restante > 0 {
         RAFALE.with(|r| r.set(restante - 1));
@@ -363,7 +475,7 @@ fn verifier_les_rappels() {
     }
     let mut deja = DEJA_SONNES.with(|d| d.borrow_mut().take()).unwrap_or_else(lire_deja_sonnes);
     let auj = aujourdhui();
-    let dus = MAGASIN.with(|m| modele::rappels_dus(&m.borrow(), auj, heure_locale_en_minutes(), &deja));
+    let dus = avec_magasin(|m| modele::rappels_dus(m, auj, heure_locale_en_minutes(), &deja));
     for rappel in &dus {
         let quand = match rappel.heure {
             Some(h) if rappel.date == auj => format!("Aujourd'hui à {:02}:{:02}", h / 60, h % 60),
@@ -371,8 +483,13 @@ fn verifier_les_rappels() {
             None if rappel.date == auj => "Aujourd'hui".to_string(),
             None => rappel.date.ecrire(),
         };
-        crate::win32::bulle::notifier(&rappel.titre, &quand);
+        // ⭐ Le toast est CLIQUABLE : son corps et son bouton ouvrent l'agenda (voir `ouvrir_agenda`).
+        ouvrir_agenda::enregistrer_le_protocole();
+        let bouton = [crate::win32::bulle::Lien { libelle: "Ouvrir l'agenda", url: ouvrir_agenda::URL_AGENDA }];
+        crate::win32::bulle::notifier_avec_liens(&rappel.titre, &quand, Some(ouvrir_agenda::URL_AGENDA), &bouton);
         deja.insert(rappel.cle.clone());
+        // La cloche de la barre le montre aussi, jusqu'à ce qu'on ouvre l'agenda.
+        EN_ATTENTE.lock().unwrap_or_else(|e| e.into_inner()).push(EnAttente { cle: rappel.cle.clone(), titre: rappel.titre.clone(), date: rappel.date });
     }
     if !dus.is_empty() {
         // On oublie les clés de plus d'une semaine : le fichier ne grossit pas indéfiniment.
@@ -390,8 +507,8 @@ fn verifier_les_rappels() {
 
 fn exporter_ics() {
     let Some(proprietaire) = cef_popup::hwnd(&SLOT) else { return };
-    let liste: Vec<(String, Evenement)> = MAGASIN.with(|m| {
-        let m = m.borrow();
+    let liste: Vec<(String, Evenement)> = avec_magasin(|m| {
+        let m: &Magasin = m;
         m.vivants(Genre::Evenement).filter_map(|o| Evenement::depuis_donnees(&o.donnees).map(|e| (o.id.clone(), e))).collect()
     });
     let Some(chemin) = file_dialog::enregistrer_sous(proprietaire, "Exporter l'agenda", "agenda", "ics", "Calendrier (.ics)") else { return };
@@ -416,11 +533,12 @@ fn importer_ics(calendrier: &str) {
     };
     let (evenements, ignores) = agenda_ics::importer(&texte);
     let (auteur, maintenant) = (auteur(), modele::maintenant_ms());
-    let issue = MAGASIN.with(|m| actions::importer_evenements(&mut m.borrow_mut(), calendrier, &evenements, &auteur, maintenant));
+    let issue = avec_magasin(|m| actions::importer_evenements(m, calendrier, &evenements, &auteur, maintenant));
     crate::diag!("[agenda] import : {issue:?} ({ignores} ignoré(s))");
     match issue {
         Ok(n) => {
             sauver();
+            agenda_sync::demander();
             MESSAGE.with(|m| *m.borrow_mut() = ("importe".to_string(), n));
         }
         Err(code) => MESSAGE.with(|m| *m.borrow_mut() = (code.to_string(), 0)),
@@ -429,6 +547,33 @@ fn importer_ics(calendrier: &str) {
 }
 
 // ───────────────────────────── ce que la page demande ─────────────────────────────
+
+/// « Rejoindre » : `{ code, garder }`. Le code est vérifié AVANT de toucher à quoi que ce soit.
+/// Sans `garder`, les événements, mémos et calendriers de ce PC (hors « Famille » d'office) sont
+/// supprimés, pour ne pas les mêler à l'agenda des autres.
+fn rejoindre_le_partage(v: &Value) {
+    let code = v.get("code").and_then(Value::as_str).unwrap_or("");
+    let garder = v.get("garder").and_then(Value::as_bool).unwrap_or(false);
+    if crate::win32::agenda_reglages::Reglages::depuis_invitation(code).is_none() {
+        MESSAGE.with(|m| *m.borrow_mut() = ("code_invalide".to_string(), 0));
+        push_state();
+        return;
+    }
+    if !garder {
+        let (auteur, maintenant) = (auteur(), modele::maintenant_ms());
+        avec_magasin(|m| {
+            let a_retirer: Vec<String> = m.objets.values().filter(|o| !o.supprime && o.id != CALENDRIER_PAR_DEFAUT).map(|o| o.id.clone()).collect();
+            for id in a_retirer {
+                m.supprimer(&id, &auteur, maintenant);
+            }
+        });
+        sauver();
+    }
+    agenda_sync::rejoindre(code, true);
+    INVITATION.with(|i| *i.borrow_mut() = None);
+    MESSAGE.with(|m| *m.borrow_mut() = (String::new(), 0));
+    push_state();
+}
 
 /// Le JSON (encodé) d'un verbe.
 fn json_de(reste: &str) -> Value {
@@ -524,6 +669,29 @@ pub fn dispatch_actions() {
             }
             "memo-fait" => modifier("memo-fait", |m, a, t| actions::basculer_memo(m, &id, a, t)),
             "memo-supprimer" => modifier("memo-supprimer", |m, a, t| actions::supprimer_memo(m, &id, a, t)),
+            "partage-creer" => {
+                agenda_sync::creer_le_groupe();
+                INVITATION.with(|i| *i.borrow_mut() = None);
+                push_state();
+            }
+            "partage-rejoindre" => rejoindre_le_partage(&json_de(reste)),
+            "partage-quitter" => {
+                agenda_sync::quitter();
+                INVITATION.with(|i| *i.borrow_mut() = None);
+                push_state();
+            }
+            "partage-ecoute" => {
+                agenda_sync::regler_l_ecoute(id == "1");
+                push_state();
+            }
+            "partage-synchroniser" => {
+                agenda_sync::synchroniser_maintenant();
+                push_state();
+            }
+            "partage-inviter" => {
+                INVITATION.with(|i| *i.borrow_mut() = agenda_sync::code_d_invitation());
+                push_state();
+            }
             "ics-exporter" => exporter_ics(),
             "ics-importer" => importer_ics(&id),
             autre => crate::diag!("[agenda] verbe inconnu : {autre:?}"),
@@ -572,11 +740,12 @@ fn code_pour_point(rect: [i32; 4], (x, y): (i32, i32)) -> i32 {
 mod tests {
     use super::*;
 
-    fn verbes_connus() -> [&'static str; 20] {
+    fn verbes_connus() -> [&'static str; 26] {
         [
             "deplacer", "epingler", "fermer", "ready", "actualiser", "mois", "jour", "aujourdhui", "calendrier-enregistrer", "calendrier-supprimer",
             "calendrier-voir", "evenement-enregistrer", "evenement-supprimer", "commentaire-ajouter", "commentaire-supprimer", "memo-enregistrer",
-            "memo-fait", "memo-supprimer", "ics-exporter", "ics-importer",
+            "memo-fait", "memo-supprimer", "ics-exporter", "ics-importer", "partage-creer", "partage-rejoindre", "partage-quitter", "partage-ecoute",
+            "partage-synchroniser", "partage-inviter",
         ]
     }
 
@@ -618,6 +787,32 @@ mod tests {
     #[test]
     fn le_facteur_de_la_page_est_bien_celui_du_zoom() {
         assert_eq!(PX_PAR_UNITE as f64, cef_popup::CONTENT_ZOOM_FACTOR);
+    }
+
+    fn en_attente(titre: &str, an: i32, mois: u32, jour: u32) -> EnAttente {
+        EnAttente { cle: format!("{titre}@{an}-{mois:02}-{jour:02}"), titre: titre.to_string(), date: Date::nouvelle(an, mois, jour).unwrap() }
+    }
+
+    #[test]
+    fn un_rappel_de_la_veille_ne_fait_plus_clignoter_la_cloche() {
+        let auj = Date::nouvelle(2026, 12, 2).unwrap();
+        let mut liste = vec![en_attente("hier", 2026, 12, 1), en_attente("aujourd'hui", 2026, 12, 2), en_attente("demain", 2026, 12, 3)];
+        garder_les_actuels(&mut liste, auj);
+        assert_eq!(liste.iter().map(|r| r.titre.as_str()).collect::<Vec<_>>(), ["aujourd'hui", "demain"]);
+    }
+
+    /// ⛔ La cloche doit s'allumer pour un rappel d'agenda même quand il n'y a ni fête ni anniversaire,
+    /// et s'éteindre quand on l'a vu : sinon « afficher la cloche » ne marche que les jours de fête.
+    #[test]
+    fn un_rappel_d_agenda_allume_la_cloche_et_son_acquittement_l_eteint() {
+        use crate::win32::fetes::{self, Date as DateFete, RaisonRappel};
+        let jour = DateFete { annee: 2026, mois: 12, jour: 2 };
+        assert!(!fetes::cloche_clignote_pour(jour, &[]), "rien à signaler : la cloche est éteinte");
+        let rappel = crate::win32::fetes::Rappel { nom: "Dentiste".into(), raison: RaisonRappel::Agenda, precision: Some("a@2026-12-02".into()) };
+        assert!(fetes::cloche_clignote_pour(jour, std::slice::from_ref(&rappel)), "un rappel d'agenda allume la cloche");
+        // Deux rappels différents ont deux empreintes : un second rappel RALLUME la cloche après acquittement.
+        let autre = crate::win32::fetes::Rappel { nom: "Dentiste".into(), raison: RaisonRappel::Agenda, precision: Some("a@2026-12-03".into()) };
+        assert_ne!(fetes::empreinte_des_rappels(jour, std::slice::from_ref(&rappel)), fetes::empreinte_des_rappels(jour, &[rappel, autre]));
     }
 
     #[test]

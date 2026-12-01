@@ -4376,7 +4376,26 @@ Importer, exporter	Import, export
 Importer dans :	Import into:
 Importer un fichier .ics	Import an .ics file
 Exporter en .ics	Export as .ics
-Pour l'instant, l'agenda reste sur ce PC. Le partage avec la famille (un code à coller pour rejoindre) arrive avec le serveur de synchronisation.	For now, the agenda stays on this PC. Sharing with your family (a code to paste to join) comes with the sync server.
+L'agenda reste sur ce PC. Pour le partager avec la famille, créez un agenda partagé, ou collez le code reçu d'un proche.	The agenda stays on this PC. To share it with your family, create a shared agenda, or paste the code you received from a relative.
+Créer un agenda partagé	Create a shared agenda
+Rejoindre	Join
+Ajouter mes événements et mémos actuels à l'agenda partagé	Add my current events and memos to the shared agenda
+Synchroniser maintenant	Sync now
+Inviter quelqu'un	Invite someone
+Donnez ce code à la personne : elle le colle dans « Rejoindre ».	Give this code to the person: they paste it into “Join”.
+Recevoir directement les échanges des autres PC (utile sans serveur)	Receive exchanges directly from other PCs (useful without a server)
+Quitter le partage	Leave sharing
+Confirmer : quitter le partage	Confirm: leave sharing
+Ce code d'invitation n'est pas valide.	This invitation code is not valid.
+En écoute : les autres PC peuvent se connecter.	Listening: other PCs can connect.
+Tailscale n'est pas connecté : ce PC ne peut pas recevoir pour l'instant.	Tailscale is not connected: this PC cannot receive for now.
+Le port d'écoute est déjà utilisé par autre chose.	The listening port is already in use by something else.
+Dernière synchronisation :	Last sync:
+Code refusé par :	Code refused by:
+Injoignable :	Unreachable:
+Synchronisation en cours…	Syncing…
+Pas encore synchronisé.	Not synced yet.
+Aucun autre PC ne s'est encore connecté. Si Windows a demandé d'autoriser le réseau, acceptez.	No other PC has connected yet. If Windows asked to allow network access, accept.
 Nouvel événement	New event
 Modifier l'événement	Edit event
 Titre	Title

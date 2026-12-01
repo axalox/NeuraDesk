@@ -223,14 +223,14 @@ fn prendre_blob(sortie: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     octets
 }
 
-fn chiffrer(clair: &str) -> Option<String> {
+pub(crate) fn chiffrer(clair: &str) -> Option<String> {
     let entree = blob(clair.as_bytes());
     let mut sortie = CRYPT_INTEGER_BLOB::default();
     unsafe { CryptProtectData(&entree, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie) }.ok()?;
     Some(base64::engine::general_purpose::STANDARD.encode(prendre_blob(sortie)))
 }
 
-fn dechiffrer(chiffre: &str) -> Option<String> {
+pub(crate) fn dechiffrer(chiffre: &str) -> Option<String> {
     let octets = base64::engine::general_purpose::STANDARD.decode(chiffre).ok()?;
     let entree = blob(&octets);
     let mut sortie = CRYPT_INTEGER_BLOB::default();
