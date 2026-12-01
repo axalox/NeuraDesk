@@ -1811,6 +1811,9 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["police-terminal"] => {
                 crate::ui::style::choisir_police_des_terminaux("");
             }
+            // « Installer » une police recommandée (voir `win32::polices_recommandees`) : un clic, sur son
+            // propre fil. ⛔ L'identifiant ne sert qu'à chercher dans la table, jamais à fabriquer une adresse.
+            ["police-installer", id] => crate::win32::polices_recommandees::lancer(id),
             ["police-terminal", nom] => {
                 crate::ui::style::choisir_police_des_terminaux(&percent_decode(nom));
             }
@@ -5909,6 +5912,8 @@ fn etat_ajoute() -> serde_json::Value {
         // passent par `etat_ajoute`, fusionné à plat — la page ne voit aucune
         // différence.
         "policeTerminal": crate::ui::style::police_des_terminaux().unwrap_or_default(),
+        // Les polices recommandées proposées à l'installation (voir `win32::polices_recommandees`).
+        "policesRecommandees": crate::win32::polices_recommandees::etat_json(),
         // L'harmonisation des barres d'un thème : la case, les trois valeurs et
         // leurs bornes (la page ne les recopie pas) — voir `win32::harmonie_barres`.
         "harmonieBarres": {

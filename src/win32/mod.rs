@@ -90,6 +90,7 @@ pub mod agenda_http;
 pub mod agenda_reglages;
 pub mod agenda_sync;
 pub mod ouvrir_agenda;
+pub mod polices_recommandees;
 pub mod agenda_partage;
 pub mod reseau_filaire;
 /// Les propriétés avancées du pilote d'une carte (voir `cef_dns`).

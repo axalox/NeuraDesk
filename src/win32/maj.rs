@@ -596,13 +596,13 @@ fn telecharger(url: &str, fichier: &Path, version: &str) -> Result<(u64, String)
 // ---------------------------------------------------------------------------
 
 /// Un SHA-256 incrémental, pour ne pas relire 277 Mo après le téléchargement.
-struct Hash256 {
+pub(crate) struct Hash256 {
     algorithme: windows::Win32::Security::Cryptography::BCRYPT_ALG_HANDLE,
     hash: windows::Win32::Security::Cryptography::BCRYPT_HASH_HANDLE,
 }
 
 impl Hash256 {
-    fn ouvrir() -> Result<Self, String> {
+    pub(crate) fn ouvrir() -> Result<Self, String> {
         use windows::Win32::Security::Cryptography::{
             BCryptCreateHash, BCryptOpenAlgorithmProvider, BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE,
             BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS, BCRYPT_SHA256_ALGORITHM,
@@ -629,7 +629,7 @@ impl Hash256 {
         }
     }
 
-    fn ajouter(&mut self, octets: &[u8]) -> Result<(), String> {
+    pub(crate) fn ajouter(&mut self, octets: &[u8]) -> Result<(), String> {
         use windows::Win32::Security::Cryptography::BCryptHashData;
         if unsafe { BCryptHashData(self.hash, octets, 0) }.0 < 0 {
             return Err("calcul de l'empreinte impossible".to_string());
@@ -637,7 +637,7 @@ impl Hash256 {
         Ok(())
     }
 
-    fn terminer(&self) -> Result<String, String> {
+    pub(crate) fn terminer(&self) -> Result<String, String> {
         use windows::Win32::Security::Cryptography::BCryptFinishHash;
         let mut somme = [0u8; 32];
         if unsafe { BCryptFinishHash(self.hash, &mut somme, 0) }.0 < 0 {

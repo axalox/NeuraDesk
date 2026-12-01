@@ -1913,6 +1913,47 @@
       titre.style.margin = "12px 0 4px";
       box.appendChild(titre);
       box.appendChild(el("p", { class: "hint" }, ["Le texte des terminaux : les onglets du Terminal et les sessions SSH. La police choisie s'ajoute DEVANT la pile par défaut, donc les boîtes et les blocs d'une police qui ne les dessine pas restent dessinés par la suite de la pile. Cela ne change rien à l'interface."]));
+      // ⭐ **POLICES RECOMMANDÉES** (voir `win32::polices_recommandees`) : celles qui manquent au PC sont
+      // proposées à l'installation (depuis GitHub, empreinte vérifiée, pour l'utilisateur seulement) ;
+      // l'installer la choisit aussi. Une ligne par police, avec sa phrase.
+      const DESCRIPTIONS = {
+        intel: "Pensée pour la lecture du code, par Intel.",
+        jetbrains: "La plus complète des polices libres : boîtes, blocs et glyphes de prompt.",
+        hack: "Sobre et nette, dessinée pour le code.",
+        dejavu: "Couverture quasi totale des symboles, dessin solide.",
+        sourcecode: "La police de code d'Adobe.",
+        robotomono: "La police à chasse fixe de Google.",
+        firamono: "La police à chasse fixe de Mozilla.",
+      };
+      const aOffrir = (state.policesRecommandees || []).filter((p) => p.propose || p.etat === "encours" || p.etat === "fait");
+      if (aOffrir.length) {
+        const offre = el("div", { id: "polices-recommandees" }, []);
+        offre.appendChild(el("p", { class: "hint" }, ["Polices recommandées pour les terminaux, absentes de ce PC. Installer télécharge la police depuis GitHub (vérifiée), la place dans vos polices sans droits d'administrateur, et la choisit pour les terminaux."]));
+        for (const p of aOffrir) {
+          const ligne = el("div", { id: "police-reco-" + p.id }, []);
+          ligne.style.display = "flex";
+          ligne.style.alignItems = "center";
+          ligne.style.gap = "8px";
+          ligne.style.margin = "3px 0";
+          const nom = el("b", { "data-no-i18n": "" }, [p.famille]);
+          ligne.appendChild(nom);
+          ligne.appendChild(el("span", { class: "hint", style: "flex:1" }, [DESCRIPTIONS[p.id] || ""]));
+          if (p.etat === "encours") {
+            ligne.appendChild(el("span", { class: "hint" }, ["Installation en cours…"]));
+          } else if (p.etat === "fait") {
+            ligne.appendChild(el("span", { class: "hint" }, ["Installée et choisie."]));
+          } else {
+            if (p.etat === "echec") ligne.appendChild(el("span", { class: "hint", title: p.message || "", "data-no-i18n": "" }, ["⚠ " + (p.message || "Échec")]));
+            const installer = el("button", { type: "button", id: "police-installer-" + p.id, onclick: () => go("police-installer", p.id) }, [p.etat === "echec" ? "Réessayer" : "Installer"]);
+            installer.style.padding = "3px 8px";
+            installer.style.borderRadius = "var(--nd-rayon-controle)";
+            installer.style.cursor = "pointer";
+            ligne.appendChild(installer);
+          }
+          offre.appendChild(ligne);
+        }
+        box.appendChild(offre);
+      }
       const active = state.policeTerminal || "";
       const installees = (catalog.polices || []).map((n) => n.toLowerCase());
       if (active && installees.length && !policeInstallee(active, installees)) {
