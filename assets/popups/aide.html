@@ -341,6 +341,29 @@
       class="adresse">addons.mozilla.org/firefox/addon/windowed/</span></li>
     </ul>
 
+    <h2 id="agenda-partage">Partager l'agenda sans serveur : Tailscale</h2>
+    <p>Pour partager l'agenda avec des proches, <b>aucun serveur n'est nécessaire</b> : les PC
+    s'échangent leurs modifications directement, par <b>Tailscale</b> (un réseau privé gratuit
+    qui relie vos PC où qu'ils soient, sans rien ouvrir sur votre box).</p>
+    <ol>
+      <li><b>Sur chaque PC</b>, installez Tailscale et connectez-vous :<br><span
+      class="adresse">tailscale.com/download</span><br>
+      Tous les membres doivent se connecter <b>au même compte</b>, ou le propriétaire du compte
+      doit <b>partager sa machine</b> avec les autres (menu de la machine, « Share »).</li>
+      <li><b>Sur le premier PC</b> : agenda, section <b>Partage</b>, bouton
+      <b>Créer un agenda partagé</b>, puis <b>Inviter quelqu'un</b>. Un code commençant par
+      <kbd>NDAG1.</kbd> s'affiche : envoyez-le à la personne (message, courriel).</li>
+      <li><b>Sur le PC de l'invité</b> : section <b>Partage</b>, collez le code et cliquez
+      <b>Rejoindre</b>. Les calendriers, événements et mémos s'échangent alors tout seuls.</li>
+      <li>Si Windows demande d'autoriser NeuraDesk dans le <b>pare-feu</b>, acceptez
+      (réseaux privés).</li>
+    </ol>
+    <p><b>À savoir</b> : deux PC ne s'échangent leurs données que s'ils sont allumés en même
+    temps (la synchronisation reprend dès que les deux le sont). Pour qu'un PC soit toujours
+    joignable, installez le petit <b>serveur d'agenda</b> (dossier <kbd>serveur_agenda</kbd> du
+    dépôt, sur un mini-serveur, un NAS ou un conteneur toujours allumé) : il se comporte comme un
+    PC de plus, et son README donne la marche à suivre.</p>
+
     <h2 id="dns-local">Un vrai serveur DNS et du filtrage : Unbound et Zen</h2>
     <p>Les réglages DNS de NeuraDesk (applet <b>Modifier réglages réseau</b>) disent
     à Windows <b>quel serveur interroger</b> : Cloudflare, Google, Quad9, ou une

@@ -340,6 +340,28 @@
       class="adresse">addons.mozilla.org/firefox/addon/windowed/</span></li>
     </ul>
 
+    <h2 id="agenda-partage">Sharing the calendar without a server: Tailscale</h2>
+    <p>To share the calendar with family, <b>no server is needed</b>: the PCs exchange their
+    changes directly, through <b>Tailscale</b> (a free private network that links your PCs
+    wherever they are, without opening anything on your router).</p>
+    <ol>
+      <li><b>On every PC</b>, install Tailscale and sign in:<br><span
+      class="adresse">tailscale.com/download</span><br>
+      Everyone must sign in to <b>the same account</b>, or the account owner must <b>share
+      their machine</b> with the others (machine menu, “Share”).</li>
+      <li><b>On the first PC</b>: calendar, <b>Sharing</b> section, <b>Create a shared
+      agenda</b> button, then <b>Invite someone</b>. A code starting with
+      <kbd>NDAG1.</kbd> appears: send it to the person (message, email).</li>
+      <li><b>On the guest's PC</b>: <b>Sharing</b> section, paste the code and click
+      <b>Join</b>. Calendars, events and memos are then exchanged automatically.</li>
+      <li>If Windows asks to allow NeuraDesk through the <b>firewall</b>, accept
+      (private networks).</li>
+    </ol>
+    <p><b>Good to know</b>: two PCs only exchange data while both are on (syncing resumes as soon
+    as both are). To keep one always reachable, install the small <b>calendar server</b>
+    (<kbd>serveur_agenda</kbd> folder of the repository, on a mini-server, a NAS or an always-on
+    container): it behaves like one more PC, and its README gives the steps.</p>
+
     <h2 id="dns-local">A real DNS server and filtering: Unbound and Zen</h2>
     <p>NeuraDesk's DNS settings (the <b>Edit network settings</b> applet) tell Windows
     <b>which server to ask</b>: Cloudflare, Google, Quad9, or an address of your

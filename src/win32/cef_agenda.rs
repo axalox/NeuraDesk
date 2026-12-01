@@ -692,6 +692,8 @@ pub fn dispatch_actions() {
                 INVITATION.with(|i| *i.borrow_mut() = agenda_sync::code_d_invitation());
                 push_state();
             }
+            // « Pas de serveur ? Voir l'aide » : la section d'`aide.html` sur le partage par Tailscale.
+            "aide" => crate::win32::cef_aide::demander(AIDE_ANCRE),
             "ics-exporter" => exporter_ics(),
             "ics-importer" => importer_ics(&id),
             autre => crate::diag!("[agenda] verbe inconnu : {autre:?}"),
@@ -736,16 +738,32 @@ fn code_pour_point(rect: [i32; 4], (x, y): (i32, i32)) -> i32 {
     }
 }
 
+/// L'`id` de la section d'`aide.html` (et `aide.en.html`) que « Voir l'aide » ouvre.
+const AIDE_ANCRE: &str = "agenda-partage";
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn verbes_connus() -> [&'static str; 26] {
+    /// Le renvoi de l'agenda tombe sur une section qui existe, dans les DEUX langues.
+    #[test]
+    fn le_renvoi_vers_l_aide_vise_une_section_existante() {
+        let cible = format!("id=\"{AIDE_ANCRE}\"");
+        for (nom, aide) in [
+            ("aide.html", include_str!("../../assets/popups/aide.html")),
+            ("aide.en.html", include_str!("../../assets/popups/aide.en.html")),
+        ] {
+            assert!(aide.contains(&cible), "{nom} n'a pas de section {AIDE_ANCRE}");
+            assert!(aide.contains("tailscale.com/download") && aide.contains("NDAG1."), "{nom} : marche à suivre incomplète");
+        }
+    }
+
+    fn verbes_connus() -> [&'static str; 27] {
         [
             "deplacer", "epingler", "fermer", "ready", "actualiser", "mois", "jour", "aujourdhui", "calendrier-enregistrer", "calendrier-supprimer",
             "calendrier-voir", "evenement-enregistrer", "evenement-supprimer", "commentaire-ajouter", "commentaire-supprimer", "memo-enregistrer",
             "memo-fait", "memo-supprimer", "ics-exporter", "ics-importer", "partage-creer", "partage-rejoindre", "partage-quitter", "partage-ecoute",
-            "partage-synchroniser", "partage-inviter",
+            "partage-synchroniser", "partage-inviter", "aide",
         ]
     }
 

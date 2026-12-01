@@ -366,7 +366,7 @@
         <h2>Partage</h2>
         <div id="partage-aucun">
           <div class="note">L'agenda reste sur ce PC. Pour le partager avec la famille, créez un agenda partagé, ou collez le code reçu d'un proche.</div>
-          <div class="actions" style="margin-top: 8px"><button id="partage-creer" class="action principale">Créer un agenda partagé</button></div>
+          <div class="actions" style="margin-top: 8px"><button id="partage-creer" class="action principale">Créer un agenda partagé</button><button id="aide-partage" class="action">Pas de serveur ? Voir l'aide</button></div>
           <div class="ligne-saisie" style="margin-top: 8px"><input id="partage-code" class="saisie" spellcheck="false" maxlength="2000" placeholder="NDAG1.…" data-no-i18n><button id="partage-rejoindre" class="action">Rejoindre</button></div>
           <div id="partage-garder-ligne" class="actions" style="margin-top: 8px" hidden>
             <button id="partage-garder" class="interrupteur" aria-pressed="true"><span class="case"></span></button>
@@ -755,6 +755,7 @@
     }
     $("partage-quitter").textContent = quitterDemande ? "Confirmer : quitter le partage" : "Quitter le partage";
   }
+  $("aide-partage").addEventListener("click", function () { go("aide"); });
   $("partage-creer").addEventListener("click", function () { go("partage-creer"); });
   $("partage-rejoindre").addEventListener("click", function () {
     const code = $("partage-code").value.trim();
