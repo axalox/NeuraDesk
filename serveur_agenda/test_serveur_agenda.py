@@ -734,6 +734,59 @@ class ImagesDeNotes(unittest.TestCase):
         self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)  # déjà là : toujours bon
         self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.bob, PNG)[0], 200)  # le quota est PAR compte
 
+    def test_une_image_orpheline_n_est_effacee_qu_apres_le_delai_et_jamais_si_une_note_la_nomme(self):
+        s.DERNIER_RAMASSAGE.clear()
+        self.addCleanup(s.DERNIER_RAMASSAGE.clear)
+        for nom in (NOM_A, NOM_B):
+            self.appel("PUT", "/v1/notes/images/" + nom, self.anne, PNG)
+        referencee = [{"file": NOM_A, "width": 1, "height": 1}]
+        base_ms = 10_000_000_000_000
+        requete = {"objets": [note_a_images(1, referencee)], "resume": {}}
+        # Trop tôt (images posées à l'instant) : rien ne part, même orphelines.
+        s.traiter(self.base, requete, "anne", s.GENRES_NOTES, maintenant_ms=int(__import__("time").time() * 1000))
+        self.assertIsNotNone(self.base.lire_image("anne", NOM_B))
+        # Au-delà du délai : l'orpheline part, la référencée reste.
+        s.DERNIER_RAMASSAGE.clear()
+        s.traiter(self.base, {"objets": [], "resume": {}}, "anne", s.GENRES_NOTES, maintenant_ms=base_ms)
+        self.assertIsNone(self.base.lire_image("anne", NOM_B))
+        self.assertIsNotNone(self.base.lire_image("anne", NOM_A))
+
+    def test_une_note_supprimee_ne_garde_plus_son_image_apres_le_delai(self):
+        s.DERNIER_RAMASSAGE.clear()
+        self.addCleanup(s.DERNIER_RAMASSAGE.clear)
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        vivante = note_a_images(1, [{"file": NOM_A, "width": 1, "height": 1}])
+        s.traiter(self.base, {"objets": [vivante]}, "anne", s.GENRES_NOTES, maintenant_ms=10)
+        tombe = dict(vivante, donnees={}, supprime=True, modifie=20)
+        s.DERNIER_RAMASSAGE.clear()
+        s.traiter(self.base, {"objets": [tombe]}, "anne", s.GENRES_NOTES, maintenant_ms=10_000_000_000_000)
+        self.assertIsNone(self.base.lire_image("anne", NOM_A))
+
+    def test_le_ramassage_ne_touche_que_le_compte_demande_et_au_plus_une_fois_par_heure(self):
+        s.DERNIER_RAMASSAGE.clear()
+        self.addCleanup(s.DERNIER_RAMASSAGE.clear)
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.bob, PNG)
+        loin = 10_000_000_000_000
+        s.traiter(self.base, {"objets": []}, "anne", s.GENRES_NOTES, maintenant_ms=loin)
+        self.assertIsNone(self.base.lire_image("anne", NOM_A))
+        self.assertIsNotNone(self.base.lire_image("bob", NOM_A), "les images de bob ne sont pas celles d'anne")
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        s.traiter(self.base, {"objets": []}, "anne", s.GENRES_NOTES, maintenant_ms=loin + 60_000)  # 1 min plus tard
+        self.assertIsNotNone(self.base.lire_image("anne", NOM_A), "une fois par heure seulement")
+
+    def test_une_base_d_avant_le_ramasse_miettes_est_migree_sans_perdre_d_image(self):
+        import sqlite3
+        chemin = os.path.join(tempfile.mkdtemp(), "vieille.sqlite3")
+        cx = sqlite3.connect(chemin)
+        cx.execute("CREATE TABLE images (proprietaire TEXT NOT NULL, nom TEXT NOT NULL, octets BLOB NOT NULL, PRIMARY KEY (proprietaire, nom))")
+        cx.execute("INSERT INTO images VALUES ('anne', ?, ?)", (NOM_A, PNG))
+        cx.commit()
+        cx.close()
+        base = s.Base(chemin)
+        self.assertEqual(base.lire_image("anne", NOM_A), PNG)
+        self.assertEqual(base.ramasser_les_images("anne", set()), 0, "le délai de grâce part de la migration")
+
     def test_le_nombre_d_images_par_compte_est_borne_meme_si_elles_sont_minuscules(self):
         ancien = s.IMAGES_PAR_COMPTE_MAX
         self.addCleanup(setattr, s, "IMAGES_PAR_COMPTE_MAX", ancien)

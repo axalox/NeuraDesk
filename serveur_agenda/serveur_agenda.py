@@ -50,6 +50,11 @@ PROFONDEUR_MAX = 32
 IMAGE_MAX = 12 * 1024 * 1024  # valeur partagée : `cas_de_notes.json` → limites.image_octets_max
 IMAGES_OCTETS_MAX = 200 * 1024 * 1024
 IMAGES_PAR_COMPTE_MAX = 5000  # fichiers : sans cela, des millions de « PNG » de 9 octets passeraient sous le quota d'octets
+# RAMASSE-MIETTES : une image qu'aucune note vivante du compte ne nomme est effacée APRÈS ce délai (jamais avant : une image est
+# envoyée AVANT la note qui la nomme, et « annuler » côté NeuraDesk peut ramener une note qui nomme l'ancienne). Au plus une
+# fois par heure et par compte.
+IMAGE_ORPHELINE_JOURS = 7
+RAMASSAGE_PERIODE_S = 3600
 IMAGES_PAR_NOTE_MAX = 8  # = MAX_NOTE_IMAGES côté NeuraDesk
 IMAGES_DEMANDE_MAX = 400  # noms par demande « lesquelles manquent »
 IMAGE_NOM_RE = re.compile(r"[0-9a-f]{16}\.png")
@@ -216,6 +221,9 @@ class Base:
                         "empreinte TEXT NOT NULL UNIQUE, cree INTEGER NOT NULL)")
         self.cx.execute("CREATE TABLE IF NOT EXISTS images (proprietaire TEXT NOT NULL, nom TEXT NOT NULL, "
                         "octets BLOB NOT NULL, PRIMARY KEY (proprietaire, nom))")
+        if "cree" not in {c[1] for c in self.cx.execute("PRAGMA table_info(images)")}:  # base d'avant le ramasse-miettes
+            self.cx.execute("ALTER TABLE images ADD COLUMN cree INTEGER NOT NULL DEFAULT 0")
+            self.cx.execute("UPDATE images SET cree = ?", (int(time.time()),))  # le délai de grâce part d'ici
         self.cx.commit()
 
     # --- images de notes : propres à UN compte, jamais dédupliquées entre comptes ---
@@ -238,9 +246,21 @@ class Base:
                                             (proprietaire,)).fetchone()
             if total + len(octets) > IMAGES_OCTETS_MAX or nombre >= IMAGES_PAR_COMPTE_MAX:
                 return False
-            self.cx.execute("INSERT INTO images (proprietaire, nom, octets) VALUES (?, ?, ?)", (proprietaire, nom, octets))
+            self.cx.execute("INSERT INTO images (proprietaire, nom, octets, cree) VALUES (?, ?, ?, ?)",
+                            (proprietaire, nom, octets, int(time.time())))
             self.cx.commit()
             return True
+
+    def ramasser_les_images(self, proprietaire, referencees, maintenant_s=None):
+        """Efface les images de ce compte que `referencees` ne nomme pas ET plus vieilles que IMAGE_ORPHELINE_JOURS.
+        ⛔ Appelé SOUS `VERROU` (depuis `traiter`) : ne le prend donc pas. Rend le nombre d'images effacées."""
+        horizon = (int(time.time()) if maintenant_s is None else maintenant_s) - IMAGE_ORPHELINE_JOURS * 24 * 3600
+        vieilles = [n for (n,) in self.cx.execute("SELECT nom FROM images WHERE proprietaire = ? AND cree < ?", (proprietaire, horizon))]
+        orphelines = [(proprietaire, n) for n in vieilles if n not in referencees]
+        if orphelines:
+            self.cx.executemany("DELETE FROM images WHERE proprietaire = ? AND nom = ?", orphelines)
+            self.cx.commit()
+        return len(orphelines)
 
     def lire_image(self, proprietaire, nom):
         with VERROU:
@@ -331,6 +351,20 @@ class Base:
         return ligne[0] if ligne else None
 
 
+DERNIER_RAMASSAGE = {}
+
+
+def ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms=None):
+    """Au plus une fois par RAMASSAGE_PERIODE_S et par compte : efface les images que plus aucune note vivante ne nomme."""
+    maintenant = time.time() if maintenant_ms is None else maintenant_ms / 1000
+    if maintenant - DERNIER_RAMASSAGE.get(proprietaire, 0) < RAMASSAGE_PERIODE_S:
+        return
+    DERNIER_RAMASSAGE[proprietaire] = maintenant
+    referencees = {i["file"] for o in existants.values() if not o["supprime"] for i in o["donnees"].get("images", [])
+                   if isinstance(i, dict) and isinstance(i.get("file"), str)}
+    base.ramasser_les_images(proprietaire, referencees, int(maintenant))
+
+
 def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None):
     """`agenda_echange::traiter` : renvoie la réponse, ou lève ValueError (rien n'est modifié).
 
@@ -388,6 +422,8 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None)
             base.ecrire(a_ecrire, proprietaire)
         if a_purger:
             base.effacer(a_purger, proprietaire)
+        if proprietaire is not None:
+            ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms)
         if lues is None:
             return {"objets": [], "voulus": []}
         a_envoyer, voulus = [], []

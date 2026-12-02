@@ -117,7 +117,8 @@ personne retire d'abord les notes de la précédente de ce téléphone (pas du s
   machines) ; le téléphone, lui, passe par le HTTPS de `tailscale serve`.
 - Sur le téléphone, les notes sont gardées dans le stockage de l'appli web (environ 5 Mo : largement assez pour des notes
   ordinaires, trop petit pour 1500 notes de 24 Ko — l'appli le dit si le stockage est plein).
-- Les **images** des notes ne sont pas synchronisées (texte, épingle, archive et alarme le sont).
+- Les **images** des notes voyagent à part (`PUT`/`GET /v1/notes/images/<nom>.png`, jeton personnel) : 12 Mo par image, 200 Mo et 5000 fichiers par compte.
+  Une image qu'aucune note vivante ne nomme est effacée **7 jours** après son dépôt (vérifié au plus une fois par heure et par compte) ; `purger` efface aussi les images du compte.
 
 ## Notes
 
