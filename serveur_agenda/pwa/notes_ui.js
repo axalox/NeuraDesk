@@ -344,9 +344,14 @@ async function poserUneImage(preparer, ecrire, refus) {
 
 const ajouterUneImage = (id, fichier) => poserUneImage(() => preparerLImage(fichier), (prete) => N.ajouterImage(nt.objets, id, prete, Date.now()), "Image non ajoutée");
 
-/** Un quart de tour : le fichier actuel (déjà chargé pour l'affichage) est tourné en un fichier NOUVEAU qui prend sa place dans la note. */
+/** Un quart de tour : le fichier actuel (relu sur le serveur) est tourné en un fichier NOUVEAU qui prend sa place dans la note. */
 const tournerUneImage = (id, fichier, horaire) => poserUneImage(
-  async () => tournerEnPng(await (await fetch(await urlDeImage(fichier))).blob(), horaire),
+  async () => {
+    // ⛔ Pas `fetch(urlBlob)` : la CSP (`connect-src 'self'`) refuse les adresses blob: ; on relit le fichier sur le serveur.
+    const r = await fetch(`/v1/notes/images/${fichier}`, { headers: { Authorization: `Bearer ${nt.jeton}` } });
+    if (!r.ok) throw new Error(`image introuvable sur le serveur (${r.status})`);
+    return tournerEnPng(await r.blob(), horaire);
+  },
   (prete) => N.remplacerImage(nt.objets, id, fichier, prete, Date.now()),
   "Image non tournée");
 
