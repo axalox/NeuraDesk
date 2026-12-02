@@ -27,6 +27,9 @@ label.ligne { display: flex; align-items: center; gap: 10px; }
 
 .appli { display: flex; flex-direction: column; height: 100%; max-width: 640px; margin: 0 auto; overflow-y: auto;
   padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+/* Les blocs ne se compriment jamais : c'est `.appli` qui défile, avec les calendriers (sinon la
+   barre des filtres, déjà en `overflow-x`, est écrasée à quelques pixels par une longue liste). */
+.appli > * { flex-shrink: 0; }
 header { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 6px; }
 header h1 { flex: 1; font-size: 22px; }
 .statut { color: var(--discret); font-size: 13px; }
