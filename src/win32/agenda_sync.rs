@@ -340,7 +340,7 @@ pub fn echanger_avec(magasin: &Mutex<Magasin>, reglages: &Mutex<Reglages>, cible
     Ok(appliquee.changes)
 }
 
-fn poster(client: &meteo::Client, url: &str, entetes: &[String], corps: &Value) -> Result<Value, String> {
+pub(crate) fn poster(client: &meteo::Client, url: &str, entetes: &[String], corps: &Value) -> Result<Value, String> {
     let (statut, octets) = client.envoyer("POST", url, entetes, corps.to_string().as_bytes())?;
     match statut {
         200 => {}

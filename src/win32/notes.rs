@@ -84,6 +84,10 @@ pub struct Note {
     /// l'ordre affiché change avec l'épinglage/le tri (voir
     /// `sorted_for_display`), un index de liste serait donc instable.
     pub id: u64,
+    /// **IDENTIFIANT GLOBAL** (32 chiffres hexadécimaux, voir `agenda_partage::nouvel_id`) — celui sous lequel la note
+    /// voyage entre les appareils (`notes_echange`). `id` n'est qu'un numéro LOCAL (l'IPC et l'ordre d'affichage s'en
+    /// servent) : deux appareils donnent le même `id` à deux notes différentes. Il ne change JAMAIS.
+    pub uid: String,
     pub content: String,
     pub pinned: bool,
     /// Secondes Unix (UTC) — horodatage de création, ne change jamais après
@@ -297,6 +301,7 @@ impl Note {
         let now = unix_now();
         Self {
             id,
+            uid: crate::win32::agenda_partage::nouvel_id(),
             content: truncate_chars(&content, MAX_NOTE_CHARS),
             pinned: false,
             created_at: now,
@@ -712,6 +717,7 @@ mod next_id_tests {
     fn note_with_id(id: u64) -> Note {
         Note {
             id,
+            uid: format!("{id:032x}"),
             content: String::new(),
             pinned: false,
             created_at: 0,
@@ -741,6 +747,7 @@ mod sorted_for_display_tests {
     fn note(id: u64, pinned: bool, updated_at: i64) -> Note {
         Note {
             id,
+            uid: format!("{id:032x}"),
             content: String::new(),
             pinned,
             created_at: updated_at,

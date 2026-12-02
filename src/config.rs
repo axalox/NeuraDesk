@@ -6960,6 +6960,15 @@ thread_local! {
 
 /// Voir `NOTES_LISIBLES`, doc de la cellule — `false` veut dire « ne réécrivez
 /// surtout pas le fichier ».
+/// **DES UID VIENNENT D'ÊTRE INVENTÉS À LA LECTURE** (fichier d'avant la synchro des notes). Tant qu'ils ne sont pas
+/// ÉCRITS, le prochain lancement en inventerait d'autres et chaque note serait envoyée en double : l'appelant de
+/// `load_notes` doit donc sauver une fois si `uid_inventes_a_sauver` rend `true` (et ne le rend qu'une fois).
+pub fn uid_inventes_a_sauver() -> bool {
+    UID_INVENTES.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+static UID_INVENTES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn notes_sont_lisibles() -> bool {
     NOTES_LISIBLES.with(std::cell::Cell::get)
 }
@@ -7086,7 +7095,19 @@ pub fn load_notes() -> Option<Vec<Note>> {
             let alarme = lire_alarme_note(entry);
             // Absent des fichiers d'avant les archives : une note n'y est pas.
             let archived = entry.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
-            Some(Note { id, content, pinned, created_at, updated_at, images, alarme, archived })
+            // **L'UID, ABSENT DES FICHIERS D'AVANT LA SYNCHRO DES NOTES** : une note qui n'en a pas en reçoit un ici,
+            // écrit au prochain `save_notes` (donc stable ensuite). ⚠️ Un uid mal formé est remplacé de même : le
+            // serveur n'accepte que 32 chiffres hexadécimaux en minuscules.
+            let uid = entry
+                .get("uid")
+                .and_then(|v| v.as_str())
+                .filter(|u| crate::win32::agenda_partage::id_valide(u))
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    UID_INVENTES.store(true, std::sync::atomic::Ordering::SeqCst);
+                    crate::win32::agenda_partage::nouvel_id()
+                });
+            Some(Note { id, uid, content, pinned, created_at, updated_at, images, alarme, archived })
         })
         .collect();
     Some(notes)
@@ -7268,6 +7289,7 @@ pub fn save_notes(notes: &[Note]) {
     for note in notes {
         let mut row = toml::Table::new();
         row.insert("id".to_string(), toml::Value::Integer(note.id as i64));
+        row.insert("uid".to_string(), toml::Value::String(note.uid.clone()));
         row.insert("content".to_string(), toml::Value::String(note.content.clone()));
         row.insert("pinned".to_string(), toml::Value::Boolean(note.pinned));
         row.insert("created_at".to_string(), toml::Value::Integer(note.created_at));

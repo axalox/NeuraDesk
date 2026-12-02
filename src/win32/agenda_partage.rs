@@ -24,6 +24,10 @@ use serde_json::{json, Value};
 /// Le plus long texte (titre, note, commentaire…) accepté : ce qui vient d'une autre copie
 /// n'est jamais cru sur parole.
 const TEXTE_MAX: usize = 4000;
+/// Le JSON d'une NOTE, en OCTETS (comme le serveur, `NOTE_MAX` de `serveur_agenda.py`, et l'appli web : la même valeur
+/// est dans `serveur_agenda/cas_de_notes.json`, vérifiée par les trois suites de tests). Une note de 8000 caractères
+/// tout en emoji pèse 32 000 octets ; elle dépasse les 16 000 octets de l'agenda, d'où une limite à part.
+pub const NOTE_JSON_MAX: usize = 32 * 1024;
 /// Au plus ce nombre d'occurrences d'une répétition regardées d'un coup.
 const OCCURRENCES_MAX: usize = 2000;
 
@@ -143,6 +147,8 @@ pub enum Genre {
     Evenement,
     Commentaire,
     Memo,
+    /// Une note PRIVÉE (voir `notes_echange`) : elle ne vit que dans le magasin des notes, jamais dans celui de l'agenda.
+    Note,
 }
 
 impl Genre {
@@ -152,6 +158,7 @@ impl Genre {
             Genre::Evenement => "evenement",
             Genre::Commentaire => "commentaire",
             Genre::Memo => "memo",
+            Genre::Note => "note",
         }
     }
 
@@ -161,6 +168,7 @@ impl Genre {
             "evenement" => Genre::Evenement,
             "commentaire" => Genre::Commentaire,
             "memo" => Genre::Memo,
+            "note" => Genre::Note,
             _ => return None,
         })
     }
@@ -226,13 +234,18 @@ impl Objet {
             return None;
         }
         let donnees = v.get("donnees").cloned().unwrap_or(Value::Null);
+        let genre = Genre::lire(v.get("genre")?.as_str()?)?;
         // Un objet qui se prétend énorme n'entre pas : le serveur ne limite que la requête.
-        if donnees.to_string().len() > 4 * TEXTE_MAX {
+        let trop_gros = match genre {
+            Genre::Note => donnees.to_string().len() > NOTE_JSON_MAX,
+            _ => donnees.to_string().len() > 4 * TEXTE_MAX,
+        };
+        if trop_gros {
             return None;
         }
         Some(Objet {
             id: id.to_string(),
-            genre: Genre::lire(v.get("genre")?.as_str()?)?,
+            genre,
             calendrier: calendrier.to_string(),
             donnees,
             modifie: v.get("modifie")?.as_i64().filter(|m| *m >= 0)?,
