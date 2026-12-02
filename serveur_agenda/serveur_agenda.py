@@ -16,13 +16,17 @@ Il sert aussi l'APPLI WEB installable (dossier `pwa/`, voir le README) : ses fic
 transport, ce service parle HTTP simple.
 """
 import argparse
+import base64
+import hashlib
 import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OBJETS_MAX = 5000
@@ -30,12 +34,39 @@ CORPS_MAX = 8 * 1024 * 1024
 TEXTE_MAX = 4000
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 GENRES = ("calendrier", "evenement", "commentaire", "memo")
+# Notes privées : un autre genre, d'autres plafonds, et un propriétaire déduit du JETON (jamais du corps).
+GENRES_NOTES = ("note",)
+# OCTETS (UTF-8) du JSON canonique d'une note, pas des caractères : 8000 caractères tout en emoji pèsent 32 000 octets.
+# Valeur partagée avec Rust et l'appli web (`cas_de_notes.json`, vérifiée par les trois suites de tests).
+NOTE_MAX = 32 * 1024
+# Le total des notes d'un compte : le serveur les relit TOUTES sous un verrou global à chaque envoi. Un envoi qui
+# ferait CROÎTRE le total au-delà est refusé (« quota ») ; supprimer et remplacer par plus petit reste possible.
+NOTES_OCTETS_MAX = 16 * 1024 * 1024
+# Profondeur maximale des `donnees` : serde_json (les PC) refuse tout document de plus de 128 niveaux, et la taille seule
+# ne l'arrête pas (200 niveaux = 1 Ko). Une note ordinaire en a 3 (`alarme.date`), l'enveloppe de la requête en ajoute 4.
+PROFONDEUR_MAX = 32
+NOTES_MAX = 1500  # notes (pierres tombales comprises) par utilisateur
+JETON_MIN = 20
+MAX_CONNEXIONS = 64  # fils simultanés : au-delà, la connexion est refusée tout de suite
+# Une pierre tombale (note supprimée) de plus de TOMBE_JOURS jours est effacée : sans cela elle occuperait le quota
+# pour toujours. Le client attend PLUS longtemps (100 jours, `notes_echange::TOMBE_JOURS_CLIENT`) : il ne purge que
+# ce que le serveur a déjà purgé à son dernier échange, sinon le serveur la lui renverrait à chaque fois.
+# ⚠️ Un appareil resté éteint plus longtemps que ça qui possède encore la note VIVANTE la renverra : elle réapparaît.
+TOMBE_JOURS = 90
+JOUR_MS = 24 * 3600 * 1000
+ENTIER_MAX = 2 ** 63 - 1  # `modifie` doit tenir dans un i64/u64 côté Rust
+NOM_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+HOTE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,99}")
+PORT_PAR_DEFAUT = 8765
 # L'appli web : SEULS ces chemins sont servis (liste blanche, pas de chemin libre → pas de traversée).
 PAGES_PWA = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/agenda.js": ("agenda.js", "text/javascript; charset=utf-8"),
+    "/notes.js": ("notes.js", "text/javascript; charset=utf-8"),
+    "/notes_ui.js": ("notes_ui.js", "text/javascript; charset=utf-8"),
+    "/dom.js": ("dom.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
@@ -47,9 +78,29 @@ CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src '
 VERROU = threading.Lock()
 
 
+def _refuser_constante(nom):
+    raise ValueError("constante JSON interdite : " + nom)
+
+
+def _flottant_fini(texte):
+    """`1e400` serait lu comme un flottant INFINI, que Python réécrit « Infinity » (du JSON invalide) à chaque échange."""
+    valeur = float(texte)
+    if valeur in (float("inf"), float("-inf")):
+        raise ValueError("nombre trop grand : " + texte[:20])
+    return valeur
+
+
+def lire_json(octets):
+    """Le JSON d'une requête ; ValueError pour tout ce que Rust/serde ne relirait pas (NaN, imbrication folle)."""
+    try:
+        return json.loads(octets.decode("utf-8"), parse_constant=_refuser_constante, parse_float=_flottant_fini)
+    except (UnicodeDecodeError, RecursionError) as e:
+        raise ValueError("json") from e
+
+
 def canonique(donnees):
     # Même texte que `serde_json::Value::to_string` : clés triées, sans espace, Unicode brut.
-    return json.dumps(donnees, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(donnees, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
 def fnv1a(octets):
@@ -70,20 +121,23 @@ def cle_d_ordre(objet):
     return (objet["modifie"], objet["auteur"], objet["supprime"], canonique(objet["donnees"]))
 
 
-def objet_valide(v):
+def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
     """`Objet::depuis_json` : renvoie l'objet nettoyé, ou None."""
     if not isinstance(v, dict):
         return None
     ident, cal = v.get("id"), v.get("calendrier", "")
-    if not isinstance(ident, str) or not ID_RE.match(ident):
+    if not isinstance(ident, str) or not ID_RE.fullmatch(ident):
         return None
-    if not isinstance(cal, str) or not (cal == "" or ID_RE.match(cal)):
+    if not isinstance(cal, str) or not (cal == "" or ID_RE.fullmatch(cal)):
         return None
     genre, modifie = v.get("genre"), v.get("modifie")
-    if genre not in GENRES or isinstance(modifie, bool) or not isinstance(modifie, int) or modifie < 0:
+    if genre not in genres or isinstance(modifie, bool) or not isinstance(modifie, int) or not 0 <= modifie <= ENTIER_MAX:
         return None
     donnees = v.get("donnees")
-    if len(canonique(donnees)) > 4 * TEXTE_MAX:
+    try:
+        if trop_profond(donnees) or taille_octets(donnees) > donnees_max:
+            return None
+    except (RecursionError, ValueError):
         return None
     supprime = v.get("supprime", False)
     if not isinstance(supprime, bool):
@@ -92,6 +146,23 @@ def objet_valide(v):
     auteur = auteur[:60] if isinstance(auteur, str) else ""
     return {"id": ident, "genre": genre, "calendrier": cal, "donnees": donnees,
             "modifie": modifie, "supprime": supprime, "auteur": auteur}
+
+
+def trop_profond(valeur):
+    """Plus de PROFONDEUR_MAX niveaux ? Itératif : un document hostile ne doit pas faire déborder la pile ici non plus."""
+    pile = [(valeur, 1)]
+    while pile:
+        v, niveau = pile.pop()
+        if isinstance(v, (dict, list)):
+            if niveau > PROFONDEUR_MAX:
+                return True
+            pile.extend((x, niveau + 1) for x in (v.values() if isinstance(v, dict) else v))
+    return False
+
+
+def taille_octets(donnees):
+    """La taille d'un objet en OCTETS UTF-8 (celle que Rust et l'appli web mesurent aussi) ; ValueError si impossible."""
+    return len(canonique(donnees).encode("utf-8"))
 
 
 def empreinte_valide(e):
@@ -103,21 +174,107 @@ def empreinte_valide(e):
 
 class Base:
     def __init__(self, chemin):
+        if not os.path.exists(chemin):  # créée en 0600 d'emblée (les notes y sont en clair)
+            os.close(os.open(chemin, os.O_CREAT | os.O_WRONLY, 0o600))
+        elif os.name != "nt":
+            os.chmod(chemin, 0o600)  # une base d'avant les notes a pu être créée en 0644
         self.cx = sqlite3.connect(chemin, check_same_thread=False)
         self.cx.execute("CREATE TABLE IF NOT EXISTS objets (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
+        self.cx.execute("CREATE TABLE IF NOT EXISTS notes (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
+                        "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
+        self.cx.execute("CREATE TABLE IF NOT EXISTS utilisateurs (nom TEXT PRIMARY KEY, "
+                        "empreinte TEXT NOT NULL UNIQUE, cree INTEGER NOT NULL)")
         self.cx.commit()
 
-    def tous(self):
-        return {i: json.loads(j) for i, j in self.cx.execute("SELECT id, json FROM objets")}
+    def tous(self, proprietaire=None):
+        """L'agenda partagé (proprietaire None) ou les SEULES notes de ce propriétaire."""
+        if proprietaire is None:
+            lignes = self.cx.execute("SELECT id, json FROM objets")
+        else:
+            lignes = self.cx.execute("SELECT id, json FROM notes WHERE proprietaire = ?", (proprietaire,))
+        return {i: json.loads(j) for i, j in lignes}
 
-    def ecrire(self, objets):
-        self.cx.executemany("INSERT OR REPLACE INTO objets (id, json) VALUES (?, ?)",
-                            [(o["id"], json.dumps(o, ensure_ascii=False)) for o in objets])
+    def ecrire(self, objets, proprietaire=None):
+        if proprietaire is None:
+            self.cx.executemany("INSERT OR REPLACE INTO objets (id, json) VALUES (?, ?)",
+                                [(o["id"], json.dumps(o, ensure_ascii=False)) for o in objets])
+        else:
+            self.cx.executemany("INSERT OR REPLACE INTO notes (proprietaire, id, json) VALUES (?, ?, ?)",
+                                [(proprietaire, o["id"], json.dumps(o, ensure_ascii=False)) for o in objets])
         self.cx.commit()
 
+    def effacer(self, ids, proprietaire):
+        """Efface physiquement ces objets des notes de ce propriétaire (les pierres tombales trop vieilles)."""
+        self.cx.executemany("DELETE FROM notes WHERE proprietaire = ? AND id = ?", [(proprietaire, i) for i in ids])
+        self.cx.commit()
 
-def traiter(base, requete):
-    """`agenda_echange::traiter` : renvoie la réponse, ou lève ValueError (rien n'est modifié)."""
+    # --- comptes : on ne garde QUE l'empreinte SHA-256 du jeton (aléatoire, donc sans sel) ---
+
+    @staticmethod
+    def _empreinte_du_jeton(jeton):
+        return hashlib.sha256(jeton.encode("utf-8")).hexdigest()
+
+    def ajouter_utilisateur(self, nom):
+        """Crée le compte et renvoie son jeton (affiché UNE fois, jamais relisible)."""
+        if not isinstance(nom, str) or not NOM_RE.fullmatch(nom):
+            raise ValueError("nom")
+        jeton = secrets.token_urlsafe(32)
+        with VERROU:
+            if self.cx.execute("SELECT 1 FROM notes WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone():
+                raise ValueError("des notes de ce nom existent encore : purgez-les d'abord")
+            try:
+                self.cx.execute("INSERT INTO utilisateurs (nom, empreinte, cree) VALUES (?, ?, ?)",
+                                (nom, self._empreinte_du_jeton(jeton), int(time.time())))
+            except sqlite3.IntegrityError:
+                raise ValueError("existe déjà") from None
+            self.cx.commit()
+        return jeton
+
+    def renouveler_utilisateur(self, nom):
+        jeton = secrets.token_urlsafe(32)
+        with VERROU:
+            cur = self.cx.execute("UPDATE utilisateurs SET empreinte = ? WHERE nom = ?",
+                                  (self._empreinte_du_jeton(jeton), nom))
+            self.cx.commit()
+            if cur.rowcount != 1:
+                raise ValueError("inconnu")
+        return jeton
+
+    def revoquer_utilisateur(self, nom):
+        """Coupe l'accès ; les notes restent (voir purger_notes)."""
+        with VERROU:
+            cur = self.cx.execute("DELETE FROM utilisateurs WHERE nom = ?", (nom,))
+            self.cx.commit()
+            return cur.rowcount == 1
+
+    def purger_notes(self, nom):
+        with VERROU:
+            cur = self.cx.execute("DELETE FROM notes WHERE proprietaire = ?", (nom,))
+            self.cx.commit()
+            return cur.rowcount
+
+    def lister_utilisateurs(self):
+        with VERROU:
+            return [(nom, cree, n) for nom, cree, n in self.cx.execute(
+                "SELECT u.nom, u.cree, (SELECT COUNT(*) FROM notes WHERE proprietaire = u.nom) "
+                "FROM utilisateurs u ORDER BY u.nom")]
+
+    def proprietaire_du_jeton(self, jeton):
+        """Le nom du compte, ou None. C'est la SEULE source d'identité des routes de notes."""
+        if not isinstance(jeton, str) or len(jeton) < JETON_MIN:
+            return None
+        with VERROU:
+            ligne = self.cx.execute("SELECT nom FROM utilisateurs WHERE empreinte = ?",
+                                    (self._empreinte_du_jeton(jeton),)).fetchone()
+        return ligne[0] if ligne else None
+
+
+def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None):
+    """`agenda_echange::traiter` : renvoie la réponse, ou lève ValueError (rien n'est modifié).
+
+    `proprietaire` None = l'agenda partagé ; sinon les notes de CE compte, et rien d'autre.
+    Les pierres tombales de ce compte plus vieilles que TOMBE_JOURS sont purgées (jamais celles de l'agenda partagé)."""
+    donnees_max = 4 * TEXTE_MAX if proprietaire is None else NOTE_MAX
     if not isinstance(requete, dict):
         raise ValueError("requete")
     poussés = requete.get("objets")
@@ -125,7 +282,7 @@ def traiter(base, requete):
         raise ValueError("objets")
     nets = []
     for brut in poussés:
-        o = objet_valide(brut)
+        o = objet_valide(brut, genres, donnees_max)
         if o is None:
             raise ValueError("objets")
         nets.append(o)
@@ -137,20 +294,38 @@ def traiter(base, requete):
         lues = {}
         for ident, e in resume.items():
             e = empreinte_valide(e)
-            if not ID_RE.match(ident) or e is None:
+            if not ID_RE.fullmatch(ident) or e is None:
                 raise ValueError("resume")
             lues[ident] = e
 
     with VERROU:
-        existants = base.tous()
+        existants = base.tous(proprietaire)
+        avant = len(existants)
+        octets_avant = sum(taille_octets(o["donnees"]) for o in existants.values()) if proprietaire is not None and nets else 0
         a_ecrire = []
         for o in nets:
             local = existants.get(o["id"])
             if local is None or cle_d_ordre(o) > cle_d_ordre(local):
                 existants[o["id"]] = o
                 a_ecrire.append(o)
+        a_purger = []
+        if proprietaire is not None:
+            horizon = (int(time.time() * 1000) if maintenant_ms is None else maintenant_ms) - TOMBE_JOURS * JOUR_MS
+            a_purger = [i for i, o in existants.items() if o["supprime"] and o["modifie"] < horizon]
+            for ident in a_purger:
+                del existants[ident]
+            if len(existants) > max(avant, NOTES_MAX):
+                raise ValueError("quota")
+            if nets:
+                octets = sum(taille_octets(o["donnees"]) for o in existants.values())
+                if octets > NOTES_OCTETS_MAX and octets > octets_avant:
+                    raise ValueError("quota")
+        # Rien n'est écrit avant d'avoir tout vérifié : une requête refusée ne purge rien non plus.
+        a_ecrire = [o for o in a_ecrire if o["id"] in existants]
         if a_ecrire:
-            base.ecrire(a_ecrire)
+            base.ecrire(a_ecrire, proprietaire)
+        if a_purger:
+            base.effacer(a_purger, proprietaire)
         if lues is None:
             return {"objets": [], "voulus": []}
         a_envoyer, voulus = [], []
@@ -176,6 +351,28 @@ def traiter(base, requete):
         return {"objets": a_envoyer[:OBJETS_MAX], "voulus": voulus[:OBJETS_MAX]}
 
 
+class ServeurBorne(ThreadingHTTPServer):
+    """Un fil par connexion, mais au plus MAX_CONNEXIONS à la fois (sinon : refus immédiat)."""
+
+    daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._places = threading.BoundedSemaphore(MAX_CONNEXIONS)
+
+    def process_request(self, request, client_address):
+        if not self._places.acquire(blocking=False):
+            self.close_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._places.release()
+
+
 def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
     class Gestionnaire(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"  # Connection: close
@@ -185,32 +382,70 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
         def repondre(self, code, corps):
-            octets = json.dumps(corps, ensure_ascii=False).encode("utf-8")
+            octets = json.dumps(corps, ensure_ascii=False, allow_nan=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(octets)))
             self.end_headers()
             self.wfile.write(octets)
 
-        def do_POST(self):
+        def jeton_presente(self):
             fourni = self.headers.get("Authorization", "")
-            attendu = "Bearer " + jeton
-            if not hmac.compare_digest(fourni.encode("utf-8"), attendu.encode("utf-8")):
-                return self.repondre(401, {"erreur": "jeton"})
-            if self.path != "/v1/echanger":
-                return self.repondre(404, {"erreur": "chemin"})
+            return fourni[len("Bearer "):] if fourni.startswith("Bearer ") else ""
+
+        def refuser_le_jeton(self):
+            self.vider_un_petit_corps()
+            self.repondre(401, {"erreur": "jeton"})
+
+        def vider_un_petit_corps(self):
+            """Lit (sans le garder) un corps modeste avant de refuser : répondre en laissant des octets
+            non lus fait recevoir au client une réinitialisation de connexion à la place du 401."""
+            try:
+                longueur = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if 0 < longueur <= 64 * 1024:
+                self.rfile.read(longueur)
+
+        def lire_le_corps(self):
+            """Le JSON de la requête, ou None après avoir répondu l'erreur."""
             if self.headers.get("Transfer-Encoding"):
-                return self.repondre(400, {"erreur": "chunked"})
+                self.repondre(400, {"erreur": "chunked"})
+                return None
             try:
                 longueur = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                return self.repondre(411, {"erreur": "longueur"})
+                self.repondre(411, {"erreur": "longueur"})
+                return None
             if longueur < 0 or longueur > CORPS_MAX:
-                return self.repondre(413, {"erreur": "taille"})
+                self.repondre(413, {"erreur": "taille"})
+                return None
             try:
-                requete = json.loads(self.rfile.read(longueur).decode("utf-8"))
-                reponse = traiter(base, requete)
-            except (ValueError, UnicodeDecodeError) as e:
+                return lire_json(self.rfile.read(longueur))
+            except ValueError:
+                self.repondre(400, {"erreur": "json"})
+                return None
+
+        def do_POST(self):
+            if self.path == "/v1/echanger":  # l'agenda partagé : jeton de GROUPE
+                attendu = "Bearer " + jeton
+                fourni = self.headers.get("Authorization", "")
+                if not hmac.compare_digest(fourni.encode("utf-8"), attendu.encode("utf-8")):
+                    return self.refuser_le_jeton()
+                proprietaire, genres = None, GENRES
+            elif self.path == "/v1/notes/echanger":  # notes privées : jeton PERSONNEL, jamais celui du groupe
+                proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+                if proprietaire is None:
+                    return self.refuser_le_jeton()
+                genres = GENRES_NOTES
+            else:
+                return self.repondre(404, {"erreur": "chemin"})
+            requete = self.lire_le_corps()
+            if requete is None:
+                return
+            try:
+                reponse = traiter(base, requete, proprietaire, genres)
+            except ValueError as e:
                 return self.repondre(400, {"erreur": str(e) or "json"})
             self.repondre(200, reponse)
 
@@ -240,7 +475,70 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
     return Gestionnaire
 
 
+def _hote_valide(hote):
+    hote = (hote or "").strip().lower()
+    if not HOTE_RE.fullmatch(hote):
+        raise ValueError("hote")
+    return hote
+
+
+def code_d_invitation(jeton, cible):
+    """Le code `NDNT1.…` que NeuraDesk lit (`notes_sync.rs`) : base64 URL sans remplissage de {jeton, cible}.
+
+    Le code contient le jeton PERSONNEL : à donner à UNE personne, jamais au groupe."""
+    cible = (cible or "").strip().lower()
+    hote, _, port = cible.rpartition(":")
+    if not port.isdigit() or not 1024 <= int(port) <= 65535:
+        raise ValueError("cible")
+    cible = "%s:%s" % (_hote_valide(hote), int(port))
+    corps = json.dumps({"jeton": jeton, "cible": cible}, separators=(",", ":"))
+    return "NDNT1." + base64.urlsafe_b64encode(corps.encode("utf-8")).rstrip(b"=").decode("ascii")
+
+
+def lien_d_invitation(jeton, hote, port=PORT_PAR_DEFAUT):
+    """Le lien du téléphone : le code reste après le `#`, donc n'est jamais envoyé au serveur."""
+    hote = _hote_valide(hote)
+    return "https://%s/#%s" % (hote, code_d_invitation(jeton, "%s:%d" % (hote, port)))
+
+
+def administrer(argv):
+    """`serveur_agenda.py utilisateur [--base B] ajouter|lister|revoquer|renouveler|purger [nom]`."""
+    p = argparse.ArgumentParser(prog="serveur_agenda.py utilisateur")
+    p.add_argument("--base", default="agenda.sqlite3")
+    p.add_argument("--hote", help="nom MagicDNS du serveur : fabrique le code NeuraDesk et le lien du téléphone")
+    p.add_argument("--port", type=int, default=PORT_PAR_DEFAUT)
+    p.add_argument("action", choices=("ajouter", "lister", "revoquer", "renouveler", "purger"))
+    p.add_argument("nom", nargs="?")
+    a = p.parse_args(argv)
+    if a.action != "lister" and not a.nom:
+        p.error("le nom est obligatoire")
+    if a.hote:  # AVANT de créer le compte : un échec après coup ferait perdre le jeton, affiché une seule fois
+        try:
+            code_d_invitation("x" * JETON_MIN, "%s:%d" % (a.hote, a.port))
+        except ValueError:
+            p.error("--hote ou --port invalide (un nom comme serveur.exemple.ts.net, sans http://, port 1024 ou plus)")
+    base = Base(a.base)
+    try:
+        if a.action == "lister":
+            for nom, cree, notes in base.lister_utilisateurs():
+                print("%s\tcréé %s\t%d note(s)" % (nom, time.strftime("%Y-%m-%d", time.localtime(cree)), notes))
+        elif a.action in ("ajouter", "renouveler"):
+            jeton = base.ajouter_utilisateur(a.nom) if a.action == "ajouter" else base.renouveler_utilisateur(a.nom)
+            print("Jeton de %s (affiché UNE seule fois, ne le collez nulle part) :\n%s" % (a.nom, jeton))
+            if a.hote:
+                print("\nCode pour NeuraDesk (panneau Notes, bouton Rejoindre) :\n%s" % code_d_invitation(jeton, "%s:%d" % (a.hote, a.port)))
+                print("\nLien pour le téléphone :\n%s" % lien_d_invitation(jeton, a.hote, a.port))
+        elif a.action == "revoquer":
+            print("accès coupé (notes conservées)" if base.revoquer_utilisateur(a.nom) else "inconnu")
+        else:
+            print("%d note(s) effacée(s)" % base.purger_notes(a.nom))
+    except ValueError as e:
+        sys.exit("refusé : %s" % e)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "utilisateur":
+        return administrer(sys.argv[2:])
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--ecoute", default="127.0.0.1", help="adresse d'écoute (celle de Tailscale)")
@@ -253,7 +551,7 @@ def main():
         sys.exit("AGENDA_JETON absent ou trop court (16 caractères au moins)")
     base = Base(a.base)
     dossier_pwa = a.pwa if os.path.isdir(a.pwa) else None
-    ThreadingHTTPServer((a.ecoute, a.port), fabriquer_le_gestionnaire(base, jeton, dossier_pwa)).serve_forever()
+    ServeurBorne((a.ecoute, a.port), fabriquer_le_gestionnaire(base, jeton, dossier_pwa)).serve_forever()
 
 
 if __name__ == "__main__":

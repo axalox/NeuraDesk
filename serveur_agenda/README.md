@@ -70,14 +70,60 @@ la réveille pas en arrière-plan). Les rappels fiables par téléphone demander
 
 ```sh
 python3 -I test_serveur_agenda.py        # tests du serveur (et de la distribution de l'appli web)
-node pwa/test_agenda.mjs                 # tests du client web (Node 18+, sans dépendance)
+node pwa/test_agenda.mjs                 # tests du client web : l'agenda (Node 18+, sans dépendance)
+node pwa/test_notes.mjs                  # tests du client web : les notes
 curl http://<adresse>:8765/v1/sante      # {"ok": true}
 ```
 
+## Notes privées (un compte par personne)
+
+L'agenda est partagé par tout le groupe (jeton de groupe). Les **notes** sont personnelles : chacune
+n'est accessible, par le serveur, qu'à son propriétaire (un **jeton personnel** différent du jeton de groupe) ; seul
+l'administrateur du serveur, qui a la base sous la main, peut les lire (voir plus bas).
+Le serveur déduit le propriétaire du jeton ; il ignore tout « propriétaire » envoyé dans une requête.
+Le jeton de groupe n'ouvre pas les notes, et un jeton personnel n'ouvre pas l'agenda partagé.
+
+Sur le LXC (même dossier de base que le service, `--base /var/lib/agenda/agenda.sqlite3`) :
+
+```sh
+sudo -u agenda python3 -I /opt/serveur_agenda.py utilisateur --base /var/lib/agenda/agenda.sqlite3 \
+     --hote <machine>.<réseau>.ts.net ajouter anne
+sudo -u agenda python3 -I /opt/serveur_agenda.py utilisateur --base /var/lib/agenda/agenda.sqlite3 lister
+```
+
+Avec `--hote` (le nom MagicDNS du serveur, sans `http://`), `ajouter` et `renouveler` affichent aussi :
+
+- le **code `NDNT1.…`** : à coller dans NeuraDesk (Notes → *Synchronisation* → *Rejoindre*). NeuraDesk parle alors au
+  serveur en HTTP sur `<hôte>:<port>` (8765 par défaut ; `--port` pour un autre) ;
+- le **lien du téléphone** `https://<hôte>/#NDNT1.…` : à ouvrir dans Chrome ; l'onglet **Notes** de l'appli web
+  rejoint tout seul, sans prénom (le code reste après le `#`, il n'est jamais envoyé au serveur).
+
+⛔ Le code `NDNT1` contient le jeton PERSONNEL : ne le partagez avec personne, ne le collez nulle part (le code `NDAG1`
+du groupe, lui, se partage en famille). Un téléphone ne garde qu'UN compte de notes : coller le code d'une autre
+personne retire d'abord les notes de la précédente de ce téléphone (pas du serveur).
+
+- `ajouter <nom>` crée le compte (nom : a-z, 0-9, `_`, `-`, 32 caractères au plus) et affiche son jeton **une
+  seule fois** : le serveur n'en garde que l'empreinte SHA-256. Ne le collez dans aucune conversation.
+- `renouveler <nom>` remplace un jeton perdu ou volé (l'ancien cesse de marcher, les notes restent).
+- `revoquer <nom>` coupe l'accès, notes conservées ; `purger <nom>` efface ensuite les notes du compte.
+- Limites par compte : 1500 notes (suppressions comprises), 32 Ko au plus par note (en octets UTF-8 : environ 8000 caractères tout en emoji,
+  bien davantage en texte ordinaire) et 16 Mo au total par compte (au-delà, le serveur refuse tout envoi qui ferait croître ce total).
+- Une note supprimée reste 90 jours sous forme de « pierre tombale » VIDE (le texte est effacé tout de suite ; la tombe sert
+  seulement à ce que la suppression atteigne tous les appareils),
+  puis le serveur l'efface ; NeuraDesk garde la sienne 100 jours. ⚠️ Un appareil resté éteint plus de 90 jours qui a encore
+  la note la renverra : elle réapparaît. Quand un compte atteint la limite, NeuraDesk l'affiche dans le bloc « Synchro ».
+- Les notes sont **lisibles par l'administrateur du serveur** (pas de chiffrement de bout en bout) ; le fichier de base est en 0600.
+- NeuraDesk échange en **HTTP clair** à travers le tailnet (Tailscale chiffre déjà le trajet de bout en bout entre
+  machines) ; le téléphone, lui, passe par le HTTPS de `tailscale serve`.
+- Sur le téléphone, les notes sont gardées dans le stockage de l'appli web (environ 5 Mo : largement assez pour des notes
+  ordinaires, trop petit pour 1500 notes de 24 Ko — l'appli le dit si le stockage est plein).
+- Les **images** des notes ne sont pas synchronisées (texte, épingle, archive et alarme le sont).
+
 ## Notes
 
-- Une seule route : `POST /v1/echanger` (voir `src/win32/agenda_echange.rs`). Rien n'est jamais effacé
-  physiquement : une suppression est un objet marqué `supprime`, pour qu'elle se propage.
+- Deux routes : `POST /v1/echanger` (agenda, jeton de groupe) et `POST /v1/notes/echanger` (notes, jeton
+  personnel), même protocole (voir `src/win32/agenda_echange.rs`). Une suppression est un objet marqué
+  `supprime`, pour qu'elle se propage ; l'agenda ne les efface jamais, les notes les perdent après 90 jours (ou par `purger`).
 - La base est un fichier SQLite (`/var/lib/agenda/agenda.sqlite3`) : sauvegardez-le comme le reste.
 - Le serveur reproduit exactement l'ordre de fusion de NeuraDesk (« la dernière modification gagne ») ;
   l'empreinte d'un objet est testée à l'identique des deux côtés (FNV-1a 64 bits du JSON canonique).
