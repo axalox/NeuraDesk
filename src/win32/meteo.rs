@@ -769,6 +769,12 @@ impl Client {
 
     /// **UNE REQUÊTE QUELCONQUE** (`GET`, `POST`…) avec ses en-têtes et son corps. Bloquant.
     pub(crate) fn envoyer(&self, methode: &str, url: &str, entetes: &[String], corps_envoye: &[u8]) -> Result<(u32, Vec<u8>), String> {
+        self.envoyer_borne(methode, url, entetes, corps_envoye, usize::MAX)
+    }
+
+    /// Comme `envoyer`, mais la lecture de la réponse S'ARRÊTE (erreur) dès qu'elle dépasse `reponse_max` octets : sans cela,
+    /// un serveur qui ne finit jamais de répondre remplirait la mémoire (et `panic = "abort"` tue l'application).
+    pub(crate) fn envoyer_borne(&self, methode: &str, url: &str, entetes: &[String], corps_envoye: &[u8], reponse_max: usize) -> Result<(u32, Vec<u8>), String> {
         let url = decouper_url(url).ok_or("URL illisible")?;
         unsafe {
             let connexion = ouvrir(WinHttpConnect(self.session.0, &HSTRING::from(url.hote.as_str()), url.port, 0), "connexion")?;
@@ -815,6 +821,9 @@ impl Client {
                     break;
                 }
                 let debut = corps.len();
+                if debut.saturating_add(disponible as usize) > reponse_max {
+                    return Err(format!("réponse de plus de {reponse_max} octets : abandonnée"));
+                }
                 corps.resize(debut + disponible as usize, 0);
                 let mut lus = 0u32;
                 WinHttpReadData(demande.0, corps[debut..].as_mut_ptr().cast(), disponible, &mut lus)

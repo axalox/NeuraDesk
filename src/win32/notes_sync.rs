@@ -46,7 +46,13 @@ const PERIODE_RECONCILIATION: Duration = Duration::from_secs(2);
 
 static REGLAGES: Mutex<ReglagesNotes> = Mutex::new(ReglagesNotes { jeton: String::new(), cible: String::new() });
 static ETAT: Mutex<EtatNotes> = Mutex::new(EtatNotes::new());
-static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, avertissement: None, en_cours: false });
+static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, avertissement: None, avertissement_images: None, en_cours: false });
+/// Images dont le téléchargement a rendu 404 (pas encore posées par l'appareil qui les a), et QUAND : on ne les redemande qu'après
+/// `ATTENTE_APRES_404` — sinon un appareil éteint garderait la synchro en boucle (et les 6 mêmes noms en tête de file).
+static INTROUVABLES: Mutex<std::collections::BTreeMap<String, Instant>> = Mutex::new(std::collections::BTreeMap::new());
+const ATTENTE_APRES_404: Duration = Duration::from_secs(600);
+/// Les images trop lourdes pour le serveur, déjà signalées dans le journal (une seule fois par lancement).
+static TROP_LOURDES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static DERNIERE_RECONCILIATION: Mutex<Option<Instant>> = Mutex::new(None);
 static DEMARRE: AtomicBool = AtomicBool::new(false);
 static DEMANDE: AtomicBool = AtomicBool::new(false);
@@ -58,7 +64,7 @@ static A_ECRIRE: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// ⭐ LES IMAGES voyagent HORS de `/echanger` (la note ne porte que `images: [{file, width, height}]`) : un `PUT` / `GET` par
 /// fichier (`/v1/notes/images/<nom>`), propre à ce compte. Plafond d'une image = `IMAGE_MAX` du serveur.
-const IMAGE_OCTETS_MAX: usize = 6 * 1024 * 1024;
+pub(crate) const IMAGE_OCTETS_MAX: usize = 12 * 1024 * 1024;
 /// « Lesquelles manquent ? » : au plus ce nombre de noms par demande (`IMAGES_DEMANDE_MAX` du serveur).
 const IMAGES_PAR_DEMANDE: usize = 400;
 /// Au plus ce nombre de téléchargements par échange (la suite au tour suivant) : un échange ne dure pas des minutes.
@@ -137,6 +143,8 @@ struct Statut {
     erreur: Option<String>,
     /// Ce qui ne va pas SANS être une erreur d'échange (serveur plein) — voir `Bilan::sature`.
     avertissement: Option<String>,
+    /// Le plafond d'images du serveur : à part de `avertissement`, que `tick` réécrit toutes les 2 s.
+    avertissement_images: Option<String>,
     en_cours: bool,
 }
 
@@ -189,7 +197,7 @@ pub fn etat_json() -> Value {
         "en_cours": s.en_cours,
         "derniere_reussite": s.derniere_reussite,
         "erreur": s.erreur,
-        "avertissement": s.avertissement,
+        "avertissement": s.avertissement.as_ref().or(s.avertissement_images.as_ref()),
     })
 }
 
@@ -202,6 +210,8 @@ fn reinitialiser(neuf: ReglagesNotes) {
         *etat = EtatNotes::new();
         GENERATION.fetch_add(1, Ordering::SeqCst);
     }
+    // Après avoir lâché `ETAT` : `recevoir_les_images` prend INTROUVABLES puis (via `images_du_magasin`) ETAT, jamais l'inverse.
+    verrouiller(&INTROUVABLES).clear();
     ecrire_l_etat(&EtatNotes::new());
     DEMANDE.store(true, Ordering::SeqCst);
     A_RECONCILIER.store(true, Ordering::SeqCst);
@@ -381,43 +391,70 @@ fn echanger_avec(cible: &str, jeton: &str) -> Result<(), String> {
 
 /// Pose sur le serveur les images référencées par les notes et que le serveur n'a pas. `Err` au premier incident de réseau.
 fn envoyer_les_images(client: &meteo::Client, cible: &str, jeton: &str) -> Result<(), String> {
-    let locales: Vec<String> = images_du_magasin().into_iter().filter(|f| crate::config::note_image_presente(f)).take(IMAGES_PAR_DEMANDE).collect();
+    let locales: Vec<String> = images_du_magasin().into_iter().filter(|f| peut_partir(f)).take(IMAGES_PAR_DEMANDE).collect();
     if locales.is_empty() {
         return Ok(());
     }
+    let mut plein = false;
     let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: application/json".to_string()];
     let reponse = agenda_sync::poster(client, &format!("http://{cible}/v1/notes/images/manquantes"), &entetes, &json!({ "fichiers": locales }))?;
     let manquantes: Vec<String> = reponse.get("manquantes").and_then(Value::as_array).ok_or("réponse mal formée")?.iter().filter_map(|n| n.as_str().map(str::to_string)).collect();
     for nom in manquantes.into_iter().filter(|n| locales.contains(n)) {
         let Some(png) = crate::config::load_note_image_png(&nom) else { continue };
         if png.len() > IMAGE_OCTETS_MAX {
-            crate::diag!("[notes] image {nom} trop lourde pour le serveur ({} octets) : elle reste locale", png.len());
-            continue;
+            continue; // grossie entre-temps : `peut_partir` la refusera désormais
         }
         let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: image/png".to_string()];
         let (statut, _) = client.envoyer("PUT", &format!("http://{cible}/v1/notes/images/{nom}"), &entetes, &png)?;
         match statut {
             200 => {}
-            400 => {
-                crate::diag!("[notes] le serveur refuse l'image {nom} (quota d'images atteint ?)");
-                verrouiller(&STATUT).avertissement = Some("espace d'images du serveur plein".into());
+            507 => {
+                crate::diag!("[notes] le serveur refuse l'image {nom} : quota d'images atteint");
+                plein = true;
             }
+            400 => crate::diag!("[notes] le serveur refuse l'image {nom} : fichier refusé (pas un PNG ?)"),
             autre => return Err(format!("image {nom} : le serveur a répondu {autre}")),
         }
     }
+    // ⛔ Le serveur n'efface jamais une image (pas de nettoyage des orphelines) : le quota finira par être atteint, et personne
+    // ne doit l'apprendre par des images qui ne partent pas sans un mot.
+    verrouiller(&STATUT).avertissement_images = plein.then(|| "espace d'images du serveur plein : les nouvelles images ne partent plus".to_string());
     Ok(())
+}
+
+/// Cette image peut-elle partir ? Présente, et pas plus lourde que le serveur n'en accepte (mesuré sans lire le fichier ; une
+/// image trop lourde est signalée UNE fois dans le journal, puis passée sous silence).
+fn peut_partir(fichier: &str) -> bool {
+    let Some(octets) = crate::config::note_image_octets(fichier) else { return false };
+    if octets <= IMAGE_OCTETS_MAX as u64 {
+        return true;
+    }
+    if verrouiller(&TROP_LOURDES).insert(fichier.to_string()) {
+        crate::diag!("[notes] image {fichier} trop lourde pour le serveur ({octets} octets) : elle reste locale");
+    }
+    false
 }
 
 /// Télécharge les images que les notes référencent et que ce PC n'a pas (au plus `TELECHARGEMENTS_PAR_ECHANGE` à la fois).
 fn recevoir_les_images(client: &meteo::Client, cible: &str, jeton: &str) -> Result<(), String> {
-    let absentes: Vec<String> = images_du_magasin().into_iter().filter(|f| !crate::config::note_image_presente(f)).collect();
+    let maintenant = Instant::now();
+    // ⛔ La génération AVANT la liste : un changement de compte entre les deux ferait télécharger les noms de l'ancien compte
+    // avec le jeton de l'ancien, sans que le contrôle d'avant l'écriture le voie. Et le magasin AVANT de verrouiller
+    // INTROUVABLES (ordre des verrous : voir `reinitialiser`).
+    let generation = GENERATION.load(Ordering::SeqCst);
+    let referencees = images_du_magasin();
+    let absentes: Vec<String> = {
+        let mut introuvables = verrouiller(&INTROUVABLES);
+        introuvables.retain(|_, quand| maintenant.duration_since(*quand) < ATTENTE_APRES_404);
+        referencees.into_iter().filter(|f| !crate::config::note_image_presente(f) && !introuvables.contains_key(f)).collect()
+    };
     if absentes.is_empty() {
         return Ok(());
     }
-    let generation = GENERATION.load(Ordering::SeqCst);
+    let mut recues = 0usize;
     let entetes = [format!("Authorization: Bearer {jeton}")];
     for nom in absentes.iter().take(TELECHARGEMENTS_PAR_ECHANGE) {
-        let (statut, octets) = client.envoyer("GET", &format!("http://{cible}/v1/notes/images/{nom}"), &entetes, &[])?;
+        let (statut, octets) = client.envoyer_borne("GET", &format!("http://{cible}/v1/notes/images/{nom}"), &entetes, &[], IMAGE_OCTETS_MAX)?;
         match statut {
             200 if octets.len() <= IMAGE_OCTETS_MAX => {
                 // ⛔ Le compte a changé pendant le téléchargement : ce fichier est celui de l'AUTRE personne.
@@ -425,16 +462,25 @@ fn recevoir_les_images(client: &meteo::Client, cible: &str, jeton: &str) -> Resu
                     return Err("le compte a changé pendant le téléchargement (abandonné)".into());
                 }
                 match crate::config::enregistrer_une_image_recue(nom, &octets) {
-                    Ok(_) => A_RECONCILIER.store(true, Ordering::SeqCst),
+                    Ok(_) => {
+                        recues += 1;
+                        A_RECONCILIER.store(true, Ordering::SeqCst);
+                    }
                     Err(motif) => crate::diag!("[notes] image {nom} refusée : {motif}"),
                 }
             }
-            404 => {} // pas encore posée par l'appareil qui l'a : au prochain tour
+            404 => {
+                // Pas encore posée par l'appareil qui l'a. Rien si le compte a changé : ce 404 serait celui de l'autre compte.
+                if GENERATION.load(Ordering::SeqCst) == generation {
+                    verrouiller(&INTROUVABLES).insert(nom.clone(), Instant::now());
+                }
+            }
             autre => crate::diag!("[notes] image {nom} : réponse {autre} ({} octets)", octets.len()),
         }
     }
-    if absentes.len() > TELECHARGEMENTS_PAR_ECHANGE {
-        DEMANDE.store(true, Ordering::SeqCst); // la suite, sans attendre la période
+    // La suite sans attendre la période, SEULEMENT si ce tour a reçu quelque chose : sinon (tout en 404) on bouclerait.
+    if recues > 0 && absentes.len() > TELECHARGEMENTS_PAR_ECHANGE {
+        DEMANDE.store(true, Ordering::SeqCst);
     }
     Ok(())
 }

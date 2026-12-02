@@ -47,8 +47,9 @@ NOTES_OCTETS_MAX = 16 * 1024 * 1024
 PROFONDEUR_MAX = 32
 # IMAGES de notes (fichiers à part, jamais dans /echanger) : un PNG par nom `<16 hex>.png`, par propriétaire.
 # Plafonds prudents (le disque du LXC n'est pas connu) : à relever si besoin.
-IMAGE_MAX = 6 * 1024 * 1024
+IMAGE_MAX = 12 * 1024 * 1024  # valeur partagée : `cas_de_notes.json` → limites.image_octets_max
 IMAGES_OCTETS_MAX = 200 * 1024 * 1024
+IMAGES_PAR_COMPTE_MAX = 5000  # fichiers : sans cela, des millions de « PNG » de 9 octets passeraient sous le quota d'octets
 IMAGES_PAR_NOTE_MAX = 8  # = MAX_NOTE_IMAGES côté NeuraDesk
 IMAGES_DEMANDE_MAX = 400  # noms par demande « lesquelles manquent »
 IMAGE_NOM_RE = re.compile(r"[0-9a-f]{16}\.png")
@@ -220,8 +221,12 @@ class Base:
     # --- images de notes : propres à UN compte, jamais dédupliquées entre comptes ---
 
     def images_manquantes(self, proprietaire, noms):
+        if not noms:
+            return []
         with VERROU:
-            presentes = {n for (n,) in self.cx.execute("SELECT nom FROM images WHERE proprietaire = ?", (proprietaire,))}
+            marques = ",".join("?" * len(noms))
+            presentes = {n for (n,) in self.cx.execute(
+                "SELECT nom FROM images WHERE proprietaire = ? AND nom IN (%s)" % marques, (proprietaire, *noms))}
         return [n for n in noms if n not in presentes]
 
     def ecrire_image(self, proprietaire, nom, octets):
@@ -229,9 +234,9 @@ class Base:
         with VERROU:
             if self.cx.execute("SELECT 1 FROM images WHERE proprietaire = ? AND nom = ?", (proprietaire, nom)).fetchone():
                 return True
-            total = self.cx.execute("SELECT COALESCE(SUM(LENGTH(octets)), 0) FROM images WHERE proprietaire = ?",
-                                    (proprietaire,)).fetchone()[0]
-            if total + len(octets) > IMAGES_OCTETS_MAX:
+            total, nombre = self.cx.execute("SELECT COALESCE(SUM(LENGTH(octets)), 0), COUNT(*) FROM images WHERE proprietaire = ?",
+                                            (proprietaire,)).fetchone()
+            if total + len(octets) > IMAGES_OCTETS_MAX or nombre >= IMAGES_PAR_COMPTE_MAX:
                 return False
             self.cx.execute("INSERT INTO images (proprietaire, nom, octets) VALUES (?, ?, ?)", (proprietaire, nom, octets))
             self.cx.commit()
@@ -546,14 +551,19 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             if len(octets) != longueur or not octets.startswith(PNG_SIGNATURE):
                 return self.repondre(400, {"erreur": "png"})
             if not base.ecrire_image(proprietaire, nom, octets):
-                return self.repondre(400, {"erreur": "quota"})
+                return self.repondre(507, {"erreur": "quota"})
             self.repondre(200, {"ok": True})
 
         def servir_une_image(self, nom):
             proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
             if proprietaire is None:
                 return self.repondre(401, {"erreur": "jeton"})
-            octets = base.lire_image(proprietaire, nom)
+            if not self.server.envois_d_images.acquire(blocking=False):  # même plafond que PUT : 12 Mo en mémoire par lecture
+                return self.repondre(503, {"erreur": "occupe"})
+            try:
+                octets = base.lire_image(proprietaire, nom)
+            finally:
+                self.server.envois_d_images.release()
             if octets is None:
                 return self.repondre(404, {"erreur": "absente"})
             self.send_response(200)

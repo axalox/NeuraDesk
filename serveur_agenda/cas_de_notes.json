@@ -69,7 +69,8 @@
   },
   "limites": {
     "note_octets_max": 32768,
-    "notes_max": 1500
+    "notes_max": 1500,
+    "image_octets_max": 12582912
   },
   "tombe": {
     "canonique": "{}",

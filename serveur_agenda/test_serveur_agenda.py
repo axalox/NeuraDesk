@@ -281,6 +281,7 @@ class OctetsEtTombes(unittest.TestCase):
         import json
         cas = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cas_de_notes.json"), encoding="utf-8"))
         self.assertEqual((s.NOTE_MAX, s.NOTES_MAX), (cas["limites"]["note_octets_max"], cas["limites"]["notes_max"]))
+        self.assertEqual(s.IMAGE_MAX, cas["limites"]["image_octets_max"])
 
     def test_la_taille_se_mesure_en_octets_pas_en_caracteres(self):
         b = self.base()
@@ -729,9 +730,17 @@ class ImagesDeNotes(unittest.TestCase):
         self.addCleanup(setattr, s, "IMAGES_OCTETS_MAX", ancien)
         s.IMAGES_OCTETS_MAX = len(PNG) + 10
         self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)
-        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.anne, PNG)[0], 400)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.anne, PNG)[0], 507)
         self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)  # déjà là : toujours bon
         self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.bob, PNG)[0], 200)  # le quota est PAR compte
+
+    def test_le_nombre_d_images_par_compte_est_borne_meme_si_elles_sont_minuscules(self):
+        ancien = s.IMAGES_PAR_COMPTE_MAX
+        self.addCleanup(setattr, s, "IMAGES_PAR_COMPTE_MAX", ancien)
+        s.IMAGES_PAR_COMPTE_MAX = 2
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/0000000000000001.png", self.anne, PNG)[0], 200)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.anne, PNG)[0], 507)
 
     def test_un_nom_deja_pose_ne_change_jamais(self):
         self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)

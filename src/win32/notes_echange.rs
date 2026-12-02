@@ -877,6 +877,7 @@ mod tests {
         let l = &cas_partages()["limites"];
         assert_eq!(NOTE_JSON_MAX as u64, l["note_octets_max"].as_u64().unwrap());
         assert_eq!(NOTES_MAX as u64, l["notes_max"].as_u64().unwrap());
+        assert_eq!(crate::win32::notes_sync::IMAGE_OCTETS_MAX as u64, l["image_octets_max"].as_u64().unwrap());
     }
 
     #[test]

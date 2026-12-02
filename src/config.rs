@@ -7174,6 +7174,14 @@ fn regenerate_note_thumbnail(images_dir: &std::path::Path, file: &str, thumb_pat
 /// `panic = "abort"` + mémoire pleine = l'application meurt. Contrôlé sur l'EN-TÊTE du PNG, avant tout décodage.
 pub(crate) const IMAGE_PIXELS_MAX: u64 = 40_000_000;
 
+/// Taille (octets) du fichier pleine résolution, lue dans les métadonnées : sans lire le fichier.
+pub(crate) fn note_image_octets(file: &str) -> Option<u64> {
+    if !is_valid_note_image_file_name(file) {
+        return None;
+    }
+    fs::metadata(notes_images_dir()?.join(file)).ok().filter(|m| m.is_file()).map(|m| m.len())
+}
+
 /// Le fichier pleine résolution de cette image de note est-il sur le disque ?
 pub(crate) fn note_image_presente(file: &str) -> bool {
     is_valid_note_image_file_name(file) && notes_images_dir().is_some_and(|d| d.join(file).is_file())
@@ -7428,7 +7436,8 @@ pub fn save_notes(notes: &[Note]) {
         if let Ok(read_dir) = fs::read_dir(&images_dir) {
             for entry in read_dir.flatten() {
                 let name = entry.file_name();
-                if !kept.contains(name.to_string_lossy().as_ref()) {
+                // `.part` : une image reçue en cours d'écriture (voir `enregistrer_une_image_recue`).
+                if !kept.contains(name.to_string_lossy().as_ref()) && !name.to_string_lossy().ends_with(".part") {
                     let _ = fs::remove_file(entry.path());
                 }
             }
@@ -8350,4 +8359,52 @@ pub fn load_harmonie_barres() -> Option<String> {
 
 pub fn save_harmonie_barres(contenu: &str) {
     write_config("harmonie_barres.txt", contenu.to_string());
+}
+
+#[cfg(test)]
+mod tests_images_recues {
+    use super::*;
+
+    /// L'en-tête d'un PNG (signature + IHDR) avec ces dimensions : suffit à `dimensions_du_png`, jamais décodé.
+    fn entete(largeur: u32, hauteur: u32) -> Vec<u8> {
+        let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        v.extend(largeur.to_be_bytes());
+        v.extend(hauteur.to_be_bytes());
+        v
+    }
+
+    #[test]
+    fn les_dimensions_se_lisent_dans_l_en_tete_sans_rien_decoder() {
+        assert_eq!(dimensions_du_png(&entete(30, 20)), Some((30, 20)));
+        assert_eq!(dimensions_du_png(&entete(30, 20)[..23]), None, "tronqué");
+        assert_eq!(dimensions_du_png(b"GIF89a-----------------------------"), None);
+        let mut sans_ihdr = entete(1, 1);
+        sans_ihdr[12] = b'X';
+        assert_eq!(dimensions_du_png(&sans_ihdr), None);
+    }
+
+    /// Chaque refus a lieu AVANT toute écriture : ce test ne touche jamais au dossier des images de l'utilisateur.
+    #[test]
+    fn une_image_recue_mal_nommee_trop_grande_ou_pas_png_est_refusee_avant_d_ecrire() {
+        let bon = "0123456789abcdef.png";
+        assert!(enregistrer_une_image_recue("../../x.png", &entete(1, 1)).is_err(), "traversée de chemin");
+        assert!(enregistrer_une_image_recue("0123456789ABCDEF.png", &entete(1, 1)).is_err(), "majuscules");
+        assert!(enregistrer_une_image_recue(bon, b"GIF89a").is_err(), "pas un PNG");
+        assert!(enregistrer_une_image_recue(bon, &entete(0, 10)).is_err(), "largeur nulle");
+        assert!(enregistrer_une_image_recue(bon, &entete(7000, 7000)).is_err(), "49 Mpx : bombe de décompression");
+        assert!(enregistrer_une_image_recue(bon, &entete(u32::MAX, u32::MAX)).is_err(), "le produit ne déborde pas");
+    }
+
+    #[test]
+    fn une_image_dont_le_fichier_manque_reste_dans_la_note_avec_une_miniature_vide() {
+        let ligne: toml::Value = toml::from_str("file = \"0123456789abcdef.png\"\nwidth = 30\nheight = 20").unwrap();
+        let dossier = std::env::temp_dir().join("neuradesk-test-images-absentes");
+        let _ = fs::create_dir_all(&dossier);
+        let image = load_note_image_row(&ligne, Some(&dossier)).expect("omise = disparue de la note, puis des autres appareils");
+        assert_eq!((image.file.as_str(), image.width, image.height), ("0123456789abcdef.png", 30, 20));
+        assert!(image.thumb_data_uri.is_empty());
+        // Un nom invalide, lui, est écarté (jamais joint à un chemin).
+        let mauvaise: toml::Value = toml::from_str("file = \"../x.png\"\nwidth = 1\nheight = 1").unwrap();
+        assert!(load_note_image_row(&mauvaise, Some(&dossier)).is_none());
+    }
 }
