@@ -355,12 +355,29 @@ const tournerUneImage = (id, fichier, horaire) => poserUneImage(
   (prete) => N.remplacerImage(nt.objets, id, fichier, prete, Date.now()),
   "Image non tournée");
 
-function boutonAjouterImage(ancien) {
+/**
+ * Nouvelle note (`ancien` absent) : le texte est d'abord ENREGISTRÉ comme note (une image n'existe que dans une note), puis la feuille
+ * reste ouverte sur cette note et l'image s'y ajoute. Texte vide : refusé avant tout, comme « Enregistrer ».
+ */
+function creerPourAjouterUneImage(champ) {
+  const resultat = N.creerNote(nt.objets, champ.value, Date.now());
+  if (resultat.erreur) {
+    maj({ erreur: REFUS[resultat.erreur] ?? "Action refusée." });
+    return null;
+  }
+  const id = Object.keys(resultat.objets).find((k) => !(k in nt.objets));
+  maj({ objets: resultat.objets, selection: id, erreur: "" }, true);
+  return id;
+}
+
+function boutonAjouterImage(ancien, champ) {
   const choix = h("input", { type: "file", accept: "image/*", class: "cache", "aria-label": "Choisir une image" });
   choix.addEventListener("change", () => {
     const fichier = choix.files && choix.files[0];
     choix.value = "";
-    if (fichier) void ajouterUneImage(ancien.id, fichier);
+    if (!fichier) return;
+    const id = ancien ? ancien.id : creerPourAjouterUneImage(champ);
+    if (id) void ajouterUneImage(id, fichier);
   });
   return h("div", {}, choix, bouton(nt.imageEnCours ? "Envoi de l'image…" : "Ajouter une image", () => choix.click(), ""));
 }
@@ -382,7 +399,7 @@ function feuilleDeNote() {
       h("h2", {}, nouvelle ? "Nouvelle note" : "Modifier la note"),
       champ,
       imagesDeLaNote(ancien),
-      ancien && boutonAjouterImage(ancien),
+      boutonAjouterImage(ancien, champ),
       nt.erreur && h("p", { class: "erreur", role: "alert" }, nt.erreur),
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, "Enregistrer"), bouton("Fermer", () => maj({ selection: null, erreur: "" }))),
       ancien && h("div", { class: "actions" },
