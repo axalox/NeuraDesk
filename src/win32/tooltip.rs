@@ -417,8 +417,8 @@ impl TooltipWindow {
         };
 
         let (mon_x, mon_y, mon_w, mon_h) = monitor_bounds((ix + iw * 0.5) as i32, (iy + ih * 0.5) as i32);
-        box_x = box_x.clamp(mon_x as f32, (mon_x + mon_w) as f32 - box_w);
-        box_y = box_y.clamp(mon_y as f32, (mon_y + mon_h) as f32 - box_h);
+        box_x = ramener_dans_ecran(box_x, mon_x as f32, mon_w as f32, box_w);
+        box_y = ramener_dans_ecran(box_y, mon_y as f32, mon_h as f32, box_h);
 
         let width = (box_w.round() as u32).max(1);
         let height = (box_h.round() as u32).max(1);
@@ -683,11 +683,27 @@ unsafe extern "system" fn tooltip_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// Ramène le bord d'une infobulle dans le moniteur. ⛔ `f32::clamp` PANIQUE si `min > max` : une
+/// infobulle plus large que l'écran (l'URL d'un lien de note dans son `title`) donnait `max < min`, et
+/// comme `panic = "abort"` l'application mourait. Trop grande, elle se cale sur le bord d'origine.
+fn ramener_dans_ecran(pos: f32, origine: f32, taille_ecran: f32, taille_boite: f32) -> f32 {
+    let max = (origine + taille_ecran - taille_boite).max(origine);
+    pos.clamp(origine, max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const RECT: [i32; 4] = [100, 200, 160, 40];
+
+    #[test]
+    fn une_infobulle_plus_large_que_l_ecran_ne_fait_pas_paniquer() {
+        // 3840 de large, boîte de 3854 : l'ancien `clamp(0, -14)` paniquait.
+        assert_eq!(ramener_dans_ecran(-7.0, 0.0, 3840.0, 3854.0), 0.0);
+        assert_eq!(ramener_dans_ecran(500.0, 0.0, 3840.0, 300.0), 500.0);
+        assert_eq!(ramener_dans_ecran(3700.0, 0.0, 3840.0, 300.0), 3540.0);
+    }
 
     /// Le défaut mesuré le 2026-11-11 : une infobulle immobile doit garder son
     /// fond, sinon chaque fond neuf impose un redessin et un `Present` (~6 ms
