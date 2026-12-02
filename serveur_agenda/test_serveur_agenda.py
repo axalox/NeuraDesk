@@ -17,6 +17,14 @@ def obj(n, modifie, auteur, texte, supprime=False):
 
 
 class T(unittest.TestCase):
+    def test_vecteurs_partages_avec_rust_et_le_client_web(self):
+        import json
+        with open(os.path.join(os.path.dirname(__file__), "cas_de_fusion.json"), encoding="utf-8") as f:
+            cas = json.load(f)
+        for c in cas["empreintes"]:
+            self.assertEqual(s.canonique(c["donnees"]), c["canonique"])
+            self.assertEqual("%016x" % s.fnv1a(c["canonique"].encode("utf-8")), c["empreinte"])
+
     def base(self):
         return s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
 
@@ -70,6 +78,49 @@ class T(unittest.TestCase):
         b = self.base()
         s.traiter(b, {"objets": [obj(1, 10, "anne", "pain")]})
         self.assertEqual(s.traiter(b, {"objets": []}), {"objets": [], "voulus": []})
+
+
+class Pwa(unittest.TestCase):
+    """L'appli web : fichiers publics en liste blanche, l'échange reste protégé par le jeton."""
+
+    def setUp(self):
+        import http.client
+        import threading
+        self.http = http.client
+        self.dossier = tempfile.mkdtemp()
+        with open(os.path.join(self.dossier, "index.html"), "w", encoding="utf-8") as f:
+            f.write("<!doctype html>")
+        with open(os.path.join(self.dossier, "secret.txt"), "w", encoding="utf-8") as f:
+            f.write("non")
+        base = s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
+        self.serveur = s.ThreadingHTTPServer(("127.0.0.1", 0), s.fabriquer_le_gestionnaire(base, "j" * 20, self.dossier))
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+        self.addCleanup(self.serveur.server_close)
+        self.addCleanup(self.serveur.shutdown)
+
+    def get(self, chemin):
+        cx = self.http.HTTPConnection("127.0.0.1", self.serveur.server_address[1], timeout=5)
+        cx.request("GET", chemin)
+        r = cx.getresponse()
+        return r.status, r.getheader("Content-Security-Policy"), r.read()
+
+    def test_la_page_est_servie_sans_jeton_avec_une_csp(self):
+        for chemin in ("/", "/index.html?x=1"):
+            code, csp, corps = self.get(chemin)
+            self.assertEqual((code, corps), (200, b"<!doctype html>"))
+            self.assertIn("script-src 'self'", csp)
+
+    def test_hors_liste_blanche_rien_n_est_servi(self):
+        for chemin in ("/secret.txt", "/../serveur_agenda.py", "/%2e%2e/serveur_agenda.py", "/app.js/../secret.txt"):
+            self.assertEqual(self.get(chemin)[0], 404, chemin)
+
+    def test_un_fichier_absent_est_un_404_pas_une_panne(self):
+        self.assertEqual(self.get("/app.js")[0], 404)
+
+    def test_l_echange_demande_toujours_le_jeton(self):
+        cx = self.http.HTTPConnection("127.0.0.1", self.serveur.server_address[1], timeout=5)
+        cx.request("POST", "/v1/echanger", body=b"{}", headers={"Content-Length": "2"})
+        self.assertEqual(cx.getresponse().status, 401)
 
 
 if __name__ == "__main__":

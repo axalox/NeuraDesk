@@ -1,0 +1,20 @@
+{
+  "commentaire": "Vecteurs lus par pwa/test_agenda.mjs ET test_serveur_agenda.py. Le premier est celui de src/win32/agenda_echange.rs (l_empreinte_d_un_contenu_accentue_est_celle_du_serveur_python).",
+  "empreintes": [
+    {
+      "donnees": {
+        "texte": "œufs é \"x\"\n\t\u0001 日本",
+        "n": 3,
+        "b": [
+          1,
+          {
+            "z": null,
+            "a": true
+          }
+        ]
+      },
+      "canonique": "{\"b\":[1,{\"a\":true,\"z\":null}],\"n\":3,\"texte\":\"œufs é \\\"x\\\"\\n\\t\\u0001 日本\"}",
+      "empreinte": "62dfc4c40f2b927d"
+    }
+  ]
+}

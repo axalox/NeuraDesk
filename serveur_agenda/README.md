@@ -15,6 +15,7 @@ Le protocole est le même : le serveur n'est qu'un PC qui ne s'éteint jamais.
 ```sh
 sudo useradd --system --home /var/lib/agenda --create-home agenda
 sudo install -m 0644 serveur_agenda.py /opt/serveur_agenda.py
+sudo cp -r pwa /opt/pwa            # l'appli web du téléphone (facultatif, voir plus bas)
 sudo install -m 0644 agenda.service /etc/systemd/system/agenda.service
 sudo install -m 0600 /dev/null /etc/agenda.env
 echo "AGENDA_JETON=$(python3 -c 'import secrets;print(secrets.token_hex(24))')" | sudo tee /etc/agenda.env
@@ -43,10 +44,33 @@ EOF
 
 Chaque membre colle ce code dans **Calendriers → Partage → Rejoindre**.
 
+## Sur téléphone : l'appli web (PWA)
+
+Rien à installer depuis un magasin d'applications : le serveur sert une page que le téléphone
+« ajoute à l'écran d'accueil » (agenda, événements, répétitions, rappels à l'ouverture, mémos,
+commentaires, hors ligne). Elle parle au serveur par le MÊME protocole que les PC.
+
+1. **HTTPS** (obligatoire pour installer l'appli) : dans la console d'administration Tailscale,
+   activez *MagicDNS* et *HTTPS Certificates*, puis sur le LXC :
+   ```sh
+   sudo tailscale serve --bg --https=443 http://$(tailscale ip -4):8765
+   tailscale serve status        # affiche l'adresse https://<machine>.<réseau>.ts.net
+   ```
+2. **Chaque téléphone** a Tailscale installé et connecté (même réseau que le serveur).
+3. **Le lien d'invitation** est `https://<machine>.<réseau>.ts.net/#` suivi du code `NDAG1.…`
+   (voir plus haut) : l'ouvrir dans Chrome, saisir son prénom, puis menu ⋮ → *Ajouter à l'écran
+   d'accueil*. Le code reste après le `#` : il n'est jamais envoyé au serveur.
+4. Mise à jour de l'appli : recopier `pwa/` dans `/opt/pwa` ; les téléphones la prennent à la
+   prochaine ouverture en ligne.
+
+⚠️ Limite d'une appli web : les **rappels ne sonnent que quand l'appli est ouverte** (Android ne
+la réveille pas en arrière-plan). Les rappels fiables par téléphone demanderaient une appli native.
+
 ## Vérifier
 
 ```sh
-python3 -I test_serveur_agenda.py        # tests du serveur
+python3 -I test_serveur_agenda.py        # tests du serveur (et de la distribution de l'appli web)
+node pwa/test_agenda.mjs                 # tests du client web (Node 18+, sans dépendance)
 curl http://<adresse>:8765/v1/sante      # {"ok": true}
 ```
 

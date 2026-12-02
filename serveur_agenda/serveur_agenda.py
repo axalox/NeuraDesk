@@ -7,6 +7,10 @@ dans un fichier SQLite. Il n'a ni compte ni mot de passe par personne : un jeton
 (en-tête `Authorization: Bearer <jeton>`), le même pour toute la famille.
 
     AGENDA_JETON=... python3 serveur_agenda.py --ecoute 100.x.y.z [--port 8765] [--base agenda.sqlite3]
+                                               [--pwa dossier_de_l_appli_web]
+
+Il sert aussi l'APPLI WEB installable (dossier `pwa/`, voir le README) : ses fichiers sont publics
+(aucune donnée), seul `POST /v1/echanger` demande le jeton.
 
 ⚠️ Écoutez sur l'adresse Tailscale du LXC (--ecoute), PAS sur 0.0.0.0 : Tailscale chiffre le
 transport, ce service parle HTTP simple.
@@ -26,6 +30,20 @@ CORPS_MAX = 8 * 1024 * 1024
 TEXTE_MAX = 4000
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 GENRES = ("calendrier", "evenement", "commentaire", "memo")
+# L'appli web : SEULS ces chemins sont servis (liste blanche, pas de chemin libre → pas de traversée).
+PAGES_PWA = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/agenda.js": ("agenda.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+    "/icone-192.png": ("icone-192.png", "image/png"),
+    "/icone-512.png": ("icone-512.png", "image/png"),
+}
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 VERROU = threading.Lock()
 
 
@@ -158,7 +176,7 @@ def traiter(base, requete):
         return {"objets": a_envoyer[:OBJETS_MAX], "voulus": voulus[:OBJETS_MAX]}
 
 
-def fabriquer_le_gestionnaire(base, jeton):
+def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
     class Gestionnaire(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"  # Connection: close
         timeout = 15
@@ -196,8 +214,28 @@ def fabriquer_le_gestionnaire(base, jeton):
                 return self.repondre(400, {"erreur": str(e) or "json"})
             self.repondre(200, reponse)
 
+        def servir_la_pwa(self, chemin):
+            nom, genre = PAGES_PWA[chemin]
+            try:
+                with open(os.path.join(dossier_pwa, nom), "rb") as f:
+                    octets = f.read()
+            except OSError:
+                return self.repondre(404, {"erreur": "absent"})
+            self.send_response(200)
+            self.send_header("Content-Type", genre)
+            self.send_header("Content-Length", str(len(octets)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(octets)
+
         def do_GET(self):
-            self.repondre(200 if self.path == "/v1/sante" else 404, {"ok": True})
+            chemin = self.path.split("?", 1)[0].split("#", 1)[0]
+            if dossier_pwa and chemin in PAGES_PWA:
+                return self.servir_la_pwa(chemin)
+            self.repondre(200 if chemin == "/v1/sante" else 404, {"ok": True})
 
     return Gestionnaire
 
@@ -207,12 +245,15 @@ def main():
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--ecoute", default="127.0.0.1", help="adresse d'écoute (celle de Tailscale)")
     p.add_argument("--base", default="agenda.sqlite3")
+    p.add_argument("--pwa", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "pwa"),
+                   help="dossier de l'appli web (absent : elle n'est pas servie)")
     a = p.parse_args()
     jeton = os.environ.get("AGENDA_JETON", "")
     if len(jeton) < 16:
         sys.exit("AGENDA_JETON absent ou trop court (16 caractères au moins)")
     base = Base(a.base)
-    ThreadingHTTPServer((a.ecoute, a.port), fabriquer_le_gestionnaire(base, jeton)).serve_forever()
+    dossier_pwa = a.pwa if os.path.isdir(a.pwa) else None
+    ThreadingHTTPServer((a.ecoute, a.port), fabriquer_le_gestionnaire(base, jeton, dossier_pwa)).serve_forever()
 
 
 if __name__ == "__main__":

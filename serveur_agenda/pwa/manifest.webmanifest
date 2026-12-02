@@ -1,0 +1,16 @@
+{
+  "name": "Agenda partagé",
+  "short_name": "Agenda",
+  "description": "L'agenda de la famille, synchronisé avec NeuraDesk",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1c2230",
+  "theme_color": "#1c2230",
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
