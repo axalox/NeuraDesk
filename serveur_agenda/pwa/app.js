@@ -1,6 +1,9 @@
 // L'interface de l'agenda partagé (téléphone). Tout le texte entre par `textContent` : jamais de
 // `innerHTML` (un titre d'événement est une donnée d'un autre membre, pas du code).
 import * as A from "./agenda.js";
+import { bouton, h } from "./dom.js";
+import * as N from "./notes.js";
+import * as Notes from "./notes_ui.js";
 
 const CLE = "ndag1";
 const SYNCHRO_MS = 60_000;
@@ -26,7 +29,8 @@ const NAVIGATION = ["formulaire", "detail", "onglet", "invitation"];
 function charger() {
   let enregistre = {};
   try {
-    enregistre = JSON.parse(localStorage.getItem(CLE) ?? "{}");
+    const lu = JSON.parse(localStorage.getItem(CLE) ?? "{}");
+    enregistre = lu !== null && typeof lu === "object" ? lu : {};
   } catch {
     enregistre = {};
   }
@@ -91,22 +95,6 @@ async function synchroniser() {
 
 // ───────────────────────────── petits outils de DOM ─────────────────────────────
 
-function h(tag, attrs = {}, ...enfants) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === false || v === null || v === undefined) continue;
-    if (k === "cle") el.dataset.k = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "couleur") el.style.setProperty("--couleur", v);
-    else if (k === "value") el.value = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const e of enfants.flat(Infinity)) if (e !== null && e !== undefined && e !== false) el.append(e);
-  return el;
-}
-
-const bouton = (texte, onclick, classe = "") => h("button", { type: "button", class: classe, onclick }, texte);
 const dateLongue = (jour) => {
   const [a, m, j] = A.texteDe(jour).split("-").map(Number);
   return `${JOURS[A.jourDeSemaine(jour)]} ${j} ${MOIS[m - 1]} ${a}`;
@@ -128,23 +116,33 @@ const visible = (objet) => !etat.masques.has(objet.calendrier);
 // ───────────────────────────── écrans ─────────────────────────────
 
 function ecranInvitation() {
-  const code = etat.invitation ? null : h("input", { cle: "code", type: "text", placeholder: "NDAG1.…", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+  const code = etat.invitation ? null : h("input", { cle: "code", type: "text", placeholder: "NDAG1.… ou NDNT1.…", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
   const nom = h("input", { cle: "nom", type: "text", placeholder: "Votre prénom", maxlength: "60", value: etat.nom });
   const valider = () => {
+    // Le code des NOTES (jeton personnel) : pas de prénom, et jamais mélangé avec le jeton du groupe.
+    const notes = code ? N.lireInvitation(code.value) : null;
+    if (notes) {
+      if (Notes.notesConfigurees() && Notes.jetonDesNotes() !== notes.jeton && !Notes.confirmerLeDepart("Ce code remplace le compte de notes déjà enregistré sur ce téléphone.")) return undefined;
+      Notes.rejoindreNotes(notes.jeton);
+      maj({ onglet: "notes", invitation: "", erreur: "" });
+      Notes.demarrerNotes();
+      return undefined;
+    }
     const jeton = etat.invitation || A.lireInvitation(code.value)?.jeton;
     const prenom = nom.value.trim();
     if (!jeton) return maj({ erreur: "Ce code d'invitation n'est pas valide." });
     if (!prenom) return maj({ erreur: "Indiquez votre prénom." });
-    maj({ jeton, nom: prenom, invitation: "", erreur: "" }, true);
+    maj({ jeton, nom: prenom, invitation: "", erreur: "", onglet: "agenda" }, true);
     demarrer();
     return undefined;
   };
   return h("section", { class: "carte" },
-    h("h1", {}, "Agenda partagé"),
-    h("p", {}, etat.invitation ? "Invitation reçue. Indiquez votre prénom : il signe vos modifications." : "Collez le code d'invitation reçu (celui de NeuraDesk), puis votre prénom : il signe vos modifications."),
+    h("h1", {}, "Agenda et notes"),
+    h("p", {}, etat.invitation ? "Invitation reçue. Indiquez votre prénom : il signe vos modifications." : "Collez le code d'invitation reçu de NeuraDesk : « NDAG1… » pour l'agenda partagé (avec votre prénom, qui signe vos modifications), « NDNT1… » pour vos notes privées (sans prénom)."),
     code && h("label", {}, "Code d'invitation", code),
-    h("label", {}, "Prénom", nom),
+    h("label", {}, "Prénom (agenda)", nom),
     bouton("Rejoindre", valider, "principal"),
+    Notes.notesConfigurees() && bouton("Annuler", () => maj({ invitation: "", erreur: "", onglet: "notes" })),
     etat.erreur && h("p", { class: "erreur", role: "alert" }, etat.erreur));
 }
 
@@ -338,17 +336,22 @@ function formulaireEvenement() {
 
 function ecranPrincipal() {
   const onglet = (id, texte) => bouton(texte, () => maj({ onglet: id }), etat.onglet === id ? "actif" : "");
+  const enNotes = etat.onglet === "notes";
+  const agendaPret = Boolean(etat.jeton && etat.nom);
+  // Un onglet d'agenda sans invitation d'agenda montre la même carte d'invitation (le téléphone peut n'avoir que les notes).
+  const corps = enNotes ? Notes.ecranNotes()
+    : !agendaPret ? ecranInvitation()
+      : [etat.erreur && !etat.formulaire && h("p", { class: "erreur", role: "alert" }, etat.erreur), filtres(),
+        etat.onglet === "agenda" ? [selecteurDeVue(), vueAgenda()] : ecranMemos()];
   return h("div", { class: "appli" },
     h("header", {},
-      h("h1", {}, "Agenda"),
-      h("span", { class: "statut" }, etat.enCours ? "Synchronisation…" : etat.statut),
-      bouton("⟳", () => void synchroniser(), "icone")),
-    etat.erreur && !etat.formulaire && h("p", { class: "erreur", role: "alert" }, etat.erreur),
-    filtres(),
-    etat.onglet === "agenda" ? [selecteurDeVue(), vueAgenda()] : ecranMemos(),
-    h("nav", {}, onglet("agenda", "Agenda"), onglet("memos", "Mémos")),
-    etat.onglet === "agenda" && h("button", { type: "button", class: "plus", "aria-label": "Nouvel événement", onclick: () => maj({ formulaire: { debut: A.texteDe(etat.jour), calendrier: calendriers().find(visible)?.id } }) }, "+"),
-    ficheEvenement(), formulaireEvenement());
+      h("h1", {}, enNotes ? "Notes" : "Agenda"),
+      h("span", { class: "statut" }, enNotes ? Notes.statutNotes() : etat.enCours ? "Synchronisation…" : etat.statut),
+      bouton("⟳", () => void (enNotes ? Notes.synchroniserNotes() : synchroniser()), "icone")),
+    corps,
+    h("nav", {}, onglet("agenda", "Agenda"), onglet("memos", "Mémos"), onglet("notes", "Notes")),
+    agendaPret && etat.onglet === "agenda" && h("button", { type: "button", class: "plus", "aria-label": "Nouvel événement", onclick: () => maj({ formulaire: { debut: A.texteDe(etat.jour), calendrier: calendriers().find(visible)?.id } }) }, "+"),
+    agendaPret && ficheEvenement(), agendaPret && formulaireEvenement());
 }
 
 function restaurerLesSaisies() {
@@ -368,7 +371,8 @@ function dessiner() {
   const defilement = racine.querySelector(".appli")?.scrollTop ?? 0;
   const actif = document.activeElement?.dataset?.k;
   const curseur = document.activeElement?.selectionStart ?? null;
-  racine.replaceChildren(etat.jeton && etat.nom ? ecranPrincipal() : ecranInvitation());
+  const accueil = etat.invitation || !(etat.jeton && etat.nom || Notes.notesConfigurees());
+  racine.replaceChildren(accueil ? ecranInvitation() : ecranPrincipal());
   restaurerLesSaisies();
   const appli = racine.querySelector(".appli");
   if (appli) appli.scrollTop = defilement;
@@ -400,24 +404,44 @@ function demarrer() {
   minuteurSynchro = setInterval(() => document.visibilityState === "visible" && void synchroniser(), SYNCHRO_MS);
 }
 
-/** Un lien `https://…/#NDAG1.…` suffit à rejoindre (le fragment ne part JAMAIS vers le serveur). */
+/** Un lien `https://…/#NDAG1.…` ou `#NDNT1.…` suffit à rejoindre (le fragment ne part JAMAIS vers le serveur). */
 function inviterDepuisLeLien() {
-  let inv = null;
+  let texte = "";
   try {
-    inv = A.lireInvitation(decodeURIComponent(location.hash.slice(1)));
+    texte = decodeURIComponent(location.hash.slice(1));
   } catch {
-    inv = null; // un `#%E0` mal formé ne doit pas laisser la page blanche
+    return; // un `#%E0` mal formé ne doit pas laisser la page blanche
   }
-  if (!inv) return;
+  const notes = N.lireInvitation(texte);
+  const inv = notes ? null : A.lireInvitation(texte);
+  if (!notes && !inv) return;
   history.replaceState(null, "", location.pathname);
+  if (notes) {
+    // Un lien reçu d'un tiers peut rattacher ce téléphone à SON compte : toujours demander, même sans compte existant.
+    const ok = Notes.notesConfigurees() && Notes.jetonDesNotes() !== notes.jeton
+      ? Notes.confirmerLeDepart("Ce lien remplace le compte de notes déjà enregistré sur ce téléphone.")
+      : Notes.notesConfigurees() || confirm("Relier ce téléphone à un compte de notes privées ? Faites-le seulement si ce lien vient de votre propre serveur : tout ce que vous écrirez ensuite y sera envoyé.");
+    if (!ok) return;
+    Notes.rejoindreNotes(notes.jeton);
+    etat = { ...etat, onglet: "notes" };
+    return;
+  }
   if (etat.jeton && etat.jeton !== inv.jeton && !confirm("Ce lien remplace l'invitation déjà enregistrée sur ce téléphone. Continuer ?")) return;
   etat = etat.nom ? { ...etat, jeton: inv.jeton } : { ...etat, invitation: inv.jeton };
   sauver();
 }
 
+Notes.lier({ redessiner: dessiner, oublierLesSaisies: () => { saisies = {}; } });
+// Un téléphone qui n'a que les notes s'ouvre sur les notes.
+if (!(etat.jeton && etat.nom) && Notes.notesConfigurees()) etat = { ...etat, onglet: "notes" };
 inviterDepuisLeLien();
 dessiner();
 if (etat.jeton && etat.nom) demarrer();
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void synchroniser());
-window.addEventListener("online", () => void synchroniser());
+if (Notes.notesConfigurees()) Notes.demarrerNotes();
+const toutSynchroniser = () => {
+  void synchroniser();
+  void Notes.synchroniserNotes();
+};
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && toutSynchroniser());
+window.addEventListener("online", toutSynchroniser);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -1,7 +1,7 @@
 // Hors ligne : l'appli (ses fichiers) est gardée en cache ; l'échange avec le serveur ne l'est JAMAIS
 // (les données de l'agenda vivent dans le stockage de la page, pas ici).
-const CACHE = "agenda-v1";
-const FICHIERS = ["/", "/app.js", "/agenda.js", "/style.css", "/manifest.webmanifest", "/icone-192.png", "/icone-512.png"];
+const CACHE = "agenda-v2";
+const FICHIERS = ["/", "/app.js", "/agenda.js", "/notes.js", "/notes_ui.js", "/dom.js", "/style.css", "/manifest.webmanifest", "/icone-192.png", "/icone-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(FICHIERS.map((f) => c.add(f)))).then(() => self.skipWaiting()));

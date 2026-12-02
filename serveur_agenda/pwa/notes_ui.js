@@ -1,0 +1,254 @@
+// L'interface des notes privées (téléphone). Son état est À PART de celui de l'agenda (app.js) : clé de stockage,
+// jeton, synchro et indicateur « en cours » séparés — un gros stock de notes ne peut pas faire échouer l'enregistrement
+// de l'agenda, et les deux échanges ne se bloquent pas.
+// Tout le texte entre par `textContent` (voir dom.js) : une note n'est jamais du HTML.
+import { bouton, h } from "./dom.js";
+import * as N from "./notes.js";
+
+const CLE = "ndnt1";
+const SYNCHRO_MS = 60_000;
+const ERREURS = {
+  jeton: "Invitation refusée par le serveur.",
+  reseau: "Serveur injoignable (Tailscale connecté ?).",
+  quota: "Le serveur est plein pour vos notes (suppressions récentes comprises) : elles se libèrent après 90 jours.",
+  reponse: "Réponse inattendue du serveur.",
+};
+const REFUS = {
+  vide: "La note est vide.",
+  trop_long: `La note dépasse ${N.NOTE_CHARS_MAX} caractères.`,
+  trop_gros: "La note est trop volumineuse (caractères spéciaux).",
+  plein: "Trop de notes (suppressions récentes comprises) : le serveur n'en accepterait pas davantage.",
+  inconnue: "Cette note n'existe plus.",
+};
+/** `selection` : rien d'ouvert (`null`), une nouvelle note, ou l'identifiant d'une note ouverte. */
+const NOUVELLE = "nouvelle";
+
+/** Les liens avec app.js (qui possède le redessin et les saisies en cours), posés par `lier`. */
+let liens = { redessiner() {}, oublierLesSaisies() {} };
+let minuteur = null;
+let aResynchroniser = false;
+/** Change à chaque changement de compte : un échange parti avec l'ancien compte ne doit RIEN appliquer au nouveau. */
+let generation = 0;
+
+/** L'état change par REMPLACEMENT (`maj`), jamais par mutation. */
+let nt = charger();
+
+function charger() {
+  let enregistre = {};
+  try {
+    const lu = JSON.parse(localStorage.getItem(CLE) ?? "{}");
+    enregistre = lu !== null && typeof lu === "object" ? lu : {}; // « null » enregistré : page blanche sinon
+  } catch {
+    enregistre = {};
+  }
+  return {
+    objets: N.fusionner({}, Object.values(enregistre.objets ?? {})),
+    jeton: N.jetonValide(enregistre.jeton) ? enregistre.jeton : "",
+    derniere: Number.isSafeInteger(enregistre.derniere) ? enregistre.derniere : 0,
+    selection: null, archivees: false, recherche: "",
+    statut: "", erreur: "", enCours: false,
+  };
+}
+
+function sauver() {
+  const { objets, jeton, derniere } = nt;
+  try {
+    localStorage.setItem(CLE, JSON.stringify({ objets, jeton, derniere }));
+  } catch {
+    // Le stockage d'un téléphone (~5 Mo) est plus petit que le pire cas (1500 notes de 24 Ko) : on le DIT.
+    nt = { ...nt, erreur: "Stockage du téléphone plein : les notes ne sont plus enregistrées sur cet appareil." };
+  }
+}
+
+/** `redessiner: false` : pour une mise à jour de fond (synchro) pendant qu'une feuille est ouverte — ne pas remplacer le DOM sous les doigts. */
+function maj(partiel, persister = false, redessiner = true) {
+  if ("selection" in partiel) liens.oublierLesSaisies();
+  nt = { ...nt, ...partiel };
+  if (persister) sauver();
+  if (redessiner) liens.redessiner();
+}
+
+/** Applique une modification du modèle (`{objets}` ou `{erreur}`), sauve, puis synchronise. */
+function appliquer(resultat, apres = {}) {
+  if (resultat.erreur) return maj({ erreur: REFUS[resultat.erreur] ?? "Action refusée." });
+  maj({ objets: resultat.objets, erreur: "", ...apres }, true);
+  void synchroniserNotes();
+  return undefined;
+}
+
+// ───────────────────────────── l'API pour app.js ─────────────────────────────
+
+export function lier(nouveaux) {
+  liens = nouveaux;
+}
+
+export const notesConfigurees = () => nt.jeton !== "";
+
+/**
+ * Demande confirmation avant de retirer les notes de CE téléphone (autre compte, ou « oublier »). ⛔ Dire la vérité :
+ * ce qui n'a pas encore atteint le serveur sera PERDU, pas « conservé sur le serveur ».
+ */
+export function confirmerLeDepart(raison) {
+  const perdues = N.nonEnvoyees(nt.objets, nt.derniere);
+  const sort = perdues > 0
+    ? `⚠️ ${perdues} modification(s) ou note(s) n'ont pas encore été envoyées au serveur et seront PERDUES. Ouvrez d'abord l'onglet Notes en ligne pour les synchroniser.`
+    : "Vos notes restent sur le serveur.";
+  return confirm(`${raison}\n\n${sort}\n\nContinuer ?`);
+}
+export const jetonDesNotes = () => nt.jeton;
+export const statutNotes = () => (nt.enCours ? "Synchronisation…" : nt.statut);
+
+/**
+ * Se relie à un compte. ⛔ Un AUTRE compte repart de zéro : les notes de la personne précédente ne doivent jamais être
+ * envoyées sur le compte de la suivante. (Le même compte garde ses notes.) Ne démarre pas la synchro : `demarrerNotes`.
+ */
+export function rejoindreNotes(jeton) {
+  generation += 1;
+  const memeCompte = nt.jeton === jeton;
+  liens.oublierLesSaisies();
+  nt = { ...nt, jeton, objets: memeCompte ? nt.objets : {}, derniere: memeCompte ? nt.derniere : 0, selection: null, erreur: "", statut: "", enCours: false };
+  sauver();
+}
+
+function oublierLeCompte() {
+  generation += 1;
+  clearInterval(minuteur);
+  minuteur = null;
+  nt = { ...nt, jeton: "", objets: {}, derniere: 0, selection: null, erreur: "", statut: "", enCours: false };
+  sauver();
+  liens.redessiner();
+}
+
+export function demarrerNotes() {
+  void synchroniserNotes();
+  clearInterval(minuteur);
+  minuteur = setInterval(() => document.visibilityState === "visible" && void synchroniserNotes(), SYNCHRO_MS);
+}
+
+const heure = () => new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+export async function synchroniserNotes() {
+  if (!nt.jeton) return;
+  if (nt.enCours) {
+    aResynchroniser = true;
+    return;
+  }
+  if (!navigator.onLine) return;
+  const monCompte = generation;
+  nt = { ...nt, enCours: true };
+  let recu;
+  try {
+    recu = { objets: await N.echanger(nt.objets, nt.jeton) };
+  } catch (e) {
+    // Un échec du second envoi (serveur plein…) rapporte quand même ce que le premier échange a reçu.
+    recu = { erreur: ERREURS[e?.message] ?? ERREURS.reponse, objets: e?.fusion };
+  }
+  if (monCompte !== generation) return; // le compte a changé pendant l'échange : rien de ceci ne le concerne
+  const surPlace = nt.selection === null; // une feuille ouverte n'est pas redessinée sous les doigts
+  // On fusionne dans l'état COURANT : ce qui a été saisi pendant l'échange ne doit pas disparaître.
+  if (recu.erreur) {
+    const recues = recu.objets ? { objets: N.fusionner(nt.objets, Object.values(recu.objets)) } : {};
+    maj({ ...recues, enCours: false, erreur: recu.erreur }, recu.objets !== undefined, surPlace);
+  } else {
+    // ⛔ Purge avec la date de l'échange PRÉCÉDENT : une tombe plus récente n'a pas forcément atteint le serveur.
+    const maintenant = Date.now();
+    const objets = N.purgerLesTombes(N.fusionner(nt.objets, Object.values(recu.objets)), maintenant, nt.derniere);
+    maj({ objets, derniere: maintenant, enCours: false, erreur: "", statut: "À jour à " + heure() }, true, surPlace);
+  }
+  if (aResynchroniser) {
+    aResynchroniser = false;
+    void synchroniserNotes();
+  }
+}
+
+// ───────────────────────────── écrans ─────────────────────────────
+
+function ecranRejoindre() {
+  const champ = h("input", { cle: "notes-code", type: "text", placeholder: "NDNT1.…", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+  const valider = () => {
+    const invitation = N.lireInvitation(champ.value);
+    if (!invitation) return maj({ erreur: "Ce code d'invitation n'est pas valide." });
+    rejoindreNotes(invitation.jeton);
+    demarrerNotes();
+    liens.redessiner();
+    return undefined;
+  };
+  return h("section", { class: "carte" },
+    h("h1", {}, "Notes privées"),
+    h("p", {}, "Collez le code « NDNT1… » de NeuraDesk (Notes → Synchronisation). Vos notes sont stockées sur le serveur, séparées de celles des autres personnes ; la personne qui administre ce serveur peut néanmoins les lire."),
+    h("label", {}, "Code d'invitation", champ),
+    bouton("Rejoindre", valider, "principal"),
+    nt.erreur && h("p", { class: "erreur", role: "alert" }, nt.erreur));
+}
+
+const premiereLigne = (texte) => texte.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+const dateCourte = (secondes) => new Date(secondes * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+
+function carteDeNote(o) {
+  const contenu = String(o.donnees.content);
+  const titre = premiereLigne(contenu);
+  const suite = contenu.slice(contenu.indexOf(titre) + titre.length).trim();
+  return h("button", { type: "button", class: "note-carte", onclick: () => maj({ selection: o.id, erreur: "" }) },
+    h("strong", {}, (o.donnees.pinned === true ? "📌 " : "") + titre),
+    suite && h("span", { class: "apercu" }, suite),
+    h("span", { class: "date" }, dateCourte(o.donnees.updated_at ?? 0)));
+}
+
+function listeDeNotes() {
+  // Les cartes se remplacent SEULES à chaque frappe de la recherche : redessiner tout l'écran couperait la saisie du clavier.
+  const cartes = () => {
+    const notes = N.notesAffichees(nt.objets, nt.archivees, nt.recherche);
+    return [notes.length === 0 && h("p", { class: "discret" }, nt.recherche ? "Aucune note ne correspond." : nt.archivees ? "Aucune note archivée." : "Aucune note."), notes.map(carteDeNote)];
+  };
+  const zone = h("div", { class: "cartes" }, cartes());
+  const filtrer = (ev) => {
+    nt = { ...nt, recherche: ev.target.value };
+    zone.replaceChildren(...h("div", {}, cartes()).childNodes);
+  };
+  const recherche = h("input", { cle: "notes-recherche", type: "search", placeholder: "Rechercher", value: nt.recherche, oninput: filtrer });
+  const onglet = (archivees, texte) => bouton(texte, () => maj({ archivees }), nt.archivees === archivees ? "actif" : "");
+  return h("section", { class: "liste" },
+    nt.erreur && nt.selection === null && h("p", { class: "erreur", role: "alert" }, nt.erreur),
+    recherche,
+    h("div", { class: "vues" }, onglet(false, "Notes"), onglet(true, "Archivées")),
+    zone,
+    bouton("Oublier ce compte sur ce téléphone", () => {
+      if (confirmerLeDepart("Retirer vos notes de ce téléphone ?")) oublierLeCompte();
+    }, "danger"));
+}
+
+function feuilleDeNote() {
+  if (nt.selection === null) return null;
+  const nouvelle = nt.selection === NOUVELLE;
+  const ancien = nouvelle ? null : nt.objets[nt.selection];
+  if (!nouvelle && !(ancien && !ancien.supprime)) return null; // supprimée ailleurs entre-temps
+  const champ = h("textarea", { cle: "note-texte", class: "note-texte", rows: "12", maxlength: String(N.NOTE_CHARS_MAX), placeholder: "Votre note…" }, ancien?.donnees.content ?? "");
+  const enregistrer = (ev) => {
+    ev.preventDefault();
+    const resultat = nouvelle ? N.creerNote(nt.objets, champ.value, Date.now()) : N.modifierNote(nt.objets, ancien.id, champ.value, Date.now());
+    appliquer(resultat, { selection: null });
+  };
+  const sur = (action, apres = {}) => () => appliquer(action(nt.objets, ancien.id, Date.now()), apres);
+  return h("div", { class: "voile", role: "dialog", "aria-modal": "true" },
+    h("form", { class: "feuille", onsubmit: enregistrer },
+      h("h2", {}, nouvelle ? "Nouvelle note" : "Modifier la note"),
+      champ,
+      nt.erreur && h("p", { class: "erreur", role: "alert" }, nt.erreur),
+      h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, "Enregistrer"), bouton("Fermer", () => maj({ selection: null, erreur: "" }))),
+      ancien && h("div", { class: "actions" },
+        bouton(ancien.donnees.pinned === true ? "Désépingler" : "Épingler", sur(N.basculerEpingle)),
+        bouton(ancien.donnees.archived === true ? "Désarchiver" : "Archiver", sur(N.basculerArchive, { selection: null })),
+        bouton("Supprimer", () => {
+          if (confirm("Supprimer cette note ?")) sur(N.supprimerNote, { selection: null })();
+        }, "danger"))));
+}
+
+/** L'onglet Notes : rend une liste d'éléments (la liste, le bouton « + », la feuille d'édition éventuelle). */
+export function ecranNotes() {
+  if (!nt.jeton) return [ecranRejoindre()];
+  return [
+    listeDeNotes(),
+    h("button", { type: "button", class: "plus", "aria-label": "Nouvelle note", onclick: () => maj({ selection: NOUVELLE, erreur: "" }) }, "+"),
+    feuilleDeNote(),
+  ];
+}

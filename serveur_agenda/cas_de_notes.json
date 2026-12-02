@@ -1,0 +1,66 @@
+{
+  "invitation": {
+    "code": "NDNT1.eyJqZXRvbiI6ImpqampqampqampqampqampqampqampqampqampqampqampqampqampqamoiLCJjaWJsZSI6InNlcnZldXItYWdlbmRhLnRzLm5ldDo4NzY1In0",
+    "jeton": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "cible": "serveur-agenda.ts.net:8765"
+  },
+  "donnees": [
+    {
+      "donnees": {
+        "content": "œufs é",
+        "pinned": true,
+        "archived": false,
+        "created_at": 1000,
+        "updated_at": 1000
+      },
+      "canonique": "{\"archived\":false,\"content\":\"œufs é\",\"created_at\":1000,\"pinned\":true,\"updated_at\":1000}",
+      "fnv": "e3b5bd96637b379c"
+    },
+    {
+      "donnees": {
+        "content": "pain 🥖 \"x\"\nligne\u0002",
+        "pinned": false,
+        "archived": true,
+        "created_at": 1700000000,
+        "updated_at": 1700000500,
+        "alarme": {
+          "date": [
+            2026,
+            12,
+            25
+          ],
+          "heure": [
+            8,
+            30
+          ],
+          "jours": 0
+        }
+      },
+      "canonique": "{\"alarme\":{\"date\":[2026,12,25],\"heure\":[8,30],\"jours\":0},\"archived\":true,\"content\":\"pain 🥖 \\\"x\\\"\\nligne\\u0002\",\"created_at\":1700000000,\"pinned\":false,\"updated_at\":1700000500}",
+      "fnv": "6dfe416a9a9bd6be"
+    }
+  ],
+  "objet_pwa": {
+    "id": "0123456789abcdef0123456789abcdef",
+    "genre": "note",
+    "calendrier": "",
+    "donnees": {
+      "content": "pain, œufs",
+      "pinned": false,
+      "archived": false,
+      "created_at": 1700000000,
+      "updated_at": 1700000000
+    },
+    "modifie": 1700000000123,
+    "supprime": false,
+    "auteur": ""
+  },
+  "limites": {
+    "note_octets_max": 32768,
+    "notes_max": 1500
+  },
+  "tombe": {
+    "canonique": "{}",
+    "fnv": "08f44b07b5901a25"
+  }
+}

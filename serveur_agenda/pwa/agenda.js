@@ -111,7 +111,24 @@ export function requete(objets) {
   return { objets: [], resume };
 }
 
-export const requeteDesVoulus = (objets, ids) => ({ objets: ids.map((id) => objets[id]).filter(Boolean).slice(0, OBJETS_MAX) });
+/**
+ * Ce que le serveur a demandé. `octetsMax` borne la requête (le serveur refuse un corps trop gros) : ce qui ne tient pas
+ * est demandé de nouveau à l'échange suivant, puisque le serveur le réclame tant qu'il ne l'a pas.
+ */
+export function requeteDesVoulus(objets, ids, octetsMax = Infinity) {
+  const gardes = [];
+  let total = 0;
+  for (const id of ids) {
+    const o = objets[id];
+    if (!o) continue;
+    if (gardes.length >= OBJETS_MAX) break;
+    const taille = new TextEncoder().encode(JSON.stringify(o)).length;
+    if (gardes.length > 0 && total + taille > octetsMax) continue;
+    total += taille;
+    gardes.push(o);
+  }
+  return { objets: gardes };
+}
 
 /** `NDAG1.<base64url>` → `{ jeton }`, ou null. (Les `cibles` ne servent pas : l'appli parle à son serveur.) */
 export function lireInvitation(code) {
@@ -127,12 +144,18 @@ export function lireInvitation(code) {
   }
 }
 
-/** Un échange complet avec le serveur ; rend les objets fusionnés. Lève `Error("jeton"|"reseau"|"reponse")`. */
-export async function echanger(objets, jeton, fetchFn = fetch) {
+/**
+ * Un échange complet avec le serveur ; rend les objets fusionnés. Lève `Error("jeton"|"reseau"|"quota"|"reponse")`.
+ * Si le SECOND envoi échoue, l'erreur porte `fusion` : ce que le premier échange a déjà rapporté.
+ * `options` : `chemin` (l'agenda `/v1/echanger`, les notes `/v1/notes/echanger`), `fusion` (le validateur de ce genre
+ * d'objets) et `octetsMax` (taille d'une requête d'envoi).
+ */
+export async function echanger(objets, jeton, fetchFn = fetch, options = {}) {
+  const { chemin = "/v1/echanger", fusion: fusionnerLes = fusionner, octetsMax = Infinity } = options;
   const poster = async (corps) => {
     let r;
     try {
-      r = await fetchFn("/v1/echanger", {
+      r = await fetchFn(chemin, {
         method: "POST",
         headers: { Authorization: "Bearer " + jeton, "Content-Type": "application/json" },
         body: JSON.stringify(corps),
@@ -142,15 +165,24 @@ export async function echanger(objets, jeton, fetchFn = fetch) {
       throw new Error("reseau");
     }
     if (r.status === 401) throw new Error("jeton");
+    if (r.status === 400 && (await r.json().catch(() => null))?.erreur === "quota") throw new Error("quota");
     if (!r.ok) throw new Error("reponse");
     const json = await r.json().catch(() => null);
     if (!json || !Array.isArray(json.objets) || !Array.isArray(json.voulus)) throw new Error("reponse");
     return json;
   };
   const premiere = await poster(requete(objets));
-  const fusion = fusionner(objets, premiere.objets);
+  const fusion = fusionnerLes(objets, premiere.objets);
   const voulus = premiere.voulus.filter((id) => typeof id === "string");
-  if (voulus.length > 0) await poster(requeteDesVoulus(fusion, voulus));
+  if (voulus.length > 0) {
+    try {
+      await poster(requeteDesVoulus(fusion, voulus, octetsMax));
+    } catch (e) {
+      // Ce que le premier échange a RAPPORTÉ ne doit pas être perdu (serveur plein : on pourrait encore LIRE).
+      e.fusion = fusion;
+      throw e;
+    }
+  }
   return fusion;
 }
 
@@ -246,9 +278,9 @@ export function evenementsDuJour(objets, jour) {
 // ───────────────────────────── modifications ─────────────────────────────
 
 /** Jamais en deçà de la version remplacée, même si l'horloge a reculé. */
-const horodatage = (ancien, maintenant) => (ancien ? Math.max(maintenant, ancien.modifie + 1) : maintenant);
+export const horodatage = (ancien, maintenant) => (ancien ? Math.max(maintenant, ancien.modifie + 1) : maintenant);
 
-const posee = (objets, o) => ({ ...objets, [o.id]: o });
+export const posee = (objets, o) => ({ ...objets, [o.id]: o });
 
 /** Crée ou modifie un événement ; `f` est le formulaire. Rend `{ objets }` ou `{ erreur }`. */
 export function enregistrerEvenement(objets, f, auteur, maintenant) {
