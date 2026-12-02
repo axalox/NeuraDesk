@@ -45,6 +45,14 @@ NOTES_OCTETS_MAX = 16 * 1024 * 1024
 # Profondeur maximale des `donnees` : serde_json (les PC) refuse tout document de plus de 128 niveaux, et la taille seule
 # ne l'arrête pas (200 niveaux = 1 Ko). Une note ordinaire en a 3 (`alarme.date`), l'enveloppe de la requête en ajoute 4.
 PROFONDEUR_MAX = 32
+# IMAGES de notes (fichiers à part, jamais dans /echanger) : un PNG par nom `<16 hex>.png`, par propriétaire.
+# Plafonds prudents (le disque du LXC n'est pas connu) : à relever si besoin.
+IMAGE_MAX = 6 * 1024 * 1024
+IMAGES_OCTETS_MAX = 200 * 1024 * 1024
+IMAGES_PAR_NOTE_MAX = 8  # = MAX_NOTE_IMAGES côté NeuraDesk
+IMAGES_DEMANDE_MAX = 400  # noms par demande « lesquelles manquent »
+IMAGE_NOM_RE = re.compile(r"[0-9a-f]{16}\.png")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 NOTES_MAX = 1500  # notes (pierres tombales comprises) par utilisateur
 JETON_MIN = 20
 MAX_CONNEXIONS = 64  # fils simultanés : au-delà, la connexion est refusée tout de suite
@@ -73,7 +81,7 @@ PAGES_PWA = {
     "/icone-192.png": ("icone-192.png", "image/png"),
     "/icone-512.png": ("icone-512.png", "image/png"),
 }
-CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 VERROU = threading.Lock()
 
@@ -139,6 +147,8 @@ def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
             return None
     except (RecursionError, ValueError):
         return None
+    if genre == "note" and not images_valides(donnees):
+        return None
     supprime = v.get("supprime", False)
     if not isinstance(supprime, bool):
         supprime = False
@@ -146,6 +156,25 @@ def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
     auteur = auteur[:60] if isinstance(auteur, str) else ""
     return {"id": ident, "genre": genre, "calendrier": cal, "donnees": donnees,
             "modifie": modifie, "supprime": supprime, "auteur": auteur}
+
+
+def images_valides(donnees):
+    """Une note vivante porte au plus IMAGES_PAR_NOTE_MAX images `{file, width, height}` (clé absente = aucune).
+    Une forme inattendue ferait échouer le chargement sur les PC : refusée ici, comme `Infinity`."""
+    if not isinstance(donnees, dict) or "images" not in donnees:
+        return True
+    liste = donnees["images"]
+    if not isinstance(liste, list) or len(liste) > IMAGES_PAR_NOTE_MAX:
+        return False
+    for e in liste:
+        if not isinstance(e, dict) or set(e) != {"file", "width", "height"}:
+            return False
+        if not isinstance(e["file"], str) or not IMAGE_NOM_RE.fullmatch(e["file"]):
+            return False
+        for k in ("width", "height"):
+            if isinstance(e[k], bool) or not isinstance(e[k], int) or not 1 <= e[k] <= 65535:
+                return False
+    return True
 
 
 def trop_profond(valeur):
@@ -184,7 +213,34 @@ class Base:
                         "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
         self.cx.execute("CREATE TABLE IF NOT EXISTS utilisateurs (nom TEXT PRIMARY KEY, "
                         "empreinte TEXT NOT NULL UNIQUE, cree INTEGER NOT NULL)")
+        self.cx.execute("CREATE TABLE IF NOT EXISTS images (proprietaire TEXT NOT NULL, nom TEXT NOT NULL, "
+                        "octets BLOB NOT NULL, PRIMARY KEY (proprietaire, nom))")
         self.cx.commit()
+
+    # --- images de notes : propres à UN compte, jamais dédupliquées entre comptes ---
+
+    def images_manquantes(self, proprietaire, noms):
+        with VERROU:
+            presentes = {n for (n,) in self.cx.execute("SELECT nom FROM images WHERE proprietaire = ?", (proprietaire,))}
+        return [n for n in noms if n not in presentes]
+
+    def ecrire_image(self, proprietaire, nom, octets):
+        """True si posée (ou déjà là), False si le quota du compte serait dépassé. Un nom déjà posé ne change jamais."""
+        with VERROU:
+            if self.cx.execute("SELECT 1 FROM images WHERE proprietaire = ? AND nom = ?", (proprietaire, nom)).fetchone():
+                return True
+            total = self.cx.execute("SELECT COALESCE(SUM(LENGTH(octets)), 0) FROM images WHERE proprietaire = ?",
+                                    (proprietaire,)).fetchone()[0]
+            if total + len(octets) > IMAGES_OCTETS_MAX:
+                return False
+            self.cx.execute("INSERT INTO images (proprietaire, nom, octets) VALUES (?, ?, ?)", (proprietaire, nom, octets))
+            self.cx.commit()
+            return True
+
+    def lire_image(self, proprietaire, nom):
+        with VERROU:
+            ligne = self.cx.execute("SELECT octets FROM images WHERE proprietaire = ? AND nom = ?", (proprietaire, nom)).fetchone()
+        return bytes(ligne[0]) if ligne else None
 
     def tous(self, proprietaire=None):
         """L'agenda partagé (proprietaire None) ou les SEULES notes de ce propriétaire."""
@@ -250,6 +306,7 @@ class Base:
     def purger_notes(self, nom):
         with VERROU:
             cur = self.cx.execute("DELETE FROM notes WHERE proprietaire = ?", (nom,))
+            self.cx.execute("DELETE FROM images WHERE proprietaire = ?", (nom,))
             self.cx.commit()
             return cur.rowcount
 
@@ -359,6 +416,7 @@ class ServeurBorne(ThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._places = threading.BoundedSemaphore(MAX_CONNEXIONS)
+        self.envois_d_images = threading.BoundedSemaphore(2)  # IMAGE_MAX en mémoire : jamais plus de 2 à la fois
 
     def process_request(self, request, client_address):
         if not self._places.acquire(blocking=False):
@@ -438,6 +496,18 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
                 if proprietaire is None:
                     return self.refuser_le_jeton()
                 genres = GENRES_NOTES
+            elif self.path == "/v1/notes/images/manquantes":  # lesquelles de ces images le serveur n'a-t-il pas ?
+                proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+                if proprietaire is None:
+                    return self.refuser_le_jeton()
+                requete = self.lire_le_corps()
+                noms = requete.get("fichiers") if isinstance(requete, dict) else None
+                if requete is None:
+                    return
+                if (not isinstance(noms, list) or len(noms) > IMAGES_DEMANDE_MAX
+                        or not all(isinstance(n, str) and IMAGE_NOM_RE.fullmatch(n) for n in noms)):
+                    return self.repondre(400, {"erreur": "fichiers"})
+                return self.repondre(200, {"manquantes": base.images_manquantes(proprietaire, noms)})
             else:
                 return self.repondre(404, {"erreur": "chemin"})
             requete = self.lire_le_corps()
@@ -448,6 +518,51 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             except ValueError as e:
                 return self.repondre(400, {"erreur": str(e) or "json"})
             self.repondre(200, reponse)
+
+        def nom_d_image(self, chemin):
+            prefixe = "/v1/notes/images/"
+            nom = chemin[len(prefixe):] if chemin.startswith(prefixe) else ""
+            return nom if IMAGE_NOM_RE.fullmatch(nom) else None
+
+        def do_PUT(self):
+            nom = self.nom_d_image(self.path)
+            if nom is None:
+                return self.repondre(404, {"erreur": "chemin"})
+            proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+            if proprietaire is None:
+                return self.refuser_le_jeton()
+            try:
+                longueur = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self.repondre(411, {"erreur": "longueur"})
+            if self.headers.get("Transfer-Encoding") or not len(PNG_SIGNATURE) < longueur <= IMAGE_MAX:
+                return self.repondre(413, {"erreur": "taille"})
+            if not self.server.envois_d_images.acquire(blocking=False):
+                return self.repondre(503, {"erreur": "occupe"})
+            try:
+                octets = self.rfile.read(longueur)
+            finally:
+                self.server.envois_d_images.release()
+            if len(octets) != longueur or not octets.startswith(PNG_SIGNATURE):
+                return self.repondre(400, {"erreur": "png"})
+            if not base.ecrire_image(proprietaire, nom, octets):
+                return self.repondre(400, {"erreur": "quota"})
+            self.repondre(200, {"ok": True})
+
+        def servir_une_image(self, nom):
+            proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+            if proprietaire is None:
+                return self.repondre(401, {"erreur": "jeton"})
+            octets = base.lire_image(proprietaire, nom)
+            if octets is None:
+                return self.repondre(404, {"erreur": "absente"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(octets)))
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(octets)
 
         def servir_la_pwa(self, chemin):
             nom, genre = PAGES_PWA[chemin]
@@ -468,6 +583,9 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
 
         def do_GET(self):
             chemin = self.path.split("?", 1)[0].split("#", 1)[0]
+            nom_image = self.nom_d_image(chemin)
+            if nom_image is not None:
+                return self.servir_une_image(nom_image)
             if dossier_pwa and chemin in PAGES_PWA:
                 return self.servir_la_pwa(chemin)
             self.repondre(200 if chemin == "/v1/sante" else 404, {"ok": True})

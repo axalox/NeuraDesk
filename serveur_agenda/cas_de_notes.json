@@ -38,6 +38,18 @@
       },
       "canonique": "{\"alarme\":{\"date\":[2026,12,25],\"heure\":[8,30],\"jours\":0},\"archived\":true,\"content\":\"pain 🥖 \\\"x\\\"\\nligne\\u0002\",\"created_at\":1700000000,\"pinned\":false,\"updated_at\":1700000500}",
       "fnv": "6dfe416a9a9bd6be"
+    },
+    {
+      "donnees": {
+        "content": "photo",
+        "pinned": false,
+        "archived": false,
+        "created_at": 1000,
+        "updated_at": 1000,
+        "images": [{ "file": "0123456789abcdef.png", "width": 30, "height": 20 }]
+      },
+      "canonique": "{\"archived\":false,\"content\":\"photo\",\"created_at\":1000,\"images\":[{\"file\":\"0123456789abcdef.png\",\"height\":20,\"width\":30}],\"pinned\":false,\"updated_at\":1000}",
+      "fnv": "51ca1d8277f18b2e"
     }
   ],
   "objet_pwa": {

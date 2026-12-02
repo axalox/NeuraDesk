@@ -6023,7 +6023,7 @@ fn hashed_png_name(rgba: &[u8]) -> String {
 /// traversée de chemin (`../../...`). En usage normal `file` provient
 /// toujours de `hashed_png_name`, jamais d'une saisie utilisateur directe —
 /// cette validation ne devrait donc jamais rejeter un fichier légitime.
-fn is_valid_note_image_file_name(name: &str) -> bool {
+pub(crate) fn is_valid_note_image_file_name(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".png") else { return false };
     stem.len() == 16 && stem.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -7139,6 +7139,12 @@ fn load_note_image_row(row: &toml::Value, images_dir: Option<&std::path::Path>) 
         return None;
     }
     let images_dir = images_dir?;
+    // ⛔ Fichier absent (image reçue d'un autre appareil pas encore téléchargée, ou fichier perdu) : on GARDE l'image, miniature
+    // vide. Omise, elle disparaîtrait de la note au prochain `save_notes`, et la synchro enverrait cette « suppression »
+    // à tous les appareils. `remplir_les_miniatures_en_attente` la complète quand le fichier arrive.
+    if !images_dir.join(&file).exists() {
+        return Some(NoteImage { file, width, height, thumb_data_uri: String::new() });
+    }
     let thumb_path = images_dir.join(notes::thumb_file_name(&file));
     let thumb_bytes = match fs::read(&thumb_path) {
         Ok(bytes) => bytes,
@@ -7162,6 +7168,69 @@ fn regenerate_note_thumbnail(images_dir: &std::path::Path, file: &str, thumb_pat
     let png = clipboard::encode_png(thumb_width, thumb_height, &thumb_rgba)?;
     let _ = fs::write(thumb_path, &png);
     Some(png)
+}
+
+/// Une image reçue ne peut pas dépasser ce nombre de pixels : la décoder (pour sa miniature) coûte 4 octets par pixel, et
+/// `panic = "abort"` + mémoire pleine = l'application meurt. Contrôlé sur l'EN-TÊTE du PNG, avant tout décodage.
+pub(crate) const IMAGE_PIXELS_MAX: u64 = 40_000_000;
+
+/// Le fichier pleine résolution de cette image de note est-il sur le disque ?
+pub(crate) fn note_image_presente(file: &str) -> bool {
+    is_valid_note_image_file_name(file) && notes_images_dir().is_some_and(|d| d.join(file).is_file())
+}
+
+/// Largeur et hauteur lues dans l'en-tête (`IHDR`) d'un PNG, sans rien décoder. `None` si ce n'est pas un PNG.
+fn dimensions_du_png(png: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if png.len() < 24 || png[..8] != SIGNATURE || &png[12..16] != b"IHDR" {
+        return None;
+    }
+    let lire = |d: usize| u32::from_be_bytes([png[d], png[d + 1], png[d + 2], png[d + 3]]);
+    Some((lire(16), lire(20)))
+}
+
+/// Pose sur le disque une image de note reçue du serveur : le PNG tel quel ET sa miniature (recalculée ici : elle ne voyage
+/// jamais). ⛔ `file` vient du réseau : nom validé avant tout `join`, dimensions lues dans l'en-tête et plafonnées avant décodage.
+/// Rend `(largeur, hauteur)` réelles.
+pub(crate) fn enregistrer_une_image_recue(file: &str, png: &[u8]) -> Result<(u32, u32), String> {
+    if !is_valid_note_image_file_name(file) {
+        return Err("nom d'image invalide".into());
+    }
+    let (largeur, hauteur) = dimensions_du_png(png).ok_or("ce n'est pas un PNG")?;
+    if largeur == 0 || hauteur == 0 || u64::from(largeur) * u64::from(hauteur) > IMAGE_PIXELS_MAX {
+        return Err(format!("image trop grande ({largeur}x{hauteur})"));
+    }
+    let dossier = notes_images_dir().ok_or("dossier des images introuvable")?;
+    fs::create_dir_all(&dossier).map_err(|e| format!("dossier des images : {e}"))?;
+    let (l, h, rgba) = clipboard::decode_png(png).ok_or("PNG illisible")?;
+    let (lm, hm, miniature) = clipboard::make_thumbnail(l, h, &rgba, notes::NOTE_THUMB_MAX_SIDE);
+    let miniature = clipboard::encode_png(lm, hm, &miniature).ok_or("miniature impossible")?;
+    // Miniature d'abord, pleine résolution en dernier (temporaire puis renommage) : un fichier plein EXISTANT est toujours
+    // complet, et c'est lui que `note_image_presente` prend pour « déjà téléchargée ».
+    fs::write(dossier.join(notes::thumb_file_name(file)), &miniature).map_err(|e| format!("miniature : {e}"))?;
+    let temporaire = dossier.join(format!("{file}.part"));
+    fs::write(&temporaire, png).map_err(|e| format!("image : {e}"))?;
+    fs::rename(&temporaire, dossier.join(file)).map_err(|e| format!("image : {e}"))?;
+    Ok((l, h))
+}
+
+/// Complète les images « en attente » (miniature vide) dont le fichier est maintenant là. `true` si une note a changé
+/// (à redessiner ; rien à sauver : la miniature n'est jamais écrite dans `notes.toml`).
+pub fn remplir_les_miniatures_en_attente(notes: &mut [Note]) -> bool {
+    let Some(dossier) = notes_images_dir() else { return false };
+    let mut change = false;
+    for image in notes.iter_mut().flat_map(|n| n.images.iter_mut()).filter(|i| i.thumb_data_uri.is_empty()) {
+        if !is_valid_note_image_file_name(&image.file) || !dossier.join(&image.file).is_file() {
+            continue;
+        }
+        let chemin = dossier.join(notes::thumb_file_name(&image.file));
+        let octets = fs::read(&chemin).ok().or_else(|| regenerate_note_thumbnail(&dossier, &image.file, &chemin));
+        if let Some(octets) = octets {
+            image.thumb_data_uri = format!("data:image/png;base64,{}", BASE64.encode(&octets));
+            change = true;
+        }
+    }
+    change
 }
 
 /// Sauvegarde les notes, rechargées au prochain lancement (voir
@@ -7352,7 +7421,10 @@ pub fn save_notes(notes: &[Note]) {
     write_config_atomique("notes.toml", table.to_string());
 
     if let Some(images_dir) = notes_images_dir() {
-        let kept = notes::referenced_image_files(notes);
+        let mut kept = notes::referenced_image_files(notes);
+        // Les fichiers que la synchro vient de télécharger pour une note pas encore posée dans la liste : sans ceci, ils
+        // seraient effacés comme orphelins puis retéléchargés (voir `notes_sync::fichiers_d_images_du_magasin`).
+        kept.extend(crate::win32::notes_sync::fichiers_d_images_du_magasin());
         if let Ok(read_dir) = fs::read_dir(&images_dir) {
             for entry in read_dir.flatten() {
                 let name = entry.file_name();

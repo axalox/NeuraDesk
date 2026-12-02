@@ -651,5 +651,111 @@ class Pwa(unittest.TestCase):
         self.assertEqual(cx.getresponse().status, 401)
 
 
+PNG = s.PNG_SIGNATURE + b"\x00" * 64
+NOM_A, NOM_B = "0123456789abcdef.png", "fedcba9876543210.png"
+
+
+def note_a_images(n, images):
+    o = note(n, 10, "x")
+    o["donnees"] = {"content": "avec images", "images": images}
+    return o
+
+
+class ImagesDeNotes(unittest.TestCase):
+    """Les images voyagent HORS de /echanger, par propriétaire ; la note ne porte que `images: [{file,width,height}]`."""
+
+    def setUp(self):
+        import http.client
+        import threading
+        self.http = http.client
+        self.base = s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
+        self.anne = self.base.ajouter_utilisateur("anne")
+        self.bob = self.base.ajouter_utilisateur("bob")
+        self.serveur = s.ServeurBorne(("127.0.0.1", 0), s.fabriquer_le_gestionnaire(self.base, "g" * 20, None))
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+        self.addCleanup(self.serveur.server_close)
+        self.addCleanup(self.serveur.shutdown)
+
+    def appel(self, methode, chemin, jeton, corps=None, json_=False):
+        import json
+        octets = json.dumps(corps).encode("utf-8") if json_ else (corps or b"")
+        entetes = {"Content-Length": str(len(octets))}
+        if jeton is not None:
+            entetes["Authorization"] = "Bearer " + jeton
+        cx = self.http.HTTPConnection("127.0.0.1", self.serveur.server_address[1], timeout=5)
+        cx.request(methode, chemin, body=octets, headers=entetes)
+        r = cx.getresponse()
+        return r.status, r.read(), r.getheader("Content-Type")
+
+    def test_une_image_posee_se_relit_identique_avec_les_bons_en_tetes(self):
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)
+        code, corps, genre = self.appel("GET", "/v1/notes/images/" + NOM_A, self.anne)
+        self.assertEqual((code, corps, genre), (200, PNG, "image/png"))
+
+    def test_une_image_n_est_visible_que_de_son_proprietaire_meme_avec_le_meme_nom(self):
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        self.assertEqual(self.appel("GET", "/v1/notes/images/" + NOM_A, self.bob)[0], 404)
+        code, corps, _ = self.appel("POST", "/v1/notes/images/manquantes", self.bob, {"fichiers": [NOM_A]}, json_=True)
+        self.assertEqual(corps, b'{"manquantes": ["' + NOM_A.encode() + b'"]}')
+
+    def test_les_manquantes_ne_listent_que_ce_que_le_serveur_n_a_pas(self):
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        _, corps, _ = self.appel("POST", "/v1/notes/images/manquantes", self.anne, {"fichiers": [NOM_A, NOM_B]}, json_=True)
+        self.assertIn(NOM_B.encode(), corps)
+        self.assertNotIn(NOM_A.encode(), corps)
+
+    def test_sans_jeton_ou_avec_celui_du_groupe_c_est_401(self):
+        for jeton in (None, "faux", "g" * 20):
+            self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, jeton, PNG)[0], 401)
+            self.assertEqual(self.appel("GET", "/v1/notes/images/" + NOM_A, jeton)[0], 401)
+
+    def test_un_nom_qui_n_est_pas_16_hex_png_n_atteint_jamais_le_stockage(self):
+        for nom in ("..%2f..%2fx.png", "A123456789abcdef.png", "0123456789abcde.png", "0123456789abcdef.PNG", "x"):
+            self.assertEqual(self.appel("PUT", "/v1/notes/images/" + nom, self.anne, PNG)[0], 404, nom)
+        code, _, _ = self.appel("POST", "/v1/notes/images/manquantes", self.anne, {"fichiers": ["../x"]}, json_=True)
+        self.assertEqual(code, 400)
+
+    def test_ce_qui_n_est_pas_un_png_ou_est_trop_gros_est_refuse(self):
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, b"GIF89a" + b"0" * 50)[0], 400)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, b"")[0], 413)
+        try:  # trop gros : le serveur refuse SANS lire le corps, Windows peut alors rendre une réinitialisation
+            self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG + b"0" * s.IMAGE_MAX)[0], 413)
+        except ConnectionError:
+            pass
+        self.assertEqual(self.base.lire_image("anne", NOM_A), None)
+
+    def test_le_quota_du_compte_refuse_sans_toucher_aux_images_posees(self):
+        ancien = s.IMAGES_OCTETS_MAX
+        self.addCleanup(setattr, s, "IMAGES_OCTETS_MAX", ancien)
+        s.IMAGES_OCTETS_MAX = len(PNG) + 10
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.anne, PNG)[0], 400)
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)[0], 200)  # déjà là : toujours bon
+        self.assertEqual(self.appel("PUT", "/v1/notes/images/" + NOM_B, self.bob, PNG)[0], 200)  # le quota est PAR compte
+
+    def test_un_nom_deja_pose_ne_change_jamais(self):
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG + b"autre")
+        self.assertEqual(self.base.lire_image("anne", NOM_A), PNG)
+
+    def test_purger_efface_aussi_les_images(self):
+        self.appel("PUT", "/v1/notes/images/" + NOM_A, self.anne, PNG)
+        self.base.revoquer_utilisateur("anne")
+        self.base.purger_notes("anne")
+        self.assertEqual(self.base.lire_image("anne", NOM_A), None)
+
+    def test_la_cle_images_d_une_note_est_validee(self):
+        bonne = [{"file": NOM_A, "width": 10, "height": 20}]
+        self.assertEqual(s.objet_valide(note_a_images(1, bonne), s.GENRES_NOTES)["donnees"]["images"], bonne)
+        for mauvaise in ("x", [1], [{"file": "../a.png", "width": 1, "height": 1}], [{"file": NOM_A, "width": 0, "height": 1}],
+                         [{"file": NOM_A, "width": True, "height": 1}], [{"file": NOM_A, "width": 1, "height": 1, "chemin": "/"}],
+                         [dict(bonne[0])] * (s.IMAGES_PAR_NOTE_MAX + 1)):
+            self.assertIsNone(s.objet_valide(note_a_images(1, mauvaise), s.GENRES_NOTES), mauvaise)
+
+    def test_une_note_sans_images_garde_la_meme_empreinte(self):
+        o = s.objet_valide(note(1, 10, "a"), s.GENRES_NOTES)
+        self.assertNotIn("images", o["donnees"])
+
+
 if __name__ == "__main__":
     unittest.main()

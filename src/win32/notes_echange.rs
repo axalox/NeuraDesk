@@ -17,16 +17,17 @@
 //! ⚠️ **`reconcilier` DOIT TOURNER SUR LE FIL QUI POSSÈDE LES NOTES** (celui de l'interface) : c'est
 //! lui qui voit la liste `Vec<Note>`. Le fil réseau ne touche qu'au `Magasin` (voir `notes_sync`).
 //!
-//! ⛔ **LES IMAGES NE VOYAGENT PAS ENCORE** : ni les fichiers ni leurs noms. Une note reçue n'a pas
-//! d'image, et appliquer un objet distant à une note GARDE ses images locales. (Elles viendront avec
-//! le transfert de fichiers du serveur.)
+//! ⭐ **LES IMAGES** : la note ne porte que leurs MÉTADONNÉES (`images: [{file, width, height}]`, clé ABSENTE quand il
+//! n'y en a pas : l'empreinte d'une note sans image ne change donc pas). Les fichiers voyagent à part (`notes_sync`).
+//! ⛔ Une image reçue dont le fichier n'est pas encore là est gardée avec une miniature VIDE (« en attente ») : l'omettre
+//! ferait croire, à la réconciliation suivante, que l'utilisateur l'a retirée — et la retirerait de TOUS ses appareils.
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
 use crate::win32::agenda_partage::{id_valide, nouvel_id, Genre, Magasin, Objet, NOTE_JSON_MAX};
-use crate::win32::notes::{next_id, AlarmeNote, Note, MAX_NOTE_CHARS};
+use crate::win32::notes::{next_id, AlarmeNote, Note, NoteImage, MAX_NOTE_CHARS, MAX_NOTE_IMAGES};
 
 /// Plus de notes que cela et le serveur refuse (`NOTES_MAX` de `serveur_agenda.py`) : on ne pose pas
 /// l'excédent plutôt que de faire refuser TOUTE la requête.
@@ -84,7 +85,10 @@ impl EtatNotes {
 
 // ───────────────────────────── note ↔ données ─────────────────────────────
 
-/// Ce que la synchro porte d'une note (tout sauf `id`, `uid` et les images).
+/// Les plafonds d'une image reçue (le serveur n'en valide que la FORME : `IMAGES_PAR_NOTE_MAX`, 1..=65535).
+const COTE_IMAGE_MAX: u32 = 65_535;
+
+/// Ce que la synchro porte d'une note (tout sauf `id` et `uid` ; les images : leurs métadonnées seulement).
 #[derive(Clone, Debug, PartialEq)]
 struct Contenu {
     content: String,
@@ -93,6 +97,8 @@ struct Contenu {
     created_at: i64,
     updated_at: i64,
     alarme: Option<AlarmeNote>,
+    /// `(file, width, height)`, dans l'ordre de la note.
+    images: Vec<(String, u32, u32)>,
 }
 
 /// Les `donnees` d'une note : un JSON à clés triées, donc le même texte (et la même empreinte)
@@ -115,7 +121,27 @@ pub fn donnees_de(note: &Note) -> Value {
         m.insert("jours".into(), json!(a.jours));
         d.insert("alarme".into(), Value::Object(m));
     }
+    // ⛔ La clé n'existe QUE s'il y a des images : `"images": []` changerait l'empreinte de toutes les notes.
+    if !note.images.is_empty() {
+        let liste: Vec<Value> = note.images.iter().map(|i| json!({ "file": i.file, "width": i.width, "height": i.height })).collect();
+        d.insert("images".into(), Value::Array(liste));
+    }
     Value::Object(d)
+}
+
+/// Les images d'un objet reçu. ⛔ `None` si la forme est mauvaise : l'objet entier est alors ignoré — jamais « sans image »,
+/// qui effacerait celles de cette note ici. Un nom invalide ne doit jamais atteindre un `join` de chemin.
+fn lire_images(v: Option<&Value>) -> Option<Vec<(String, u32, u32)>> {
+    let Some(v) = v else { return Some(Vec::new()) };
+    let liste = v.as_array().filter(|l| l.len() <= MAX_NOTE_IMAGES)?;
+    liste
+        .iter()
+        .map(|e| {
+            let file = e.get("file")?.as_str().filter(|f| crate::config::is_valid_note_image_file_name(f))?.to_string();
+            let cote = |k: &str| u32::try_from(e.get(k)?.as_u64()?).ok().filter(|c| (1..=COTE_IMAGE_MAX).contains(c));
+            Some((file, cote("width")?, cote("height")?))
+        })
+        .collect()
 }
 
 fn lire_alarme(v: &Value) -> Option<AlarmeNote> {
@@ -158,11 +184,21 @@ fn lire_contenu(d: &Value) -> Option<Contenu> {
             None | Some(Value::Null) => None,
             Some(a) => Some(lire_alarme(a)?),
         },
+        images: lire_images(d.get("images"))?,
     })
 }
 
-/// Applique `c` à `note` : `id`, `uid` et images restent ceux d'ici.
+/// Applique `c` à `note` : `id` et `uid` restent ceux d'ici. Une image déjà connue garde sa miniature ; une nouvelle
+/// arrive « en attente » (miniature vide, remplie par `config::remplir_les_miniatures_en_attente` quand le fichier est là).
 fn appliquer(note: &mut Note, c: Contenu) {
+    let anciennes = std::mem::take(&mut note.images);
+    note.images = c
+        .images
+        .into_iter()
+        .map(|(file, width, height)| {
+            anciennes.iter().find(|i| i.file == file).cloned().unwrap_or(NoteImage { file, width, height, thumb_data_uri: String::new() })
+        })
+        .collect();
     note.content = c.content;
     note.pinned = c.pinned;
     note.archived = c.archived;
@@ -453,19 +489,88 @@ mod tests {
         assert_eq!(b.notes[0].alarme, a.notes[0].alarme);
     }
 
+    fn image(file: &str, miniature: &str) -> crate::win32::notes::NoteImage {
+        crate::win32::notes::NoteImage { file: file.into(), width: 30, height: 20, thumb_data_uri: miniature.into() }
+    }
+
+    const IMG_A: &str = "0123456789abcdef.png";
+    const IMG_B: &str = "fedcba9876543210.png";
+
     #[test]
-    fn recevoir_une_modification_garde_les_images_d_ici() {
+    fn une_note_sans_image_n_a_pas_la_cle_images_donc_la_meme_empreinte_qu_avant() {
+        let n = note(1, 1, "pain");
+        assert!(donnees_de(&n).get("images").is_none());
+        let mut avec = n.clone();
+        avec.images.push(image(IMG_A, "data:x"));
+        assert_eq!(donnees_de(&avec)["images"], json!([{ "file": IMG_A, "width": 30, "height": 20 }]));
+    }
+
+    #[test]
+    fn les_images_voyagent_en_metadonnees_et_arrivent_en_attente_sans_miniature() {
         let (mut a, mut b, mut serveur) = (Appareil::default(), Appareil::default(), Magasin::new());
-        a.notes.push(note(1, 1, "v1"));
+        let mut n = note(1, 1, "photo");
+        n.images.push(image(IMG_A, "data:vignette-de-a"));
+        a.notes.push(n);
         synchro(&mut a, &mut serveur, 100);
         synchro(&mut b, &mut serveur, 200);
-        b.notes[0].images.push(crate::win32::notes::NoteImage { file: "x.png".into(), width: 1, height: 1, thumb_data_uri: String::new() });
+        assert_eq!(b.notes[0].images.len(), 1);
+        assert_eq!((b.notes[0].images[0].file.as_str(), b.notes[0].images[0].width, b.notes[0].images[0].height), (IMG_A, 30, 20));
+        assert!(b.notes[0].images[0].thumb_data_uri.is_empty(), "la miniature ne voyage JAMAIS : elle est recalculée à l'arrivée du fichier");
+        // Et rien ne repart : une image en attente n'est pas une modification.
+        synchro(&mut b, &mut serveur, 300);
+        assert!(b.etat.magasin.a_pousser.is_empty());
+        assert_eq!(b.notes[0].images.len(), 1);
+    }
+
+    #[test]
+    fn retirer_une_image_ou_en_ajouter_une_se_propage() {
+        let (mut a, mut b, mut serveur) = (Appareil::default(), Appareil::default(), Magasin::new());
+        let mut n = note(1, 1, "photo");
+        n.images.push(image(IMG_A, "data:a"));
+        a.notes.push(n);
+        synchro(&mut a, &mut serveur, 100);
+        synchro(&mut b, &mut serveur, 200);
+        a.notes[0].images.push(image(IMG_B, "data:b"));
+        synchro(&mut a, &mut serveur, 300);
+        synchro(&mut b, &mut serveur, 400);
+        assert_eq!(b.notes[0].images.iter().map(|i| i.file.as_str()).collect::<Vec<_>>(), [IMG_A, IMG_B]);
+        a.notes[0].images.clear();
+        synchro(&mut a, &mut serveur, 500);
+        synchro(&mut b, &mut serveur, 600);
+        assert!(b.notes[0].images.is_empty());
+        assert!(donnees_de(&a.notes[0]).get("images").is_none());
+    }
+
+    #[test]
+    fn une_modification_du_texte_recue_garde_la_miniature_deja_connue() {
+        let (mut a, mut b, mut serveur) = (Appareil::default(), Appareil::default(), Magasin::new());
+        let mut n = note(1, 1, "v1");
+        n.images.push(image(IMG_A, "data:a"));
+        a.notes.push(n);
+        synchro(&mut a, &mut serveur, 100);
+        synchro(&mut b, &mut serveur, 200);
+        b.notes[0].images[0].thumb_data_uri = "data:telechargee".into(); // le fichier est arrivé entre-temps
         a.notes[0].content = "v2".into();
         synchro(&mut a, &mut serveur, 300);
         synchro(&mut b, &mut serveur, 400);
         assert_eq!(b.texte(1), Some("v2"));
-        assert_eq!(b.notes[0].images.len(), 1, "les images ne voyagent pas encore et ne sont pas effacées");
-        assert!(!a.etat.magasin.objets.values().any(|o| o.donnees.to_string().contains("x.png")));
+        assert_eq!(b.notes[0].images[0].thumb_data_uri, "data:telechargee");
+    }
+
+    #[test]
+    fn un_objet_aux_images_mal_formees_est_ignore_et_n_efface_pas_les_images_d_ici() {
+        let mauvaises = [
+            json!("x"),
+            json!([{ "file": "../../x.png", "width": 1, "height": 1 }]),
+            json!([{ "file": IMG_A, "width": 0, "height": 1 }]),
+            json!([{ "file": IMG_A, "width": 1 }]),
+            Value::Array((0..=MAX_NOTE_IMAGES).map(|_| json!({ "file": IMG_A, "width": 1, "height": 1 })).collect()),
+        ];
+        for mauvaise in mauvaises {
+            let d = json!({ "content": "piégé", "images": mauvaise });
+            assert!(lire_contenu(&d).is_none(), "{d}");
+        }
+        assert!(lire_contenu(&json!({ "content": "ok" })).is_some_and(|c| c.images.is_empty()));
     }
 
     #[test]

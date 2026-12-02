@@ -225,6 +225,37 @@ function listeDeNotes() {
     }, "danger"));
 }
 
+// ───────────────────────────── les images (lecture seule) ─────────────────────────────
+// Elles se VOIENT ici, elles s'ajoutent depuis NeuraDesk. Le fichier vient du serveur avec le jeton personnel (jamais dans
+// une URL), puis devient une URL `blob:` gardée EN MÉMOIRE seulement : rien d'une image n'est écrit sur le téléphone.
+const NOM_IMAGE = /^[0-9a-f]{16}[.]png$/;
+const imagesChargees = new Map();
+
+async function urlDeImage(nom) {
+  const cle = `${nt.jeton.slice(0, 12)}/${nom}`;
+  if (!imagesChargees.has(cle)) {
+    imagesChargees.set(cle, fetch(`/v1/notes/images/${nom}`, { headers: { Authorization: `Bearer ${nt.jeton}` } }).then(async (r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return URL.createObjectURL(await r.blob());
+    }));
+    imagesChargees.get(cle).catch(() => imagesChargees.delete(cle)); // une erreur n'est pas gardée : on réessaiera
+  }
+  return imagesChargees.get(cle);
+}
+
+/** Les images d'une note (`donnees.images`, posées par NeuraDesk) ; rien si la note n'en a pas. */
+function imagesDeLaNote(ancien) {
+  const liste = Array.isArray(ancien?.donnees.images) ? ancien.donnees.images : [];
+  const valides = liste.filter((i) => i && typeof i.file === "string" && NOM_IMAGE.test(i.file)).slice(0, 8);
+  if (valides.length === 0) return null;
+  return h("div", { class: "note-images" }, valides.map((i) => {
+    const image = h("img", { class: "note-image", alt: "Image de la note", loading: "lazy" });
+    const absente = h("p", { class: "discret" }, "Image en cours de chargement…");
+    urlDeImage(i.file).then((url) => { image.src = url; absente.remove(); }).catch(() => { absente.textContent = "Image pas encore disponible sur le serveur."; });
+    return h("div", {}, image, absente);
+  }));
+}
+
 function feuilleDeNote() {
   if (nt.selection === null) return null;
   const nouvelle = nt.selection === NOUVELLE;
@@ -241,6 +272,7 @@ function feuilleDeNote() {
     h("form", { class: "feuille", onsubmit: enregistrer },
       h("h2", {}, nouvelle ? "Nouvelle note" : "Modifier la note"),
       champ,
+      imagesDeLaNote(ancien),
       nt.erreur && h("p", { class: "erreur", role: "alert" }, nt.erreur),
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, "Enregistrer"), bouton("Fermer", () => maj({ selection: null, erreur: "" }))),
       ancien && h("div", { class: "actions" },

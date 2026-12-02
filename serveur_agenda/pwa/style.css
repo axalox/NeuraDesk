@@ -95,3 +95,5 @@ nav .actif { background: var(--accent); border-color: var(--accent); color: #fff
 .note-carte .apercu { color: var(--discret); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .note-carte .date { color: var(--discret); font-size: 12px; }
 .note-texte { min-height: 40vh; resize: vertical; }
+.note-images { display: grid; gap: 8px; margin: 8px 0; }
+.note-image { max-width: 100%; height: auto; border-radius: 8px; display: block; }

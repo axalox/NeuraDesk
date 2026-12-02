@@ -17,6 +17,7 @@
 //! - le fil ne démarre QU'APRÈS le chargement des notes (`demarrer`), sinon l'état du disque écraserait ce
 //!   qui est venu du réseau.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -55,11 +56,40 @@ static A_ECRIRE: AtomicBool = AtomicBool::new(false);
 /// ⛔ **LA GÉNÉRATION DU COMPTE** : `reinitialiser` l'incrémente (sous le verrou de `ETAT`). Un échange parti avec l'ancien
 /// compte qui revient APRÈS un changement de compte ne doit RIEN appliquer : ses objets sont ceux de l'autre personne.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// ⭐ LES IMAGES voyagent HORS de `/echanger` (la note ne porte que `images: [{file, width, height}]`) : un `PUT` / `GET` par
+/// fichier (`/v1/notes/images/<nom>`), propre à ce compte. Plafond d'une image = `IMAGE_MAX` du serveur.
+const IMAGE_OCTETS_MAX: usize = 6 * 1024 * 1024;
+/// « Lesquelles manquent ? » : au plus ce nombre de noms par demande (`IMAGES_DEMANDE_MAX` du serveur).
+const IMAGES_PAR_DEMANDE: usize = 400;
+/// Au plus ce nombre de téléchargements par échange (la suite au tour suivant) : un échange ne dure pas des minutes.
+const TELECHARGEMENTS_PAR_ECHANGE: usize = 6;
+
 /// Au plus ce nombre d'octets d'objets par requête (le serveur refuse au-delà de 8 Mo : `CORPS_MAX`).
 const LOT_OCTETS_MAX: usize = 4 * 1024 * 1024;
 
 fn verrouiller<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Les noms d'images (pleine résolution) que les notes VIVANTES du magasin référencent.
+fn images_du_magasin() -> BTreeSet<String> {
+    let etat = verrouiller(&ETAT);
+    etat.magasin
+        .objets
+        .values()
+        .filter(|o| o.genre == crate::win32::agenda_partage::Genre::Note && !o.supprime)
+        .filter_map(|o| o.donnees.get("images")?.as_array())
+        .flatten()
+        .filter_map(|i| i.get("file")?.as_str())
+        .filter(|f| crate::config::is_valid_note_image_file_name(f))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Les fichiers (pleine résolution ET miniature) que le magasin référence : `save_notes` ne doit pas les effacer comme
+/// orphelins quand la note qui les porte n'est pas encore dans la liste (téléchargés AVANT la réconciliation).
+pub fn fichiers_d_images_du_magasin() -> std::collections::HashSet<String> {
+    images_du_magasin().into_iter().flat_map(|f| [crate::win32::notes::thumb_file_name(&f), f]).collect()
 }
 
 // ───────────────────────────── les réglages ─────────────────────────────
@@ -220,7 +250,9 @@ pub fn tick(notes: &mut Vec<Note>) -> bool {
     if let Some(copie) = copie {
         ecrire_l_etat(&copie);
     }
-    bilan.notes_changees
+    // Les images arrivées depuis la dernière fois : leur miniature n'existait pas encore dans la note.
+    let miniatures = crate::config::remplir_les_miniatures_en_attente(notes);
+    bilan.notes_changees || miniatures
 }
 
 // ───────────────────────────── le disque ─────────────────────────────
@@ -333,9 +365,82 @@ fn lot(objets: Vec<Objet>, octets_max: usize) -> (Vec<Objet>, bool) {
     (gardes, reste)
 }
 
-/// Un échange complet avec le serveur. ⛔ Aucun verrou tenu pendant l'envoi.
+/// Un échange complet : les images d'ici d'abord (le serveur doit les avoir AVANT qu'une note qui les nomme arrive aux
+/// autres appareils), puis les notes, puis les images qui manquent ici. ⛔ Une image qui échoue ne bloque JAMAIS les notes.
 fn echanger_avec(cible: &str, jeton: &str) -> Result<(), String> {
     let client = meteo::Client::ouvrir("notes")?;
+    if let Err(motif) = envoyer_les_images(&client, cible, jeton) {
+        crate::diag!("[notes] envoi des images : {motif}");
+    }
+    echanger_les_objets(&client, cible, jeton)?;
+    if let Err(motif) = recevoir_les_images(&client, cible, jeton) {
+        crate::diag!("[notes] réception des images : {motif}");
+    }
+    Ok(())
+}
+
+/// Pose sur le serveur les images référencées par les notes et que le serveur n'a pas. `Err` au premier incident de réseau.
+fn envoyer_les_images(client: &meteo::Client, cible: &str, jeton: &str) -> Result<(), String> {
+    let locales: Vec<String> = images_du_magasin().into_iter().filter(|f| crate::config::note_image_presente(f)).take(IMAGES_PAR_DEMANDE).collect();
+    if locales.is_empty() {
+        return Ok(());
+    }
+    let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: application/json".to_string()];
+    let reponse = agenda_sync::poster(client, &format!("http://{cible}/v1/notes/images/manquantes"), &entetes, &json!({ "fichiers": locales }))?;
+    let manquantes: Vec<String> = reponse.get("manquantes").and_then(Value::as_array).ok_or("réponse mal formée")?.iter().filter_map(|n| n.as_str().map(str::to_string)).collect();
+    for nom in manquantes.into_iter().filter(|n| locales.contains(n)) {
+        let Some(png) = crate::config::load_note_image_png(&nom) else { continue };
+        if png.len() > IMAGE_OCTETS_MAX {
+            crate::diag!("[notes] image {nom} trop lourde pour le serveur ({} octets) : elle reste locale", png.len());
+            continue;
+        }
+        let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: image/png".to_string()];
+        let (statut, _) = client.envoyer("PUT", &format!("http://{cible}/v1/notes/images/{nom}"), &entetes, &png)?;
+        match statut {
+            200 => {}
+            400 => {
+                crate::diag!("[notes] le serveur refuse l'image {nom} (quota d'images atteint ?)");
+                verrouiller(&STATUT).avertissement = Some("espace d'images du serveur plein".into());
+            }
+            autre => return Err(format!("image {nom} : le serveur a répondu {autre}")),
+        }
+    }
+    Ok(())
+}
+
+/// Télécharge les images que les notes référencent et que ce PC n'a pas (au plus `TELECHARGEMENTS_PAR_ECHANGE` à la fois).
+fn recevoir_les_images(client: &meteo::Client, cible: &str, jeton: &str) -> Result<(), String> {
+    let absentes: Vec<String> = images_du_magasin().into_iter().filter(|f| !crate::config::note_image_presente(f)).collect();
+    if absentes.is_empty() {
+        return Ok(());
+    }
+    let generation = GENERATION.load(Ordering::SeqCst);
+    let entetes = [format!("Authorization: Bearer {jeton}")];
+    for nom in absentes.iter().take(TELECHARGEMENTS_PAR_ECHANGE) {
+        let (statut, octets) = client.envoyer("GET", &format!("http://{cible}/v1/notes/images/{nom}"), &entetes, &[])?;
+        match statut {
+            200 if octets.len() <= IMAGE_OCTETS_MAX => {
+                // ⛔ Le compte a changé pendant le téléchargement : ce fichier est celui de l'AUTRE personne.
+                if GENERATION.load(Ordering::SeqCst) != generation {
+                    return Err("le compte a changé pendant le téléchargement (abandonné)".into());
+                }
+                match crate::config::enregistrer_une_image_recue(nom, &octets) {
+                    Ok(_) => A_RECONCILIER.store(true, Ordering::SeqCst),
+                    Err(motif) => crate::diag!("[notes] image {nom} refusée : {motif}"),
+                }
+            }
+            404 => {} // pas encore posée par l'appareil qui l'a : au prochain tour
+            autre => crate::diag!("[notes] image {nom} : réponse {autre} ({} octets)", octets.len()),
+        }
+    }
+    if absentes.len() > TELECHARGEMENTS_PAR_ECHANGE {
+        DEMANDE.store(true, Ordering::SeqCst); // la suite, sans attendre la période
+    }
+    Ok(())
+}
+
+/// L'échange des notes elles-mêmes. ⛔ Aucun verrou tenu pendant l'envoi.
+fn echanger_les_objets(client: &meteo::Client, cible: &str, jeton: &str) -> Result<(), String> {
     let url = format!("http://{cible}/v1/notes/echanger");
     let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: application/json".to_string()];
 
@@ -346,7 +451,7 @@ fn echanger_avec(cible: &str, jeton: &str) -> Result<(), String> {
         corps["objets"] = Value::Array(envoyes.iter().map(Objet::en_json).collect());
         (corps, envoyes, GENERATION.load(Ordering::SeqCst), deborde)
     };
-    let reponse = agenda_sync::poster(&client, &url, &entetes, &corps)?;
+    let reponse = agenda_sync::poster(client, &url, &entetes, &corps)?;
     let appliquee = {
         let mut etat = verrouiller(&ETAT);
         if GENERATION.load(Ordering::SeqCst) != generation {
@@ -375,7 +480,7 @@ fn echanger_avec(cible: &str, jeton: &str) -> Result<(), String> {
         second["objets"] = Value::Array(envoyes.iter().map(Objet::en_json).collect());
         (second, envoyes)
     };
-    agenda_sync::poster(&client, &url, &entetes, &second)?;
+    agenda_sync::poster(client, &url, &entetes, &second)?;
     {
         let mut etat = verrouiller(&ETAT);
         if GENERATION.load(Ordering::SeqCst) != generation {

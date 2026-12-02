@@ -461,6 +461,7 @@
   .synchro-ligne { display: flex; gap: 6px; margin-top: 6px; }
   .synchro-ligne input { flex: 1; min-width: 0; }
   .synchro-cache { display: none !important; }
+  .image-attente { display: inline-block; padding: 10px 12px; font-size: 12px; opacity: 0.7; }
   /* LE BANDEAU D'AVERTISSEMENT — voir rendreAvertissement. Il doit frapper
      l'oeil AVANT tout le reste : c'est le seul endroit ou l'utilisateur apprend
      que ses notes n'ont pas pu etre lues, et le chemin du fichier est dedans. */
@@ -1779,7 +1780,11 @@
       const container = el("div", { class: "images" }, []);
       note.images.forEach((image, index) => {
         container.appendChild(el("div", { class: "image-thumb" }, [
-          el("img", { src: image.thumb, onclick: () => openLightbox(note, index) }, []),
+          // Une image reçue d'un autre appareil dont le fichier n'est pas encore téléchargé : miniature VIDE (voir
+          // `notes_echange`), jamais une image cassée. Elle se remplit toute seule quand le fichier arrive.
+          image.thumb
+            ? el("img", { src: image.thumb, onclick: () => openLightbox(note, index) }, [])
+            : el("span", { class: "image-attente", title: "Cette image se télécharge depuis le serveur de synchro" }, ["Image en cours de téléchargement…"]),
           el("button", { class: "remove-image cible-24", title: "Retirer l'image", onclick: () => go("remove-image", note.id, index) }, [el("span", { class: "ico ico-x" })]),
           // ⭐ LE TEXTE DE L'IMAGE (demande 2026-11-04) : le moteur se CHOISIT,
           // par le menu du clic droit, ouvert ici par un bouton.
