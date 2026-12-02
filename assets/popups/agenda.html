@@ -281,6 +281,7 @@
   <div id="onglets" role="tablist">
     <button class="onglet" role="tab" data-vue="mois" aria-selected="true">Mois</button>
     <button class="onglet" role="tab" data-vue="semaine" aria-selected="false">Semaine</button>
+    <button class="onglet" role="tab" data-vue="jour" aria-selected="false">Jour</button>
     <button class="onglet" role="tab" data-vue="liste" aria-selected="false">À venir</button>
     <button class="onglet" role="tab" data-vue="memos" aria-selected="false">Mémos</button>
     <button class="onglet" role="tab" data-vue="calendriers" aria-selected="false">Calendriers</button>
@@ -316,6 +317,19 @@
         <button id="semaine-auj" class="action">Aujourd'hui</button>
       </div>
       <div id="semaine-jours"></div>
+    </div>
+
+    <!-- ── Jour : le jour choisi, seul ── -->
+    <div id="vue-jour" class="vue" hidden>
+      <div id="navigation-jour" class="navigation">
+        <button id="jour-prec" class="bouton" title="Jour précédent">‹</button>
+        <div id="jour-nav-titre" class="titre-nav" data-no-i18n></div>
+        <button id="jour-suiv" class="bouton" title="Jour suivant">›</button>
+        <button id="jour-auj" class="action">Aujourd'hui</button>
+      </div>
+      <div id="jour-detail"></div>
+      <div id="jour-detail-vide" hidden>Rien de prévu ce jour-là.</div>
+      <div class="actions" style="margin-top: 6px"><button id="jour-nouvel" class="action principale">+ Ajouter un événement</button></div>
     </div>
 
     <!-- ── À venir ── -->
@@ -537,7 +551,7 @@
   }
   function afficher() {
     const edition = editeur !== null;
-    for (const v of ["mois", "semaine", "liste", "memos", "calendriers"]) $("vue-" + v).hidden = edition || v !== vue;
+    for (const v of ["mois", "semaine", "jour", "liste", "memos", "calendriers"]) $("vue-" + v).hidden = edition || v !== vue;
     $("vue-editeur").hidden = !edition;
     for (const b of document.querySelectorAll(".onglet")) b.setAttribute("aria-selected", String(!edition && b.getAttribute("data-vue") === vue));
   }
@@ -651,6 +665,24 @@
       if (j.evenements.length === 0) bloc.appendChild(el("div", { class: "rien", texte: "Rien de prévu." }));
       boite.appendChild(bloc);
     });
+  }
+
+  // ── Jour : le jour choisi, seul (les données sont celles de `duJour`, déjà envoyées) ──
+  $("jour-prec").addEventListener("click", function () { go("jour/" + decalerJour(etat.jour, -1)); });
+  $("jour-suiv").addEventListener("click", function () { go("jour/" + decalerJour(etat.jour, 1)); });
+  $("jour-auj").addEventListener("click", function () { go("aujourdhui"); });
+  $("jour-nouvel").addEventListener("click", function () { ouvrirEditeur(null); });
+
+  function dessinerVueJour() {
+    const p = etat.jour.split("-");
+    const date = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)));
+    const titre = date.toLocaleDateString(etat.langue === "en" ? "en-GB" : "fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    $("jour-nav-titre").textContent = titre.charAt(0).toUpperCase() + titre.slice(1);
+    if (!change("vueJour", [etat.jour, etat.duJour, etat.calendriers])) return;
+    const liste = $("jour-detail");
+    liste.textContent = "";
+    $("jour-detail-vide").hidden = etat.duJour.length > 0;
+    for (const e of etat.duJour) liste.appendChild(ligneEvenement(e, true));
   }
 
   // ── À venir ──
@@ -1094,6 +1126,7 @@
     dessinerMois();
     dessinerJour();
     dessinerSemaine();
+    dessinerVueJour();
     dessinerListe();
     dessinerMemos();
     dessinerCalendriers();
