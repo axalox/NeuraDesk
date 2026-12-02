@@ -3818,6 +3818,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // `NOTES_LISIBLES`). Les deux réponses se ressemblaient autrefois, et c'est
     // exactement ce qui rendait la perte possible.
     let mut notes: Vec<crate::win32::notes::Note> = config::load_notes().unwrap_or_default();
+    // Des uid inventés à la lecture (fichier d'avant la synchro des notes) : les écrire TOUT DE SUITE, sinon le
+    // prochain lancement en inventerait d'autres (voir `config::uid_inventes_a_sauver`). Puis la synchro peut
+    // démarrer : elle ne doit jamais précéder le chargement (voir `win32::notes_sync`).
+    if config::uid_inventes_a_sauver() {
+        config::save_notes(&notes);
+    }
+    crate::win32::notes_sync::demarrer();
 
     // Ordre de priorité : couleur choisie manuellement et sauvegardée par
     // l'utilisateur > couleur figée en dur (`color::CUSTOM_BACKGROUND`) >
@@ -13808,6 +13815,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             crate::win32::cef_notes::dispatch_actions(&mut notes);
+            // La synchro des notes met la liste d'accord avec le serveur (voir `win32::notes_sync::tick`) ;
+            // elle sauve elle-même, `refresh_if_visible` juste après redessine.
+            if crate::win32::notes_sync::tick(&mut notes) {
+                crate::win32::cef_notes::oublier_l_historique();
+            }
             crate::win32::cef_notes::refresh_if_visible(&notes);
             // L'éditeur d'image (voir `win32::cef_image_editor`) — un panneau qui
             // suit `dash_rect` comme les Notes. Pas de palette dédiée : il

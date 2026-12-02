@@ -455,6 +455,12 @@
     opacity: calc(0.35 * max(1, var(--popup-alpha)));
     cursor: default;
   }
+  /* ⭐ LA SYNCHRONISATION DES NOTES — voir rendreSynchro. Un petit bloc au pied de la colonne des filtres. */
+  .synchro { margin: 10px 8px; font-size: 12px; }
+  .synchro-etat { opacity: 0.8; margin-bottom: 4px; }
+  .synchro-ligne { display: flex; gap: 6px; margin-top: 6px; }
+  .synchro-ligne input { flex: 1; min-width: 0; }
+  .synchro-cache { display: none !important; }
   /* LE BANDEAU D'AVERTISSEMENT — voir rendreAvertissement. Il doit frapper
      l'oeil AVANT tout le reste : c'est le seul endroit ou l'utilisateur apprend
      que ses notes n'ont pas pu etre lues, et le chemin du fichier est dedans. */
@@ -993,6 +999,20 @@
         <div id="vues"></div>
         <div id="calendrier"></div>
         <div id="tags"></div>
+        <!-- ⭐ LA SYNCHRONISATION DES NOTES — DEMANDE EXPLICITE (2026-12-02) : « stocker les notes sur le serveur de
+             l'agenda, chaque utilisateur n'ayant accès qu'à ses notes ». Le code `NDNT1.…` est PERSONNEL (affiché une
+             fois par le serveur, voir `serveur_agenda.py utilisateur ajouter`) ; rien ne part avant qu'il soit collé. -->
+        <div id="synchro" class="synchro">
+          <div class="synchro-etat"><span id="synchro-libelle"></span> <span id="synchro-heure" data-no-i18n></span></div>
+          <div id="synchro-saisie" class="synchro-ligne">
+            <input type="text" id="synchro-code" placeholder="NDNT1.…" spellcheck="false" maxlength="2000" data-no-i18n>
+            <button id="synchro-rejoindre">Rejoindre</button>
+          </div>
+          <div id="synchro-actions" class="synchro-ligne synchro-cache">
+            <button id="synchro-maintenant">Synchroniser</button>
+            <button id="synchro-quitter">Arrêter</button>
+          </div>
+        </div>
       </div>
       <div class="splitter" id="splitter"></div>
       <div class="list" id="list"></div>
@@ -1512,6 +1532,37 @@
       }
       bandeau.replaceChildren(document.createTextNode(texte));
     }
+
+    // ⭐ **LA SYNCHRONISATION DES NOTES** — l'état vient de Rust (`notes_sync::etat_json`). Les libellés sont des
+    // chaînes FIXES (le dictionnaire anglais les connaît) ; l'heure et l'erreur du serveur sont posées à part.
+    function rendreSynchro(s) {
+      if (!s) return;
+      const configure = !!s.configure;
+      document.getElementById("synchro-saisie").classList.toggle("synchro-cache", configure);
+      document.getElementById("synchro-actions").classList.toggle("synchro-cache", !configure);
+      let libelle = "Notes non synchronisées";
+      let detail = s.erreur || "";
+      if (configure) {
+        if (s.erreur) libelle = "Synchro en échec :";
+        else if (s.avertissement) { libelle = "Attention :"; detail = s.avertissement; }
+        else if (s.en_cours) libelle = "Synchronisation…";
+        else if (s.derniere_reussite) {
+          libelle = "Synchronisées à";
+          detail = new Date(s.derniere_reussite).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        } else libelle = "Connexion au serveur…";
+      } else if (s.erreur) { libelle = "Code d'invitation invalide"; detail = ""; }
+      document.getElementById("synchro-libelle").textContent = libelle;
+      document.getElementById("synchro-heure").textContent = detail;
+    }
+    document.getElementById("synchro-rejoindre").addEventListener("click", function () {
+      const champ = document.getElementById("synchro-code");
+      const code = champ.value.trim();
+      if (!code) return;
+      champ.value = "";
+      go("synchro-rejoindre", code);
+    });
+    document.getElementById("synchro-maintenant").addEventListener("click", function () { go("synchro-maintenant"); });
+    document.getElementById("synchro-quitter").addEventListener("click", function () { go("synchro-quitter"); });
 
     // **L'ÉTIQUETTE SURVOLÉE** — voir `neuradeskRightClick` plus bas : le clic
     // droit ne transporte pas de coordonnées, donc c'est ce survol qui dit sur
@@ -2620,6 +2671,7 @@
       // ci-dessus, et pour la meme raison : il doit s'appliquer meme si le reste
       // de l'etat est identique a la poussee precedente.
       rendreAvertissement(state.avertissement);
+      rendreSynchro(state.synchro);
       // L'etat des deux boutons d'historique vient de Rust, comme le reste : la
       // page ne devine jamais s'il reste quelque chose a annuler.
       document.getElementById("annuler").disabled = !state.peutAnnuler;

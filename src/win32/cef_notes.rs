@@ -253,6 +253,9 @@ fn state_hash(notes: &[Note]) -> u64 {
     // le même piège que `alarme` et `rappelEn_attente` plus bas.
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let (peut_annuler, peut_refaire) = historique_etat();
+    // ⚠️ **LE STATUT DE LA SYNCHRO DOIT ÊTRE ICI** (même piège que les boutons d'historique) : sans lui, « Synchronisées
+    // à 14:03 » ne changerait jamais, l'empreinte des notes étant la même.
+    crate::win32::notes_sync::etat_json().to_string().hash(&mut hasher);
     peut_annuler.hash(&mut hasher);
     peut_refaire.hash(&mut hasher);
     // Voir `TEXT_SCALE`/`IMAGE_SCALE`, doc de champ — DOIVENT entrer dans
@@ -467,6 +470,8 @@ fn push_state(notes: &[Note]) {
         // Sans lui, l'utilisateur verrait un panneau VIDE et conclurait que ses
         // notes ont disparu, sans savoir quoi regarder.
         "avertissement": config::avertissement_notes(),
+        // ⭐ L'état de la synchro (serveur, dernière réussite, erreur) — voir `notes_sync::etat_json`.
+        "synchro": crate::win32::notes_sync::etat_json(),
         // **LES DEUX BOUTONS D'HISTORIQUE** — leur état vient de Rust : c'est lui
         // qui sait s'il reste quelque chose à annuler ou à refaire, la page ne
         // fait que l'afficher.
@@ -600,6 +605,14 @@ impl HistoriqueNotes {
     }
 }
 
+/// ⛔ **OUBLIE ANNULER / REFAIRE.** À appeler quand la synchro a changé la liste (voir `notes_sync::tick`) : les instantanés
+/// contiennent TOUTES les notes, donc « annuler » rétablirait aussi ce qui est venu d'un autre appareil — puis la synchro
+/// le prendrait pour une modification d'ici et l'enverrait, écrasant la version de l'autre appareil (ou ressuscitant une
+/// note qu'il avait supprimée).
+pub fn oublier_l_historique() {
+    HISTORIQUE.with(|h| *h.borrow_mut() = HistoriqueNotes::default());
+}
+
 /// Voir `HistoriqueNotes` — l'état des deux boutons du panneau.
 fn historique_etat() -> (bool, bool) {
     HISTORIQUE.with(|h| {
@@ -669,6 +682,18 @@ pub fn dispatch_actions(notes: &mut Vec<Note>) {
             ["vue-retirer", nom] => repousser |= handle_vue_retirer(nom),
             // **TOUT EXPORTER EN ZIP** — DEMANDE EXPLICITE (2026-10-11).
             ["exporter-tout"] => handle_exporter_tout(notes),
+
+            // ⭐ **LA SYNCHRONISATION DES NOTES** (voir `win32::notes_sync`) — DEMANDE EXPLICITE (2026-12-02). Rien de ceci
+            // ne touche `notes.toml` : on repousse seulement l'état (le statut est dans l'empreinte, voir `state_hash`).
+            ["synchro-rejoindre", code] => {
+                crate::win32::notes_sync::rejoindre(&percent_decode(code));
+                repousser = true;
+            }
+            ["synchro-quitter"] => {
+                crate::win32::notes_sync::quitter();
+                repousser = true;
+            }
+            ["synchro-maintenant"] => crate::win32::notes_sync::synchroniser_maintenant(),
             ["paste"] => changed |= handle_paste(notes, "", ""),
             ["paste", editing_id] => changed |= handle_paste(notes, editing_id, ""),
             ["paste", editing_id, compose] => changed |= handle_paste(notes, editing_id, compose),
@@ -1571,6 +1596,25 @@ mod tests_texte {
         assert!(source.contains("[\"pivoter-image\", id, index, sens]"), "le dispatch ne traite pas pivoter-image");
         for sens in ["gauche", "droite"] {
             assert!(page.contains(&format!("go(\"pivoter-image\", note.id, index, \"{sens}\")")), "la page n'offre pas {sens}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_synchro {
+    /// Les trois verbes de la synchro existent des DEUX côtés (voir `tests_texte`, même raison : un verbe que la page
+    /// émet et que le dispatch ignore ne fait RIEN, sans erreur).
+    #[test]
+    fn la_page_et_le_dispatch_connaissent_les_verbes_de_la_synchro() {
+        let page = include_str!("../../assets/popups/notes.html");
+        let source = include_str!("cef_notes.rs").split("#[cfg(test)]").next().unwrap_or_default();
+        for (appel, motif) in [
+            ("go(\"synchro-rejoindre\", code)", "[\"synchro-rejoindre\", code]"),
+            ("go(\"synchro-maintenant\")", "[\"synchro-maintenant\"]"),
+            ("go(\"synchro-quitter\")", "[\"synchro-quitter\"]"),
+        ] {
+            assert!(page.contains(appel), "la page n'émet pas {appel}");
+            assert!(source.contains(motif), "le dispatch ne traite pas {motif}");
         }
     }
 }

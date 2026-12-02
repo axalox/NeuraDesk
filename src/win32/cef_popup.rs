@@ -3145,9 +3145,38 @@ pub fn drain_actions(slot: &'static LocalKey<PopupSlot>) -> Vec<String> {
     // APRÈS le filtre : sinon le journal montre une action qu'aucun module ne
     // verra jamais, et on chercherait longtemps pourquoi.
     if !actions.is_empty() {
-        crate::diag!("actions CEF ({}): {:?}", actions.len(), actions);
+        crate::diag!("actions CEF ({}): {:?}", actions.len(), masquer_les_secrets(&actions));
     }
     actions
+}
+
+/// Les actions qui portent un SECRET, à ne jamais écrire dans le journal : le code d'invitation des notes contient le
+/// jeton personnel (en base64, donc lisible par n'importe qui qui ouvre le journal) — l'écrire contournerait le
+/// chiffrement DPAPI du disque.
+const ACTIONS_SECRETES: [&str; 1] = ["notes/synchro-rejoindre/"];
+
+/// Une copie des actions, sans le secret des actions de `ACTIONS_SECRETES` (le reste est inchangé).
+fn masquer_les_secrets(actions: &[String]) -> Vec<String> {
+    actions
+        .iter()
+        .map(|a| match ACTIONS_SECRETES.iter().find(|prefixe| a.starts_with(**prefixe)) {
+            Some(prefixe) => format!("{prefixe}<masqué>"),
+            None => a.clone(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod secrets_tests {
+    use super::masquer_les_secrets;
+
+    #[test]
+    fn le_code_d_invitation_des_notes_n_entre_jamais_dans_le_journal() {
+        let actions = vec!["notes/ready".to_string(), "notes/synchro-rejoindre/NDNT1.eyJqZXRvbiI6IngifQ".to_string(), "notes/synchro-quitter".to_string()];
+        let vu = masquer_les_secrets(&actions);
+        assert_eq!(vu, vec!["notes/ready", "notes/synchro-rejoindre/<masqué>", "notes/synchro-quitter"]);
+        assert!(!format!("{vu:?}").contains("NDNT1"));
+    }
 }
 
 /// Exécute du JavaScript dans la page de ce popup (voir
