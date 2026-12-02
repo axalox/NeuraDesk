@@ -152,12 +152,59 @@ export const nonEnvoyees = (objets, derniere) => Object.values(objets).filter((o
 
 // ───────────────────────────── affichage ─────────────────────────────
 
-/** Les notes à montrer : épinglées d'abord, puis la plus récemment éditée ; `archivees` choisit la corbeille douce. */
-export function notesAffichees(objets, archivees, recherche = "") {
+/** Un caractère d'étiquette : alphanumérique Unicode, `_`, `-` ou `/` (même règle que `notes::extract_tags` de l'application). */
+const carEtiquette = (c) => /[\p{L}\p{N}_\-/]/u.test(c);
+
+/** Le texte SANS ses blocs ``` (clôture comprise ; un bloc non refermé court jusqu'à la fin) ni ses `code` de ligne. */
+function sansCode(texte) {
+  let enBloc = false;
+  return texte.split("\n").map((ligne) => {
+    if (/^[ \t]*```/.test(ligne)) { enBloc = !enBloc; return ""; }
+    return enBloc ? "" : ligne.replace(/`[^`\n]*`/g, (m) => " ".repeat(m.length));
+  }).join("\n");
+}
+
+/** Les étiquettes `#mot` / `#a/b` d'un texte, dédupliquées sans tenir compte de la casse (casse de la 1re occurrence). */
+export function extraireEtiquettes(contenu) {
+  const c = [...sansCode(String(contenu))];
+  const vues = new Set();
+  const rendu = [];
+  for (let i = 0; i < c.length; i += 1) {
+    if (c[i] !== "#" || (i > 0 && !/\s/u.test(c[i - 1]))) continue;
+    let j = i + 1;
+    while (j < c.length && carEtiquette(c[j])) j += 1;
+    const tag = c.slice(i + 1, j).join("").split("/").filter(Boolean).join("/");
+    if (tag && /[\p{L}\p{N}_-]/u.test(tag) && !vues.has(tag.toLowerCase())) { vues.add(tag.toLowerCase()); rendu.push(tag); }
+    i = j - 1;
+  }
+  return rendu;
+}
+
+/** Une étiquette en porte aussi ses descendantes : filtrer sur `projets` garde `#projets/x` (`cle` en minuscules). */
+const porteEtiquette = (contenu, cle) => extraireEtiquettes(contenu).some((t) => { const l = t.toLowerCase(); return l === cle || l.startsWith(cle + "/"); });
+
+/** Les notes à montrer : épinglées d'abord, puis la plus récemment éditée ; `archivees` choisit la corbeille douce.
+ *  `filtres` : `epinglees` (seulement les épinglées) et `etiquette` (nom, sans tenir compte de la casse). */
+export function notesAffichees(objets, archivees, recherche = "", { epinglees = false, etiquette = "" } = {}) {
   const q = recherche.trim().toLowerCase();
+  const cle = etiquette.toLowerCase();
   return Object.values(objets)
-    .filter((o) => vivante(o) && (o.donnees.archived === true) === archivees && (q === "" || String(o.donnees.content).toLowerCase().includes(q)))
+    .filter((o) => vivante(o) && (o.donnees.archived === true) === archivees && (q === "" || String(o.donnees.content).toLowerCase().includes(q))
+      && (!epinglees || o.donnees.pinned === true) && (cle === "" || porteEtiquette(o.donnees.content, cle)))
     .sort((a, b) => Number(b.donnees.pinned === true) - Number(a.donnees.pinned === true) || (b.donnees.updated_at ?? 0) - (a.donnees.updated_at ?? 0) || comparerTexte(a.id, b.id));
+}
+
+/** Les puces : chaque étiquette portée par une note vivante du mode (Notes / Archivées), avec son nombre de notes, triées par nom. */
+export function etiquettesDesNotes(objets, archivees) {
+  const comptes = new Map();
+  for (const o of Object.values(objets)) {
+    if (!vivante(o) || (o.donnees.archived === true) !== archivees) continue;
+    for (const t of extraireEtiquettes(o.donnees.content)) {
+      const k = t.toLowerCase();
+      comptes.set(k, { nom: comptes.get(k)?.nom ?? t, nombre: (comptes.get(k)?.nombre ?? 0) + 1 });
+    }
+  }
+  return [...comptes.values()].sort((a, b) => comparerTexte(a.nom.toLowerCase(), b.nom.toLowerCase()));
 }
 
 // ───────────────────────────── protocole ─────────────────────────────

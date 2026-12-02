@@ -45,7 +45,7 @@ function charger() {
     objets: N.fusionner({}, Object.values(enregistre.objets ?? {})),
     jeton: N.jetonValide(enregistre.jeton) ? enregistre.jeton : "",
     derniere: Number.isSafeInteger(enregistre.derniere) ? enregistre.derniere : 0,
-    selection: null, archivees: false, recherche: "",
+    selection: null, archivees: false, recherche: "", epinglees: false, etiquette: "",
     statut: "", erreur: "", enCours: false,
   };
 }
@@ -197,8 +197,8 @@ function carteDeNote(o) {
 function listeDeNotes() {
   // Les cartes se remplacent SEULES à chaque frappe de la recherche : redessiner tout l'écran couperait la saisie du clavier.
   const cartes = () => {
-    const notes = N.notesAffichees(nt.objets, nt.archivees, nt.recherche);
-    return [notes.length === 0 && h("p", { class: "discret" }, nt.recherche ? "Aucune note ne correspond." : nt.archivees ? "Aucune note archivée." : "Aucune note."), notes.map(carteDeNote)];
+    const notes = N.notesAffichees(nt.objets, nt.archivees, nt.recherche, { epinglees: nt.epinglees, etiquette: nt.etiquette });
+    return [notes.length === 0 && h("p", { class: "discret" }, nt.recherche || nt.epinglees || nt.etiquette ? "Aucune note ne correspond." : nt.archivees ? "Aucune note archivée." : "Aucune note."), notes.map(carteDeNote)];
   };
   const zone = h("div", { class: "cartes" }, cartes());
   const filtrer = (ev) => {
@@ -206,11 +206,19 @@ function listeDeNotes() {
     zone.replaceChildren(...h("div", {}, cartes()).childNodes);
   };
   const recherche = h("input", { cle: "notes-recherche", type: "search", placeholder: "Rechercher", value: nt.recherche, oninput: filtrer });
-  const onglet = (archivees, texte) => bouton(texte, () => maj({ archivees }), nt.archivees === archivees ? "actif" : "");
+  const onglet = (archivees, texte) => bouton(texte, () => maj({ archivees, epinglees: false, etiquette: "" }), nt.archivees === archivees ? "actif" : "");
+  // Les puces de tri (comme le panneau de l'app) : Toutes, Épinglées, puis une par étiquette `#mot`. Un second tap la désactive.
+  const puce = (texte, actif, filtre) => bouton(texte, () => maj(filtre), actif ? "actif" : "");
+  const puces = N.etiquettesDesNotes(nt.objets, nt.archivees);
+  const aucune = !nt.epinglees && !nt.etiquette;
   return h("section", { class: "liste" },
     nt.erreur && nt.selection === null && h("p", { class: "erreur", role: "alert" }, nt.erreur),
     recherche,
     h("div", { class: "vues" }, onglet(false, "Notes"), onglet(true, "Archivées")),
+    h("div", { class: "puces", role: "group", "aria-label": "Trier les notes" },
+      puce("Toutes", aucune, { epinglees: false, etiquette: "" }),
+      puce("📌 Épinglées", nt.epinglees, { epinglees: !nt.epinglees, etiquette: "" }),
+      puces.map((t) => puce(`#${t.nom} ${t.nombre}`, nt.etiquette.toLowerCase() === t.nom.toLowerCase(), { epinglees: false, etiquette: nt.etiquette.toLowerCase() === t.nom.toLowerCase() ? "" : t.nom }))),
     zone,
     bouton("Oublier ce compte sur ce téléphone", () => {
       if (confirmerLeDepart("Retirer vos notes de ce téléphone ?")) oublierLeCompte();

@@ -210,3 +210,17 @@ assert.notEqual(N.lireInvitation(code({ jeton: "a".repeat(20) }) + "=="), null);
 assert.equal(N.lireInvitation("NDNT1.abcde"), null);
 
 console.log("notes.js : tout est bon");
+
+// ── Puces de tri : mêmes règles d'étiquettes que l'application (`notes::extract_tags`) ──
+assert.deepEqual(N.extraireEtiquettes("#idée à voir #Projets/neuradesk, a#b # Titre ## T #a//b/ #Idée"), ["idée", "Projets/neuradesk", "a/b"]);
+assert.deepEqual(N.extraireEtiquettes("```\n#code\n```\n`#inline` #vrai"), ["vrai"]);
+assert.deepEqual(N.extraireEtiquettes("#"), []);
+{
+  const o = (n, content, extra = {}) => ({ id: id(n), genre: "note", modifie: n, donnees: { content, pinned: false, archived: false, created_at: n, updated_at: n, ...extra } });
+  const objets = Object.fromEntries([o(1, "a #Maison"), o(2, "b #maison/travaux", { pinned: true }), o(3, "c #boulot"), o(4, "d #maison", { archived: true })].map((x) => [x.id, x]));
+  assert.deepEqual(N.notesAffichees(objets, false, "", { etiquette: "maison" }).map((x) => x.id), [id(2), id(1)]);
+  assert.deepEqual(N.notesAffichees(objets, false, "", { epinglees: true }).map((x) => x.id), [id(2)]);
+  assert.deepEqual(N.etiquettesDesNotes(objets, false).map((t) => [t.nom, t.nombre]), [["boulot", 1], ["Maison", 1], ["maison/travaux", 1]]);
+  assert.deepEqual(N.etiquettesDesNotes(objets, true).map((t) => t.nom), ["maison"]);
+}
+console.log("puces de tri : ok");
