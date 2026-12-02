@@ -19,6 +19,8 @@ const REFUS = {
   trop_gros: "La note est trop volumineuse (caractères spéciaux).",
   plein: "Trop de notes (suppressions récentes comprises) : le serveur n'en accepterait pas davantage.",
   inconnue: "Cette note n'existe plus.",
+  image: "Image refusée.",
+  trop_d_images: `Une note porte au plus ${N.IMAGES_PAR_NOTE_MAX} images.`,
 };
 /** `selection` : rien d'ouvert (`null`), une nouvelle note, ou l'identifiant d'une note ouverte. */
 const NOUVELLE = "nouvelle";
@@ -228,7 +230,6 @@ function listeDeNotes() {
 // ───────────────────────────── les images (lecture seule) ─────────────────────────────
 // Elles se VOIENT ici, elles s'ajoutent depuis NeuraDesk. Le fichier vient du serveur avec le jeton personnel (jamais dans
 // une URL), puis devient une URL `blob:` gardée EN MÉMOIRE seulement : rien d'une image n'est écrit sur le téléphone.
-const NOM_IMAGE = /^[0-9a-f]{16}[.]png$/;
 const imagesChargees = new Map();
 
 async function urlDeImage(nom) {
@@ -243,17 +244,79 @@ async function urlDeImage(nom) {
   return imagesChargees.get(cle);
 }
 
-/** Les images d'une note (`donnees.images`, posées par NeuraDesk) ; rien si la note n'en a pas. */
+/** Les images d'une note (`donnees.images`) et de quoi en retirer ; rien si la note n'en a pas. */
 function imagesDeLaNote(ancien) {
   const liste = Array.isArray(ancien?.donnees.images) ? ancien.donnees.images : [];
-  const valides = liste.filter((i) => i && typeof i.file === "string" && NOM_IMAGE.test(i.file)).slice(0, 8);
+  const valides = liste.filter((i) => i && N.nomDImageValide(i.file)).slice(0, N.IMAGES_PAR_NOTE_MAX);
   if (valides.length === 0) return null;
   return h("div", { class: "note-images" }, valides.map((i) => {
     const image = h("img", { class: "note-image", alt: "Image de la note", loading: "lazy" });
     const absente = h("p", { class: "discret" }, "Image en cours de chargement…");
     urlDeImage(i.file).then((url) => { image.src = url; absente.remove(); }).catch(() => { absente.textContent = "Image pas encore disponible sur le serveur."; });
-    return h("div", {}, image, absente);
+    const retirer = bouton("Retirer l'image", () => {
+      if (confirm("Retirer cette image de la note ?")) appliquer(N.retirerImage(nt.objets, ancien.id, i.file, Date.now()));
+    }, "danger");
+    return h("div", {}, image, absente, retirer);
   }));
+}
+
+// ───────────────────────────── ajouter une image depuis le téléphone ─────────────────────────────
+// Le fichier choisi (photo, capture…) est RÉDUIT puis ré-encodé en PNG par le navigateur (le serveur et NeuraDesk ne lisent que
+// du PNG, et une photo de 12 Mpx ne tient pas dans le plafond). Son nom = 16 premiers hex du SHA-256 du PNG. ⛔ L'ordre compte :
+// le fichier est posé sur le serveur AVANT que la note ne le nomme, sinon les autres appareils croiraient l'image perdue.
+const COTE_IMAGE_MAX = 2048;
+
+export async function preparerLImage(fichier) {
+  const source = await createImageBitmap(fichier);
+  let cote = COTE_IMAGE_MAX;
+  for (let essai = 0; essai < 4; essai += 1) {
+    const echelle = Math.min(1, cote / Math.max(source.width, source.height));
+    const largeur = Math.max(1, Math.round(source.width * echelle));
+    const hauteur = Math.max(1, Math.round(source.height * echelle));
+    const toile = document.createElement("canvas");
+    toile.width = largeur;
+    toile.height = hauteur;
+    toile.getContext("2d").drawImage(source, 0, 0, largeur, hauteur);
+    const png = await new Promise((fini) => toile.toBlob(fini, "image/png"));
+    if (png && png.size <= N.IMAGE_OCTETS_MAX) {
+      const empreinte = new Uint8Array(await crypto.subtle.digest("SHA-256", await png.arrayBuffer()));
+      const nom = Array.from(empreinte.slice(0, 8), (o) => o.toString(16).padStart(2, "0")).join("") + ".png";
+      return { png, file: nom, width: largeur, height: hauteur };
+    }
+    cote = Math.round(cote * 0.7);
+  }
+  throw new Error("image trop lourde");
+}
+
+async function ajouterUneImage(id, fichier) {
+  const compte = generation;
+  maj({ imageEnCours: true, erreur: "" });
+  try {
+    const prete = await preparerLImage(fichier);
+    const reponse = await fetch(`/v1/notes/images/${prete.file}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${nt.jeton}`, "Content-Type": "image/png" },
+      body: prete.png,
+    });
+    if (compte !== generation) return; // le compte a changé pendant l'envoi : ce fichier n'est plus à nous
+    if (reponse.status === 507) throw new Error("L'espace d'images du serveur est plein.");
+    if (!reponse.ok) throw new Error(`Le serveur a refusé l'image (${reponse.status}).`);
+    imagesChargees.set(`${nt.jeton.slice(0, 12)}/${prete.file}`, Promise.resolve(URL.createObjectURL(prete.png)));
+    maj({ imageEnCours: false });
+    appliquer(N.ajouterImage(nt.objets, id, prete, Date.now()));
+  } catch (e) {
+    if (compte === generation) maj({ imageEnCours: false, erreur: `Image non ajoutée : ${e.message || "erreur"}` });
+  }
+}
+
+function boutonAjouterImage(ancien) {
+  const choix = h("input", { type: "file", accept: "image/*", class: "cache", "aria-label": "Choisir une image" });
+  choix.addEventListener("change", () => {
+    const fichier = choix.files && choix.files[0];
+    choix.value = "";
+    if (fichier) void ajouterUneImage(ancien.id, fichier);
+  });
+  return h("div", {}, choix, bouton(nt.imageEnCours ? "Envoi de l'image…" : "Ajouter une image", () => choix.click(), ""));
 }
 
 function feuilleDeNote() {
@@ -273,6 +336,7 @@ function feuilleDeNote() {
       h("h2", {}, nouvelle ? "Nouvelle note" : "Modifier la note"),
       champ,
       imagesDeLaNote(ancien),
+      ancien && boutonAjouterImage(ancien),
       nt.erreur && h("p", { class: "erreur", role: "alert" }, nt.erreur),
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, "Enregistrer"), bouton("Fermer", () => maj({ selection: null, erreur: "" }))),
       ancien && h("div", { class: "actions" },

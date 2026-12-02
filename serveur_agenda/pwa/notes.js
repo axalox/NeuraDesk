@@ -122,6 +122,45 @@ function basculer(champ) {
     return { objets: posee(objets, { ...ancien, donnees, modifie: horodatage(ancien, maintenant) }) };
   };
 }
+// ───────────────────────────── images ─────────────────────────────
+// La note ne porte que `images: [{file, width, height}]` (les fichiers voyagent à part). ⛔ Clé ABSENTE quand il n'y en a plus :
+// `"images": []` changerait l'empreinte de la note (voir `cas_de_notes.json`) et ferait diverger les appareils.
+
+/** Le plafond d'une image sur le serveur (`IMAGE_MAX`, partagé par `cas_de_notes.json`) et le nombre d'images d'une note. */
+export const IMAGE_OCTETS_MAX = 12 * 1024 * 1024;
+export const IMAGES_PAR_NOTE_MAX = 8;
+const NOM_IMAGE = /^[0-9a-f]{16}[.]png$/;
+export const nomDImageValide = (nom) => typeof nom === "string" && NOM_IMAGE.test(nom);
+const coteValide = (c) => Number.isSafeInteger(c) && c >= 1 && c <= 65535;
+
+const imagesDe = (o) => (Array.isArray(o.donnees.images) ? o.donnees.images : []);
+
+/** Ajoute une image (déjà posée sur le serveur) à la note. Même nom : rien ne change. Épingler/archiver-like : `updated_at` ne bouge pas. */
+export function ajouterImage(objets, id, image, maintenant) {
+  const ancien = objets[id];
+  if (!vivante(ancien)) return { erreur: "inconnue" };
+  if (!image || !nomDImageValide(image.file) || !coteValide(image.width) || !coteValide(image.height)) return { erreur: "image" };
+  const liste = imagesDe(ancien);
+  if (liste.some((i) => i.file === image.file)) return { objets };
+  if (liste.length >= IMAGES_PAR_NOTE_MAX) return { erreur: "trop_d_images" };
+  const donnees = { ...ancien.donnees, images: [...liste, { file: image.file, width: image.width, height: image.height }] };
+  const erreur = verifier(donnees);
+  if (erreur) return { erreur };
+  return { objets: posee(objets, { ...ancien, donnees, modifie: horodatage(ancien, maintenant) }) };
+}
+
+/** Retire une image de la note (le fichier reste sur le serveur jusqu'au ramasse-miettes). Plus aucune image : la clé disparaît. */
+export function retirerImage(objets, id, file, maintenant) {
+  const ancien = objets[id];
+  if (!vivante(ancien)) return { erreur: "inconnue" };
+  const liste = imagesDe(ancien);
+  if (!liste.some((i) => i.file === file)) return { objets };
+  const { images, ...sans } = ancien.donnees;
+  const reste = liste.filter((i) => i.file !== file);
+  const donnees = reste.length > 0 ? { ...sans, images: reste } : sans;
+  return { objets: posee(objets, { ...ancien, donnees, modifie: horodatage(ancien, maintenant) }) };
+}
+
 export const basculerEpingle = basculer("pinned");
 export const basculerArchive = basculer("archived");
 

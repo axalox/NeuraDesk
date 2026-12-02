@@ -224,3 +224,30 @@ assert.deepEqual(N.extraireEtiquettes("#"), []);
   assert.deepEqual(N.etiquettesDesNotes(objets, true).map((t) => t.nom), ["maison"]);
 }
 console.log("puces de tri : ok");
+
+// ── Images : ajouter / retirer depuis le téléphone (la clé `images` disparaît avec la dernière image)
+{
+  const o = (donnees) => ({ id: id(1), genre: "note", calendrier: "", donnees: { content: "x", pinned: false, archived: false, created_at: 1, updated_at: 1, ...donnees }, modifie: 10, supprime: false, auteur: "" });
+  const img = (file) => ({ file, width: 30, height: 20 });
+  const A = "0123456789abcdef.png", B = "fedcba9876543210.png";
+  let objets = { [id(1)]: o({}) };
+  assert.equal(N.ajouterImage(objets, id(1), img("../x.png"), 99).erreur, "image");
+  assert.equal(N.ajouterImage(objets, id(1), { ...img(A), width: 0 }, 99).erreur, "image");
+  assert.equal(N.ajouterImage(objets, id(9), img(A), 99).erreur, "inconnue");
+  objets = N.ajouterImage(objets, id(1), img(A), 99).objets;
+  assert.deepEqual(objets[id(1)].donnees.images, [img(A)]);
+  assert.equal(objets[id(1)].donnees.updated_at, 1, "ajouter une image n'est pas éditer le texte");
+  assert.ok(objets[id(1)].modifie > 10);
+  assert.equal(N.ajouterImage(objets, id(1), img(A), 200).objets, objets, "même nom : rien ne change");
+  objets = N.ajouterImage(objets, id(1), img(B), 200).objets;
+  assert.deepEqual(objets[id(1)].donnees.images.map((i) => i.file), [A, B]);
+  objets = N.retirerImage(objets, id(1), A, 300).objets;
+  assert.deepEqual(objets[id(1)].donnees.images.map((i) => i.file), [B]);
+  objets = N.retirerImage(objets, id(1), B, 400).objets;
+  assert.ok(!("images" in objets[id(1)].donnees), "plus d'image : la clé disparaît (même empreinte qu'une note sans image)");
+  assert.equal(N.retirerImage(objets, id(1), B, 500).objets, objets);
+  const pleine = Object.fromEntries([[id(1), o({ images: Array.from({ length: N.IMAGES_PAR_NOTE_MAX }, (_, k) => img(`${String(k).padStart(16, "0")}.png`)) })]]);
+  assert.equal(N.ajouterImage(pleine, id(1), img(A), 99).erreur, "trop_d_images");
+  assert.equal(N.IMAGE_OCTETS_MAX, cas.limites.image_octets_max);
+}
+console.log("images depuis le téléphone : ok");

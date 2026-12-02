@@ -97,3 +97,4 @@ nav .actif { background: var(--accent); border-color: var(--accent); color: #fff
 .note-texte { min-height: 40vh; resize: vertical; }
 .note-images { display: grid; gap: 8px; margin: 8px 0; }
 .note-image { max-width: 100%; height: auto; border-radius: 8px; display: block; }
+.cache { display: none; }
