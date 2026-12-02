@@ -6,6 +6,8 @@ const CLE = "ndag1";
 const SYNCHRO_MS = 60_000;
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const VUES = [["mois", "Mois"], ["semaine", "Semaine"], ["jour", "Jour"]];
 const RAPPELS = [[null, "Aucun"], [0, "À l'heure"], [10, "10 min avant"], [30, "30 min avant"], [60, "1 h avant"], [1440, "1 jour avant"]];
 const REPETITIONS = [["", "Jamais"], ["jour", "Chaque jour"], ["semaine", "Chaque semaine"], ["mois", "Chaque mois"], ["an", "Chaque année"]];
 const ERREURS = { jeton: "Invitation refusée par le serveur.", reseau: "Serveur injoignable (Tailscale connecté ?).", reponse: "Réponse inattendue du serveur." };
@@ -34,6 +36,7 @@ function charger() {
     jeton: typeof enregistre.jeton === "string" ? enregistre.jeton : "",
     nom: typeof enregistre.nom === "string" ? enregistre.nom : "",
     masques: new Set(Array.isArray(enregistre.masques) ? enregistre.masques : []),
+    vue: VUES.some(([id]) => id === enregistre.vue) ? enregistre.vue : "mois",
     onglet: "agenda", jour, mois: A.texteDe(jour).slice(0, 7), formulaire: null, detail: null,
     statut: "", erreur: "", enCours: false,
     invitation: "", // le jeton d'un lien d'invitation, en attente du prénom (jamais enregistré)
@@ -41,9 +44,9 @@ function charger() {
 }
 
 function sauver() {
-  const { objets, jeton, nom, masques } = etat;
+  const { objets, jeton, nom, masques, vue } = etat;
   try {
-    localStorage.setItem(CLE, JSON.stringify({ objets, jeton, nom, masques: [...masques] }));
+    localStorage.setItem(CLE, JSON.stringify({ objets, jeton, nom, masques: [...masques], vue }));
   } catch {
     etat = { ...etat, erreur: "Stockage du téléphone plein : l'agenda n'est plus enregistré sur cet appareil." };
   }
@@ -99,7 +102,7 @@ function h(tag, attrs = {}, ...enfants) {
     else if (k === "value") el.value = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const e of enfants.flat()) if (e !== null && e !== undefined && e !== false) el.append(e);
+  for (const e of enfants.flat(Infinity)) if (e !== null && e !== undefined && e !== false) el.append(e);
   return el;
 }
 
@@ -108,6 +111,12 @@ const dateLongue = (jour) => {
   const [a, m, j] = A.texteDe(jour).split("-").map(Number);
   return `${JOURS[A.jourDeSemaine(jour)]} ${j} ${MOIS[m - 1]} ${a}`;
 };
+const capitale = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const jourCourt = (jour) => {
+  const [, m, j] = A.texteDe(jour).split("-").map(Number);
+  return `${j} ${MOIS_COURTS[m - 1]}`;
+};
+const lundiDe = (jour) => jour - A.jourDeSemaine(jour);
 const heureTexte = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const calendriers = () => A.vivants(etat.objets, "calendrier").sort((a, b) => A.comparerTexte(a.donnees.nom ?? "", b.donnees.nom ?? ""));
 const couleurDe = (idCal) => {
@@ -157,21 +166,72 @@ function grilleDuMois() {
   }
   const decale = (n) => maj({ mois: A.plusMois(`${etat.mois}-01`, n).slice(0, 7) });
   return h("section", { class: "mois" },
-    h("div", { class: "entete-mois" },
-      bouton("‹", () => decale(-1), "icone"), h("strong", {}, `${MOIS[mois - 1]} ${an}`), bouton("›", () => decale(1), "icone")),
+    barreDeNavigation(capitale(`${MOIS[mois - 1]} ${an}`), decale),
     h("div", { class: "semaine" }, JOURS.map((j) => h("span", {}, j))),
     h("div", { class: "grille" }, cases));
 }
 
+const evenementsVisibles = (jour) => A.evenementsDuJour(etat.objets, jour).filter(({ objet }) => visible(objet));
+
+function carteEvenement({ objet, e }) {
+  return h("button", { type: "button", class: "evenement", couleur: couleurDe(objet.calendrier), onclick: () => maj({ detail: objet.id }) },
+    h("span", { class: "heure" }, e.heure === null ? "Journée" : heureTexte(e.heure)),
+    h("span", { class: "titre" }, e.titre),
+    e.lieu && h("span", { class: "lieu" }, e.lieu));
+}
+
 function listeDuJour() {
-  const evenements = A.evenementsDuJour(etat.objets, etat.jour).filter(({ objet }) => visible(objet));
+  const evenements = evenementsVisibles(etat.jour);
   return h("section", { class: "liste" },
     h("h2", {}, dateLongue(etat.jour)),
     evenements.length === 0 && h("p", { class: "discret" }, "Rien de prévu."),
-    evenements.map(({ objet, e }) => h("button", { type: "button", class: "evenement", couleur: couleurDe(objet.calendrier), onclick: () => maj({ detail: objet.id }) },
-      h("span", { class: "heure" }, e.heure === null ? "Journée" : heureTexte(e.heure)),
-      h("span", { class: "titre" }, e.titre),
-      e.lieu && h("span", { class: "lieu" }, e.lieu))));
+    evenements.map(carteEvenement));
+}
+
+/** ‹ titre › : `decaler(n)` avance de n pas (mois, semaine ou jour selon la vue). */
+function barreDeNavigation(titre, decaler) {
+  return h("div", { class: "navigation" },
+    bouton("‹", () => decaler(-1), "icone"), h("strong", {}, titre), bouton("›", () => decaler(1), "icone"));
+}
+
+function vueSemaine() {
+  const lundi = lundiDe(etat.jour);
+  const auj = aujourdhui();
+  const annee = A.texteDe(lundi + 6).slice(0, 4);
+  const jours = Array.from({ length: 7 }, (_, i) => {
+    const jour = lundi + i;
+    const evenements = evenementsVisibles(jour);
+    return h("div", { class: "jour-ligne" + (jour === auj ? " auj" : "") + (jour === etat.jour ? " choisi" : "") },
+      h("button", { type: "button", class: "jour-titre", onclick: () => maj({ jour, vue: "jour" }, true) }, capitale(dateLongue(jour))),
+      evenements.length === 0 ? h("p", { class: "discret vide-jour" }, "Rien de prévu.") : evenements.map(carteEvenement));
+  });
+  return h("section", { class: "liste" },
+    barreDeNavigation(`${jourCourt(lundi)} – ${jourCourt(lundi + 6)} ${annee}`, (n) => maj({ jour: etat.jour + 7 * n })),
+    jours);
+}
+
+function vueJour() {
+  return h("section", { class: "liste" },
+    barreDeNavigation(capitale(dateLongue(etat.jour)), (n) => maj({ jour: etat.jour + n })),
+    evenementsVisibles(etat.jour).length === 0 && h("p", { class: "discret" }, "Rien de prévu ce jour-là."),
+    evenementsVisibles(etat.jour).map(carteEvenement));
+}
+
+function vueAgenda() {
+  if (etat.vue === "semaine") return vueSemaine();
+  if (etat.vue === "jour") return vueJour();
+  return [grilleDuMois(), listeDuJour()];
+}
+
+function selecteurDeVue() {
+  const choisir = (vue) => maj({ vue, mois: A.texteDe(etat.jour).slice(0, 7) }, true);
+  const aujourdhuiBouton = bouton("Aujourd'hui", () => {
+    const jour = aujourdhui();
+    maj({ jour, mois: A.texteDe(jour).slice(0, 7) });
+  }, "auj-bouton");
+  return h("div", { class: "vues", role: "group", "aria-label": "Affichage" },
+    VUES.map(([id, texte]) => h("button", { type: "button", class: etat.vue === id ? "actif" : "", "aria-pressed": String(etat.vue === id), onclick: () => choisir(id) }, texte)),
+    aujourdhuiBouton);
 }
 
 function filtres() {
@@ -285,7 +345,7 @@ function ecranPrincipal() {
       bouton("⟳", () => void synchroniser(), "icone")),
     etat.erreur && !etat.formulaire && h("p", { class: "erreur", role: "alert" }, etat.erreur),
     filtres(),
-    etat.onglet === "agenda" ? [grilleDuMois(), listeDuJour()] : ecranMemos(),
+    etat.onglet === "agenda" ? [selecteurDeVue(), vueAgenda()] : ecranMemos(),
     h("nav", {}, onglet("agenda", "Agenda"), onglet("memos", "Mémos")),
     etat.onglet === "agenda" && h("button", { type: "button", class: "plus", "aria-label": "Nouvel événement", onclick: () => maj({ formulaire: { debut: A.texteDe(etat.jour), calendrier: calendriers().find(visible)?.id } }) }, "+"),
     ficheEvenement(), formulaireEvenement());
