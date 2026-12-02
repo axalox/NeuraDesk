@@ -251,3 +251,21 @@ console.log("puces de tri : ok");
   assert.equal(N.IMAGE_OCTETS_MAX, cas.limites.image_octets_max);
 }
 console.log("images depuis le téléphone : ok");
+
+// ── Images : une rotation REMPLACE l'image à la même place
+{
+  const A = "0123456789abcdef.png", B = "fedcba9876543210.png", C = "1111111111111111.png";
+  const img = (file) => ({ file, width: 30, height: 20 });
+  const objets = { [id(1)]: { id: id(1), genre: "note", calendrier: "", donnees: { content: "x", pinned: false, archived: false, created_at: 1, updated_at: 1, images: [img(A), img(B)] }, modifie: 10, supprime: false, auteur: "" } };
+  const tournee = { file: C, width: 20, height: 30 };
+  const r = N.remplacerImage(objets, id(1), A, tournee, 99).objets;
+  assert.deepEqual(r[id(1)].donnees.images, [tournee, img(B)], "même place, nouvelles dimensions");
+  assert.equal(r[id(1)].donnees.updated_at, 1);
+  assert.ok(r[id(1)].modifie > 10);
+  assert.equal(N.remplacerImage(objets, id(1), A, img(A), 99).objets, objets, "même fichier : rien ne change");
+  assert.equal(N.remplacerImage(objets, id(1), C, tournee, 99).objets, objets, "image absente : rien ne change");
+  assert.deepEqual(N.remplacerImage(objets, id(1), A, img(B), 99).objets[id(1)].donnees.images, [img(B)], "pas de doublon");
+  assert.equal(N.remplacerImage(objets, id(1), A, { file: "x", width: 1, height: 1 }, 99).erreur, "image");
+  assert.equal(N.remplacerImage(objets, id(9), A, tournee, 99).erreur, "inconnue");
+}
+console.log("rotation : ok");

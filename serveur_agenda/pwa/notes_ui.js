@@ -253,10 +253,14 @@ function imagesDeLaNote(ancien) {
     const image = h("img", { class: "note-image", alt: "Image de la note", loading: "lazy" });
     const absente = h("p", { class: "discret" }, "Image en cours de chargement…");
     urlDeImage(i.file).then((url) => { image.src = url; absente.remove(); }).catch(() => { absente.textContent = "Image pas encore disponible sur le serveur."; });
+    const tourner = (horaire, libelle, signe) => h("button", {
+      type: "button", "aria-label": libelle, title: libelle, disabled: nt.imageEnCours === true,
+      onclick: () => void tournerUneImage(ancien.id, i.file, horaire),
+    }, signe);
     const retirer = bouton("Retirer l'image", () => {
       if (confirm("Retirer cette image de la note ?")) appliquer(N.retirerImage(nt.objets, ancien.id, i.file, Date.now()));
     }, "danger");
-    return h("div", {}, image, absente, retirer);
+    return h("div", {}, image, absente, h("div", { class: "actions" }, tourner(false, "Tourner à gauche", "↺"), tourner(true, "Tourner à droite", "↻"), retirer));
   }));
 }
 
@@ -265,6 +269,15 @@ function imagesDeLaNote(ancien) {
 // du PNG, et une photo de 12 Mpx ne tient pas dans le plafond). Son nom = 16 premiers hex du SHA-256 du PNG. ⛔ L'ordre compte :
 // le fichier est posé sur le serveur AVANT que la note ne le nomme, sinon les autres appareils croiraient l'image perdue.
 const COTE_IMAGE_MAX = 2048;
+
+export /** Une toile → `{ png, file, width, height }` (nom = 16 premiers hex du SHA-256 du PNG), ou `null` si le PNG dépasse le plafond. */
+async function encoderLaToile(toile) {
+  const png = await new Promise((fini) => toile.toBlob(fini, "image/png"));
+  if (!png || png.size > N.IMAGE_OCTETS_MAX) return null;
+  const empreinte = new Uint8Array(await crypto.subtle.digest("SHA-256", await png.arrayBuffer()));
+  const nom = Array.from(empreinte.slice(0, 8), (o) => o.toString(16).padStart(2, "0")).join("") + ".png";
+  return { png, file: nom, width: toile.width, height: toile.height };
+}
 
 export async function preparerLImage(fichier) {
   const source = await createImageBitmap(fichier);
@@ -277,37 +290,65 @@ export async function preparerLImage(fichier) {
     toile.width = largeur;
     toile.height = hauteur;
     toile.getContext("2d").drawImage(source, 0, 0, largeur, hauteur);
-    const png = await new Promise((fini) => toile.toBlob(fini, "image/png"));
-    if (png && png.size <= N.IMAGE_OCTETS_MAX) {
-      const empreinte = new Uint8Array(await crypto.subtle.digest("SHA-256", await png.arrayBuffer()));
-      const nom = Array.from(empreinte.slice(0, 8), (o) => o.toString(16).padStart(2, "0")).join("") + ".png";
-      return { png, file: nom, width: largeur, height: hauteur };
-    }
+    const prete = await encoderLaToile(toile);
+    if (prete) return prete;
     cote = Math.round(cote * 0.7);
   }
   throw new Error("image trop lourde");
 }
 
-async function ajouterUneImage(id, fichier) {
+/** Un quart de tour d'une image (PNG ou autre), SANS la redimensionner : même taille de pixels, côtés échangés. */
+export async function tournerEnPng(blob, horaire) {
+  const source = await createImageBitmap(blob);
+  const toile = document.createElement("canvas");
+  toile.width = source.height;
+  toile.height = source.width;
+  const contexte = toile.getContext("2d");
+  if (horaire) {
+    contexte.translate(source.height, 0);
+    contexte.rotate(Math.PI / 2);
+  } else {
+    contexte.translate(0, source.width);
+    contexte.rotate(-Math.PI / 2);
+  }
+  contexte.drawImage(source, 0, 0);
+  const prete = await encoderLaToile(toile);
+  if (!prete) throw new Error("image trop lourde");
+  return prete;
+}
+
+/**
+ * Prépare une image (`preparer`), la POSE sur le serveur, puis écrit la note avec `ecrire(prete)` — dans CET ordre. ⛔ Le compte qui
+ * change pendant l'envoi abandonne tout : ce fichier n'est plus à nous. `refus` : le début du message d'erreur.
+ */
+async function poserUneImage(preparer, ecrire, refus) {
   const compte = generation;
   maj({ imageEnCours: true, erreur: "" });
   try {
-    const prete = await preparerLImage(fichier);
+    const prete = await preparer();
     const reponse = await fetch(`/v1/notes/images/${prete.file}`, {
       method: "PUT",
       headers: { Authorization: `Bearer ${nt.jeton}`, "Content-Type": "image/png" },
       body: prete.png,
     });
-    if (compte !== generation) return; // le compte a changé pendant l'envoi : ce fichier n'est plus à nous
+    if (compte !== generation) return;
     if (reponse.status === 507) throw new Error("L'espace d'images du serveur est plein.");
     if (!reponse.ok) throw new Error(`Le serveur a refusé l'image (${reponse.status}).`);
     imagesChargees.set(`${nt.jeton.slice(0, 12)}/${prete.file}`, Promise.resolve(URL.createObjectURL(prete.png)));
     maj({ imageEnCours: false });
-    appliquer(N.ajouterImage(nt.objets, id, prete, Date.now()));
+    appliquer(ecrire(prete));
   } catch (e) {
-    if (compte === generation) maj({ imageEnCours: false, erreur: `Image non ajoutée : ${e.message || "erreur"}` });
+    if (compte === generation) maj({ imageEnCours: false, erreur: `${refus} : ${e.message || "erreur"}` });
   }
 }
+
+const ajouterUneImage = (id, fichier) => poserUneImage(() => preparerLImage(fichier), (prete) => N.ajouterImage(nt.objets, id, prete, Date.now()), "Image non ajoutée");
+
+/** Un quart de tour : le fichier actuel (déjà chargé pour l'affichage) est tourné en un fichier NOUVEAU qui prend sa place dans la note. */
+const tournerUneImage = (id, fichier, horaire) => poserUneImage(
+  async () => tournerEnPng(await (await fetch(await urlDeImage(fichier))).blob(), horaire),
+  (prete) => N.remplacerImage(nt.objets, id, fichier, prete, Date.now()),
+  "Image non tournée");
 
 function boutonAjouterImage(ancien) {
   const choix = h("input", { type: "file", accept: "image/*", class: "cache", "aria-label": "Choisir une image" });

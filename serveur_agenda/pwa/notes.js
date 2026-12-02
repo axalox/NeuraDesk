@@ -149,6 +149,25 @@ export function ajouterImage(objets, id, image, maintenant) {
   return { objets: posee(objets, { ...ancien, donnees, modifie: horodatage(ancien, maintenant) }) };
 }
 
+/**
+ * Remplace une image par une autre (rotation : un fichier NOUVEAU, nommé par son contenu), à la MÊME place. Un fichier déjà dans la
+ * note n'y figure pas deux fois. Même nom qu'avant (quatre quarts de tour) : rien ne change.
+ */
+export function remplacerImage(objets, id, ancienFichier, image, maintenant) {
+  const ancien = objets[id];
+  if (!vivante(ancien)) return { erreur: "inconnue" };
+  if (!image || !nomDImageValide(image.file) || !coteValide(image.width) || !coteValide(image.height)) return { erreur: "image" };
+  const liste = imagesDe(ancien);
+  const place = liste.findIndex((i) => i.file === ancienFichier);
+  if (place < 0 || image.file === ancienFichier) return { objets };
+  const neuve = liste.map((i, k) => (k === place ? { file: image.file, width: image.width, height: image.height } : i));
+  const sans_doublon = neuve.filter((i, k) => neuve.findIndex((j) => j.file === i.file) === k);
+  const donnees = { ...ancien.donnees, images: sans_doublon };
+  const erreur = verifier(donnees);
+  if (erreur) return { erreur };
+  return { objets: posee(objets, { ...ancien, donnees, modifie: horodatage(ancien, maintenant) }) };
+}
+
 /** Retire une image de la note (le fichier reste sur le serveur jusqu'au ramasse-miettes). Plus aucune image : la clé disparaît. */
 export function retirerImage(objets, id, file, maintenant) {
   const ancien = objets[id];
