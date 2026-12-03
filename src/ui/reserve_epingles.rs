@@ -99,7 +99,8 @@ mod tests {
     /// ⚠️ **SUIT LE NOMBRE D'APPLETS** : la Batterie (2026-12-03, 57ᵉ applet) a fait
     /// passer `winpin_base` à 93 — sans cela, la fixture ne tient plus sous la limite.
     const EPINGLES: usize = 21;
-    const LIMITE: usize = 93;
+    /// ⚠️ **ET LA LECTURE À VOIX HAUTE** (2026-12-03, 58ᵉ applet) l'a fait passer à 94.
+    const LIMITE: usize = 94;
 
     fn fin_des_applets(capacite: usize) -> usize {
         Dock::new([0.0; 4], capacite).icons.len()
@@ -107,7 +108,7 @@ mod tests {
 
     #[test]
     fn le_premier_lancement_garnit_la_reserve() {
-        let r = decider(EPINGLES, None, fin_des_applets(EPINGLES), [24, 40, 56, 93, 141], PINNED_ICON_BASE + EPINGLES, Some(LIMITE));
+        let r = decider(EPINGLES, None, fin_des_applets(EPINGLES), [24, 40, 56, 94, 141], PINNED_ICON_BASE + EPINGLES, Some(LIMITE));
         assert_eq!(r, Reserve { capacite: EPINGLES + RESERVE, decalage: RESERVE, tout_decaler: false });
     }
 
@@ -120,7 +121,7 @@ mod tests {
     #[test]
     fn une_reserve_pleine_se_regarnit() {
         let cap = EPINGLES + RESERVE;
-        let r = decider(cap, Some(cap), fin_des_applets(cap), [57 + RESERVE], PINNED_ICON_BASE + cap, Some(LIMITE));
+        let r = decider(cap, Some(cap), fin_des_applets(cap), [58 + RESERVE], PINNED_ICON_BASE + cap, Some(LIMITE));
         assert_eq!(r, Reserve { capacite: cap + RESERVE, decalage: RESERVE, tout_decaler: false });
     }
 

@@ -156,6 +156,9 @@
       the Edit network settings applet (see "A real DNS server and filtering"
       below).<br><span
       class="adresse">nlnetlabs.nl/projects/unbound/download — github.com/irbis-sh/zen-desktop</span></li>
+      <li><b>Read aloud</b> — reading notifications, copied text, notes or pasted
+      text out loud. Nothing to download yourself: NeuraDesk installs it, when you
+      ask, from Settings (see "Reading aloud" below).</li>
     </ul>
     <div class="note"><b>Your language for NAPS2 OCR</b> — open NAPS2, then
     <b>OCR</b>, and choose your language (e.g. <b>English</b>): NAPS2 then downloads it. Without
@@ -407,6 +410,45 @@
     <div class="note"><b>One mod at a time</b> — two mods animating the same
     gestures get in each other's way: enable only one. A mod can be disabled or
     uninstalled from Windhawk, without restarting.</div>
+
+    <h2 id="lecture-voix">Reading aloud: install speech synthesis</h2>
+    <p>NeuraDesk can read notifications, copied text, your notes or pasted text out
+    loud. This feature is <b>optional and never installed by default</b>: nothing is
+    downloaded until you ask for it.</p>
+    <ul>
+      <li>Open <b>Settings</b>, the <b>Read aloud</b> section (Notifications group),
+      and click <b>Install</b>;</li>
+      <li>NeuraDesk then downloads the speech engine (<span
+      class="adresse">github.com/k2-fsa/sherpa-onnx</span>) and the voice for the
+      interface language: about <b>26 MB</b> to download, <b>53 MB</b> on
+      disk;</li>
+      <li>more voices — French, English, Spanish, German, Italian, Portuguese,
+      Dutch, Russian, Arabic, Chinese — can then be added one at a time, each about
+      20 MB.</li>
+    </ul>
+    <p>Once a voice is installed, the section lets you choose:</p>
+  <ul>
+    <li><b>the voice for each language</b> (the voice changes with the language of the
+    text, detected automatically) and a <b>fallback voice</b> for languages without one;</li>
+    <li><b>the audio outputs</b>: several can be ticked (a headset and a virtual input
+    such as Voicemeeter or CABLE, for example). None ticked: the Windows default output;</li>
+    <li>what is read: <b>Windows notifications</b> (title then message, with a list of
+    applications to mute), <b>copied text</b> (off by default) and <b>pasted text</b> in
+    the “Read a text” box. A note's <b>🔊</b> button reads it aloud.</li>
+  </ul>
+  <p><b>Ctrl + Alt + L</b> reads the current selection in any application (it is copied to the clipboard).</p>
+  <p>The <b>“Read aloud” applet</b> in the Built-in zone turns automatic reading on or off
+  with a click; a right-click opens this section. A very short text (“OK”, a number) is read
+  with the previous language's voice.</p>
+  <div class="note"><b>What is checked, and where it goes</b> — each file is
+    compared with a checksum (SHA-256) written into NeuraDesk before it is
+    installed: if it was changed upstream, nothing is installed and the message says
+    so. Everything is placed in <kbd>%LOCALAPPDATA%\NeuraDesk\tts</kbd>, without
+    administrator rights. <b>The voice is produced on your PC</b>, by the processor:
+    no particular graphics card is needed, and nothing is sent over the
+    Internet.</div>
+    <div class="note"><b>Uninstalling</b> — "Uninstall" removes one voice; "Uninstall
+    all" removes the engine and every voice, and the folder disappears.</div>
 
     <h2>Gestures</h2>
     <ul>

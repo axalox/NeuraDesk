@@ -2399,6 +2399,9 @@
         // elle est ici et non dans le clic droit — lequel sert déjà aux
         // couleurs d'étiquettes.
         el("button", { title: "Exporter la note en Markdown", onclick: () => go("exporter-md", note.id) }, ["Exporter"]),
+        // **LIRE À VOIX HAUTE** — facultatif (voir `lecture_voix`) : sans voix installée le clic
+        // ne fait rien, et l'aide explique comment l'installer.
+        el("button", { title: "Lire la note à voix haute", onclick: () => go("lire", note.id) }, ["🔊"]),
         // **ARCHIVER** — sortir la note de la liste sans la supprimer ; elle ne se
         // voit plus que dans « Archives », et son rappel se tait.
         el("button", {

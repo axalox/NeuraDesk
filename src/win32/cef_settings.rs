@@ -1814,6 +1814,43 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             // « Installer » une police recommandée (voir `win32::polices_recommandees`) : un clic, sur son
             // propre fil. ⛔ L'identifiant ne sert qu'à chercher dans la table, jamais à fabriquer une adresse.
             ["police-installer", id] => crate::win32::polices_recommandees::lancer(id),
+            // ---- LA LECTURE À VOIX HAUTE (voir `win32::tts_installation`) : FACULTATIVE ----
+            // Rien ne s'installe sans l'un de ces clics. ⛔ L'identifiant ne sert qu'à chercher
+            // dans le catalogue, jamais à fabriquer une adresse.
+            ["tts-installer"] => {
+                crate::win32::tts_installation::lancer_par_defaut();
+            }
+            ["tts-installer-voix", id] => {
+                crate::win32::tts_installation::lancer_voix(id);
+            }
+            ["tts-desinstaller", id] => {
+                // ⛔ Le sous-processus de synthèse tient les DLL : on l'arrête d'abord.
+                crate::win32::lecture_voix::arreter_le_moteur();
+                if let Err(e) = crate::win32::tts_installation::desinstaller(id) {
+                    crate::diag!("[tts] désinstallation refusée : {e}");
+                }
+            }
+            ["tts-tout-desinstaller"] => {
+                crate::win32::lecture_voix::arreter_le_moteur();
+                if let Err(e) = crate::win32::tts_installation::tout_desinstaller() {
+                    crate::diag!("[tts] désinstallation refusée : {e}");
+                }
+            }
+            ["tts-annuler"] => crate::win32::tts_installation::annuler(),
+            // ---- LES CHOIX DE LA LECTURE (voir `win32::lecture_voix`) : ⛔ chaque identifiant venu
+            // de la page est VÉRIFIÉ (catalogue, voix installée, sortie connue) avant d'être écrit.
+            ["tts-voix", langue, id] => crate::win32::lecture_voix::choisir_voix(&percent_decode(langue), &percent_decode(id)),
+            ["tts-repli", id] => crate::win32::lecture_voix::choisir_repli(&percent_decode(id)),
+            ["tts-sortie", id] => crate::win32::lecture_voix::basculer_sortie(&percent_decode(id)),
+            ["tts-ecouter", id] => crate::win32::lecture_voix::ecouter(&percent_decode(id)),
+            ["tts-lire", texte] => {
+                let _ = crate::win32::lecture_voix::lire_sur_demande(&percent_decode(texte));
+            }
+            ["tts-presse-papiers"] => crate::win32::lecture_voix::basculer_lecture_du_presse_papiers(),
+            ["tts-notifications"] => crate::win32::lecture_voix::basculer_notifications(),
+            ["tts-app", aumid] => crate::win32::lecture_voix::basculer_app_muette(&percent_decode(aumid)),
+            ["tts-taire"] => crate::win32::lecture_voix::faire_taire(),
+            ["tts-allumer"] => crate::win32::lecture_voix::allumer_ou_eteindre(),
             ["police-terminal", nom] => {
                 crate::ui::style::choisir_police_des_terminaux(&percent_decode(nom));
             }
@@ -5162,6 +5199,7 @@ fn push_state(refs: &mut SettingsRefs) {
                 "mascotte": refs.features.mascotte,
                 "dns": refs.features.dns,
                 "agenda": refs.features.agenda,
+                "lecture_voix": refs.features.lecture_voix,
                 "batterie": refs.features.batterie,
                 "display_settings": refs.features.display_settings,
                 "optional_features": refs.features.optional_features,
@@ -5929,6 +5967,10 @@ fn etat_ajoute() -> serde_json::Value {
         "policeTerminal": crate::ui::style::police_des_terminaux().unwrap_or_default(),
         // Les polices recommandées proposées à l'installation (voir `win32::polices_recommandees`).
         "policesRecommandees": crate::win32::polices_recommandees::etat_json(),
+        // La lecture à voix haute : installation facultative (voir `win32::tts_installation`).
+        "lectureVoix": crate::win32::tts_installation::etat_json(),
+        // Les choix de la lecture : voix par langue, repli, sorties audio, essai sonore.
+        "lectureVoixChoix": crate::win32::lecture_voix::etat_json(),
         // L'harmonisation des barres d'un thème : la case, les trois valeurs et
         // leurs bornes (la page ne les recopie pas) — voir `win32::harmonie_barres`.
         "harmonieBarres": {
@@ -6643,5 +6685,42 @@ mod tests {
             assert_eq!(appel.matches(',').count(), 2, "envoi sans valeur : {appel})");
         }
     }
-}
 
+    /// **LA LECTURE À VOIX HAUTE : LES VERBES DE LA PAGE SONT CEUX DU DISPATCH, ET RIEN DE PLUS.**
+    /// Un verbe émis et non reçu disparaît en silence ; un verbe reçu et jamais émis est du code
+    /// mort. La liste est lue dans le TEXTE de la page (`go("tts-…"`), pas recopiée ici.
+    #[test]
+    fn les_verbes_de_la_lecture_a_voix_haute_sont_cables_des_deux_cotes() {
+        const PAGE: &str = include_str!("../../assets/popups/settings.html");
+        let dispatch = include_str!("cef_settings.rs").split("#[cfg(test)]").next().unwrap_or("");
+        let mut verbes: Vec<&str> = PAGE
+            .split("go(\"tts-")
+            .skip(1)
+            .filter_map(|reste| reste.split('"').next())
+            .collect();
+        verbes.sort_unstable();
+        verbes.dedup();
+        assert_eq!(
+            verbes,
+            ["allumer", "annuler", "app", "desinstaller", "ecouter", "installer", "installer-voix", "lire", "notifications", "presse-papiers", "repli", "sortie", "taire", "tout-desinstaller", "voix"],
+            "la page n'émet pas les verbes attendus"
+        );
+        for verbe in &verbes {
+            assert!(dispatch.contains(&format!("[\"tts-{verbe}\"")), "RIEN ne reçoit le verbe tts-{verbe}");
+        }
+        assert!(dispatch.contains("\"lectureVoix\":"), "l'état de la lecture à voix haute n'est pas poussé");
+        assert!(PAGE.contains("state.lectureVoix"), "la page ne lit pas l'état poussé");
+    }
+
+    /// Les trois tables qu'une nouvelle rubrique doit suivre (groupe, ordre, icône) — voir
+    /// la mémoire `neuradesk-reglages-architecture-des-categories` : la page ne signale RIEN.
+    #[test]
+    fn la_rubrique_lecture_a_voix_haute_a_son_groupe_son_rang_et_son_icone() {
+        const PAGE: &str = include_str!("../../assets/popups/settings.html");
+        assert!(PAGE.contains(r#"[/notification|rappel|\bsons?\b|sonore|audio|voix/, "notifications"]"#), "groupe");
+        assert!(PAGE.contains("\"Sons des rappels\",
+        \"Lecture à voix haute\","), "rang dans le groupe");
+        assert!(PAGE.contains(r#"[/\bson|sonore|audio|voix/, "speaker-high"]"#), "icône");
+        assert!(PAGE.contains("el(\"h2\", {}, [\"Lecture à voix haute\"])"), "titre de la section");
+    }
+}

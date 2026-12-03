@@ -1,0 +1,723 @@
+//! ⭐ **L'APPLET « LECTURE À VOIX HAUTE » : L'INTERRUPTEUR** — DEMANDE (2026-12-03) :
+//! « pouvoir facilement l'activer, désactiver depuis une applet dans la zone intégrée de la
+//! barre de droite et avoir accès à ces réglages depuis le clic droit sur son applet ».
+//!
+//! - **Clic gauche** : bascule la lecture (persistée). ⛔ Tant que le moteur n'est pas installé,
+//!   le clic n'allume RIEN en silence : il ouvre les Réglages sur la rubrique d'installation
+//!   (la lecture n'est JAMAIS installée d'office, voir `tts_installation`).
+//! - **Clic droit** : les Réglages, sur la même rubrique (même geste que l'applet Mascotte).
+//!
+//! Ce module ne lit rien à voix haute : il ne tient que l'état « allumée / éteinte ». Les sources
+//! (notifications, presse-papiers, notes, fenêtre de collage) viendront le consulter.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::win32::lecture_voix_reglages::{self as reglages_voix, Reglages};
+use crate::win32::{tts, tts_catalogue as catalogue, tts_installation as installation, tts_lecteur};
+
+/// Le réglage persisté : la lecture est-elle allumée ? Éteinte par défaut.
+pub const CLE_ACTIVE: &str = "lecture_voix_active";
+
+/// Le titre FRANÇAIS de la rubrique des Réglages (voir `cef_settings::ouvrir_sur_rubrique`).
+pub const RUBRIQUE: &str = "Lecture à voix haute";
+
+const INCONNU: u8 = 0;
+const ETEINTE: u8 = 1;
+const ALLUMEE: u8 = 2;
+
+/// Lu dans la config au premier accès, puis tenu à jour par `basculer`.
+static ETAT: AtomicU8 = AtomicU8::new(INCONNU);
+
+/// Ce que fait un clic sur l'applet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bascule {
+    /// La lecture vient d'être allumée.
+    Allumee,
+    /// La lecture vient d'être éteinte.
+    Eteinte,
+    /// Le moteur n'est pas installé : rien ne change, l'appelant ouvre les Réglages.
+    NonInstalle,
+}
+
+/// La décision d'un clic. PURE : `installe` (le moteur est sur le disque) et `allumee` (l'état
+/// actuel) donnent le résultat. Éteindre reste possible sans moteur (il a pu être désinstallé).
+pub fn decider(installe: bool, allumee: bool) -> Bascule {
+    match (allumee, installe) {
+        (true, _) => Bascule::Eteinte,
+        (false, true) => Bascule::Allumee,
+        (false, false) => Bascule::NonInstalle,
+    }
+}
+
+fn moteur_installe() -> bool {
+    crate::win32::tts::dossier_tts().is_some_and(|base| crate::win32::tts::moteur_installe(&base))
+}
+
+/// La lecture est-elle allumée ? Faux dès que le moteur n'est plus sur le disque, quel que soit
+/// le réglage enregistré : une lecture « allumée » qui ne peut rien dire serait un mensonge.
+pub fn est_allumee() -> bool {
+    let etat = match ETAT.load(Ordering::Relaxed) {
+        INCONNU => {
+            let lu = if crate::config::load_bool_setting(CLE_ACTIVE) { ALLUMEE } else { ETEINTE };
+            ETAT.store(lu, Ordering::Relaxed);
+            lu
+        }
+        deja => deja,
+    };
+    etat == ALLUMEE && moteur_installe()
+}
+
+/// Le clic gauche : bascule et persiste, ou dit qu'il faut d'abord installer.
+pub fn basculer() -> Bascule {
+    let decision = decider(moteur_installe(), est_allumee());
+    let nouvel_etat = match decision {
+        Bascule::Allumee => ALLUMEE,
+        Bascule::Eteinte => ETEINTE,
+        Bascule::NonInstalle => return decision,
+    };
+    ETAT.store(nouvel_etat, Ordering::Relaxed);
+    crate::config::save_bool_setting(CLE_ACTIVE, nouvel_etat == ALLUMEE);
+    decision
+}
+
+/// Le texte de l'infobulle : il dit l'état ET ce que fait chaque clic.
+pub fn libelle_infobulle() -> String {
+    if !moteur_installe() {
+        "Lecture à voix haute — non installée (clic : ouvrir les réglages)".to_string()
+    } else if est_allumee() {
+        "Lecture à voix haute — activée (clic : désactiver, clic droit : réglages)".to_string()
+    } else {
+        "Lecture à voix haute — désactivée (clic : activer, clic droit : réglages)".to_string()
+    }
+}
+
+// ─── LES CHOIX (voix par langue, repli, sorties) ─────────────────────────────
+
+static REGLAGES: Mutex<Option<Reglages>> = Mutex::new(None);
+
+fn verrou<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Les réglages courants (lus dans le fichier au premier accès).
+pub fn reglages() -> Reglages {
+    verrou(&REGLAGES).get_or_insert_with(reglages_voix::charger).clone()
+}
+
+/// Applique `f` aux réglages ; ils ne sont ENREGISTRÉS que si elle répond `true` (un choix refusé
+/// n'écrit rien).
+fn modifier(f: impl FnOnce(&mut Reglages) -> bool) {
+    let mut garde = verrou(&REGLAGES);
+    let r = garde.get_or_insert_with(reglages_voix::charger);
+    if f(r) {
+        reglages_voix::enregistrer(r);
+    }
+}
+
+/// Choisit la voix d'une langue. ⛔ L'identifiant vient de la page : il ne sert qu'à CHERCHER dans
+/// le catalogue (`Reglages::choisir_voix`), et la voix doit être INSTALLÉE.
+pub fn choisir_voix(langue: &str, id: &str) {
+    if !installation::voix_installees().iter().any(|v| v == id) {
+        crate::diag!("[tts] voix non installée refusée : {id:?}");
+        return;
+    }
+    modifier(|r| r.choisir_voix(langue, id));
+}
+
+pub fn choisir_repli(id: &str) {
+    if !installation::voix_installees().iter().any(|v| v == id) {
+        crate::diag!("[tts] voix de repli non installée refusée : {id:?}");
+        return;
+    }
+    modifier(|r| r.choisir_repli(id));
+}
+
+/// Coche/décoche une sortie. ⛔ L'identifiant doit être une sortie ACTUELLEMENT connue de Windows :
+/// la page ne peut pas faire écrire autre chose dans le fichier — sauf pour DÉCOCHER une sortie
+/// débranchée (déjà choisie), ce qui doit rester possible.
+pub fn basculer_sortie(id: &str) {
+    let deja_choisie = reglages().sorties.iter().any(|s| s == id);
+    if !deja_choisie && !sorties_connues().iter().any(|(i, _)| i == id) {
+        crate::diag!("[tts] sortie inconnue refusée : {id:?}");
+        return;
+    }
+    modifier(|r| {
+        r.basculer_sortie(id);
+        true
+    });
+}
+
+// ─── LA LECTURE : FILE D'ATTENTE, LANGUE, VOIX, SORTIES ──────────────────────
+
+/// Au plus autant de textes en attente : au-delà, les plus anciens sont jetés (une rafale de
+/// notifications ne doit pas parler pendant une minute après coup).
+const FILE_MAX: usize = 5;
+/// Un texte plus long est coupé : une page entière lue d'un trait bloquerait la synthèse.
+pub const CARACTERES_MAX: usize = 4000;
+
+static FILE: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+static LECTEUR_LANCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DERNIERE_LANGUE: Mutex<Option<String>> = Mutex::new(None);
+/// La lecture EN COURS, pour pouvoir la couper.
+static EN_COURS: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = Mutex::new(None);
+
+/// Nettoie un texte avant de le lire : espaces compactés, longueur bornée (à la frontière d'un
+/// caractère). Rend `None` s'il ne reste rien à dire. PUR.
+pub fn preparer_texte(texte: &str) -> Option<String> {
+    let compact = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !compact.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    Some(compact.chars().take(CARACTERES_MAX).collect())
+}
+
+/// Le texte à dire d'une note Markdown : sans images, sans marques (`#`, `>`, `*`, `` ` ``, cases à
+/// cocher), un lien `[mot](adresse)` devenant `mot`. PUR.
+pub fn texte_de_note(markdown: &str) -> String {
+    let mut sortie = Vec::new();
+    for ligne in markdown.lines() {
+        let ligne = ligne.trim();
+        if ligne.starts_with("![") {
+            continue;
+        }
+        let ligne = ligne.trim_start_matches(|c| c == '#' || c == '>' || c == ' ');
+        let ligne = ligne
+            .strip_prefix("- [ ] ")
+            .or_else(|| ligne.strip_prefix("- [x] "))
+            .or_else(|| ligne.strip_prefix("- "))
+            .unwrap_or(ligne);
+        sortie.push(sans_lien_ni_marque(ligne));
+    }
+    sortie.join(". ").replace("..", ".")
+}
+
+fn sans_lien_ni_marque(ligne: &str) -> String {
+    let mut resultat = String::new();
+    let mut reste = ligne;
+    while let Some(debut) = reste.find('[') {
+        let (avant, apres) = reste.split_at(debut);
+        let lien = apres.find("](").and_then(|m| apres[m..].find(')').map(|f| (m, m + f)));
+        match lien {
+            Some((milieu, fin)) => {
+                resultat.push_str(avant);
+                resultat.push_str(&apres[1..milieu]);
+                reste = &apres[fin + 1..];
+            }
+            None => {
+                resultat.push_str(&reste[..=debut]);
+                reste = &reste[debut + 1..];
+            }
+        }
+    }
+    resultat.push_str(reste);
+    resultat.chars().filter(|c| !matches!(c, '*' | '`')).collect()
+}
+
+/// Ajoute à la file en jetant les plus anciens au-delà de `FILE_MAX`. PUR (sur la file donnée).
+fn empiler(file: &mut std::collections::VecDeque<String>, texte: String) {
+    file.push_back(texte);
+    while file.len() > FILE_MAX {
+        file.pop_front();
+    }
+}
+
+/// **LIT UN TEXTE** (notification, presse-papiers, note, fenêtre de collage), s'il y a lieu :
+/// la lecture doit être ALLUMÉE et une voix installée. Rend tout de suite : la synthèse et la
+/// lecture se font sur un fil à part. Rend `true` si le texte est en file.
+pub fn lire(texte: &str) -> bool {
+    est_allumee() && mettre_en_file(texte)
+}
+
+/// Lecture DEMANDÉE par un geste explicite (bouton « Lire », fenêtre de collage) : elle marche
+/// même interrupteur éteint — l'interrupteur gouverne la lecture AUTOMATIQUE, pas un clic.
+pub fn lire_sur_demande(texte: &str) -> bool {
+    mettre_en_file(texte)
+}
+
+fn mettre_en_file(texte: &str) -> bool {
+    if installation::voix_installees().is_empty() {
+        return false;
+    }
+    let Some(texte) = preparer_texte(texte) else { return false };
+    empiler(&mut verrou(&FILE), texte);
+    demarrer_le_lecteur();
+    true
+}
+
+/// Un texte vient d'être COPIÉ : on le lit si l'interrupteur est allumé ET que la lecture du
+/// presse-papiers est voulue (éteinte par défaut — voir `Reglages::lire_le_presse_papiers`).
+pub fn lire_presse_papiers(texte: &str) {
+    // La copie faite par Ctrl+Alt+L est lue par `lire_selection` : pas deux fois.
+    if verrou(&SELECTION_LUE_A).is_some_and(|a| a.elapsed() < Duration::from_millis(2000)) {
+        return;
+    }
+    if reglages().lire_le_presse_papiers {
+        let _ = lire(texte);
+    }
+}
+
+static SELECTION_LUE_A: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// La sélection copiée par Ctrl+Alt+L : geste explicite, lue même interrupteur éteint.
+pub fn lire_selection(texte: &str) {
+    *verrou(&SELECTION_LUE_A) = Some(Instant::now());
+    let _ = lire_sur_demande(texte);
+}
+
+pub fn basculer_lecture_du_presse_papiers() {
+    modifier(|r| {
+        r.lire_le_presse_papiers = !r.lire_le_presse_papiers;
+        true
+    });
+}
+
+// ─── LES NOTIFICATIONS WINDOWS ───────────────────────────────────────────────
+
+/// Ce que dit une notification : le titre, puis le message. PUR. `None` si elle n'a pas de texte.
+pub fn texte_de_notification(titre: &str, message: &str) -> Option<String> {
+    let (titre, message) = (titre.trim(), message.trim());
+    match (titre.is_empty(), message.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(titre.to_string()),
+        (true, false) => Some(message.to_string()),
+        (false, false) => Some(format!("{titre}. {message}")),
+    }
+}
+
+/// Les applications dont on a vu une notification dans cette session : `(identifiant, nom)`, la
+/// plus récente en tête. Sert à la liste « qui peut parler » des Réglages.
+static APPS_VUES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+const APPS_VUES_MAX: usize = 20;
+
+fn noter_app_vue(aumid: &str) {
+    let mut vues = verrou(&APPS_VUES);
+    vues.retain(|(id, _)| id != aumid);
+    vues.insert(0, (aumid.to_string(), crate::win32::toast_veille::nom_de_repli(aumid)));
+    vues.truncate(APPS_VUES_MAX);
+}
+
+thread_local! {
+    static CURSEUR: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+    static DERNIER_RELEVE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+const CADENCE_DES_NOTIFICATIONS: Duration = Duration::from_secs(1);
+
+/// **LA VEILLE DES NOTIFICATIONS, À CHAQUE FRAME** (même route que `toast_veille` : la base
+/// `wpndatabase.db`, voir `notification`). Elle ne touche la base que si la lecture est ALLUMÉE
+/// et qu'une voix est installée — éteinte, la base n'est même pas ouverte. Son curseur est le
+/// SIEN : elle ne dépend pas de la fonction « toasts sous la barre ».
+///
+/// Le premier relevé AMORCE (rien n'est lu) : sinon tout le centre de notifications parlerait au
+/// moment d'allumer. Éteindre remet le curseur à zéro pour la même raison.
+pub fn surveiller_notifications() {
+    if !est_allumee() {
+        CURSEUR.with(|c| c.set(None));
+        return;
+    }
+    let maintenant = Instant::now();
+    if DERNIER_RELEVE.with(|c| matches!(c.get(), Some(d) if maintenant.duration_since(d) < CADENCE_DES_NOTIFICATIONS)) {
+        return;
+    }
+    DERNIER_RELEVE.with(|c| c.set(Some(maintenant)));
+    let curseur = CURSEUR.with(std::cell::Cell::get);
+    let Some(toasts) = crate::win32::notification::toasts_depuis(curseur.unwrap_or(0)) else { return };
+    let (nouveau, a_lire) = crate::win32::toast_veille::a_montrer(curseur, &toasts);
+    CURSEUR.with(|c| c.set(nouveau));
+    let r = reglages();
+    for toast in a_lire {
+        if toast.titre.is_empty() && toast.message.is_empty() {
+            continue;
+        }
+        noter_app_vue(&toast.aumid);
+        if !r.notification_a_lire(&toast.aumid) {
+            continue;
+        }
+        if let Some(texte) = texte_de_notification(&toast.titre, &toast.message) {
+            // ⚠️ La trace ne porte que des longueurs : le contenu d'un message n'a rien à faire
+            // dans un fichier journal.
+            crate::diag!("[tts] notification à lire : {} caractères", texte.chars().count());
+            let _ = lire(&texte);
+        }
+    }
+}
+
+pub fn basculer_notifications() {
+    modifier(|r| {
+        r.sans_notifications = !r.sans_notifications;
+        true
+    });
+}
+
+/// Rend la parole à une application ou la lui retire. ⛔ L'identifiant doit être UNE APPLICATION VUE
+/// cette session, ou déjà muette (pour la rendre) : la page ne peut pas faire écrire n'importe quoi.
+pub fn basculer_app_muette(aumid: &str) {
+    let deja_muette = reglages().apps_muettes.iter().any(|a| a == aumid);
+    if !deja_muette && !verrou(&APPS_VUES).iter().any(|(id, _)| id == aumid) {
+        crate::diag!("[tts] application inconnue refusée : {aumid:?}");
+        return;
+    }
+    modifier(|r| {
+        r.basculer_app_muette(aumid);
+        true
+    });
+}
+
+/// Les applications à lister : les vues cette session, plus les muettes d'avant (pour pouvoir
+/// leur rendre la parole). `(identifiant, nom, muette)`.
+fn apps_a_lister(r: &Reglages) -> Vec<(String, String, bool)> {
+    let mut liste: Vec<(String, String, bool)> = verrou(&APPS_VUES)
+        .iter()
+        .map(|(id, nom)| (id.clone(), nom.clone(), r.apps_muettes.contains(id)))
+        .collect();
+    for muette in &r.apps_muettes {
+        if !liste.iter().any(|(id, _, _)| id == muette) {
+            liste.push((muette.clone(), crate::win32::toast_veille::nom_de_repli(muette), true));
+        }
+    }
+    liste
+}
+
+/// Coupe la lecture en cours et vide la file.
+pub fn faire_taire() {
+    verrou(&FILE).clear();
+    if let Some(arret) = verrou(&EN_COURS).take() {
+        arret.store(true, Ordering::Relaxed);
+    }
+}
+
+fn demarrer_le_lecteur() {
+    if LECTEUR_LANCE.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let lance = std::thread::Builder::new().name("lecture-voix".into()).spawn(|| {
+        // Le fil s'arrête quand la file est vide : le moteur, lui, reste vivant (voir `MOTEUR`).
+        while let Some(texte) = verrou(&FILE).pop_front() {
+            if let Err(e) = lire_un_texte(&texte) {
+                crate::diag!("[tts] ⛔ lecture : {e}");
+            }
+        }
+        LECTEUR_LANCE.store(false, Ordering::Release);
+        // Un texte arrivé entre le dernier `pop_front` et le `store` ne doit pas rester sans fil.
+        if !verrou(&FILE).is_empty() {
+            demarrer_le_lecteur();
+        }
+    });
+    if lance.is_err() {
+        LECTEUR_LANCE.store(false, Ordering::Release);
+    }
+}
+
+fn lire_un_texte(texte: &str) -> Result<(), String> {
+    let r = reglages();
+    let precedente = verrou(&DERNIERE_LANGUE).clone();
+    let langue = crate::win32::lecture_voix_langue::langue_effective(
+        texte,
+        precedente.as_deref(),
+        crate::ui::langue::courante().code(),
+    );
+    let installees = installation::voix_installees();
+    let id = r.voix_pour(&langue, &installees).ok_or("aucune voix installée")?;
+    let audio = synthetiser(&id, texte)?;
+    *verrou(&DERNIERE_LANGUE) = Some(langue.clone());
+    let lecture = tts_lecteur::jouer(&r.sorties, &audio.echantillons, audio.hz);
+    *verrou(&EN_COURS) = Some(lecture.poignee_d_arret());
+    let bilan = lecture.attendre();
+    *verrou(&EN_COURS) = None;
+    crate::diag!("[tts] lu ({} caractères) : langue {langue}, voix {id}, {} sortie(s) demandée(s)", texte.chars().count(), r.sorties.len());
+    if bilan.erreurs.is_empty() {
+        Ok(())
+    } else {
+        Err(bilan.erreurs.join(" ; "))
+    }
+}
+
+/// Synthèse sur le moteur hébergé (démarré au besoin ; un moteur en panne repart de zéro).
+fn synthetiser(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::Audio, String> {
+    let base = tts::dossier_tts().ok_or("dossier de configuration introuvable")?;
+    let mut garde = verrou(&MOTEUR);
+    if garde.is_none() {
+        *garde = Some(tts::Synthetiseur::demarrer(&base)?);
+    }
+    let moteur = garde.as_mut().ok_or("moteur indisponible")?;
+    let resultat = moteur.synthetiser(id_voix, texte, 1.0, 0);
+    if resultat.is_err() {
+        *garde = None;
+    }
+    resultat
+}
+
+// ─── LES SORTIES AUDIO, EN CACHE ─────────────────────────────────────────────
+
+const PEREMPTION_DES_SORTIES: Duration = Duration::from_secs(3);
+static SORTIES: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(None);
+
+/// `(identifiant, nom)` des sorties actives. En cache : la page est poussée à CHAQUE image et
+/// l'énumération COM n'a pas à se refaire à chacune.
+pub fn sorties_connues() -> Vec<(String, String)> {
+    let mut garde = verrou(&SORTIES);
+    if let Some((pris_a, liste)) = garde.as_ref() {
+        if pris_a.elapsed() < PEREMPTION_DES_SORTIES {
+            return liste.clone();
+        }
+    }
+    let liste: Vec<(String, String)> =
+        crate::win32::audio::list_outputs().into_iter().map(|d| (d.id, d.name)).collect();
+    *garde = Some((Instant::now(), liste.clone()));
+    liste
+}
+
+// ─── LE MOTEUR HÉBERGÉ ET L'ESSAI SONORE ─────────────────────────────────────
+
+/// Le sous-processus de synthèse, démarré au premier besoin et gardé vivant (le chargement d'une
+/// voix coûte ~1,2 s). ⛔ Il TIENT LES DLL du moteur : il faut l'arrêter AVANT de désinstaller.
+static MOTEUR: Mutex<Option<tts::Synthetiseur>> = Mutex::new(None);
+
+/// Arrête le sous-processus (sans effet s'il ne tourne pas). Appelée avant toute désinstallation.
+pub fn arreter_le_moteur() {
+    *verrou(&MOTEUR) = None;
+}
+
+/// Ce que dit la page de l'essai sonore.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Essai {
+    Aucun,
+    EnCours,
+    Termine(String),
+    Echec(String),
+}
+
+static ESSAI: Mutex<Essai> = Mutex::new(Essai::Aucun);
+
+/// Le message d'un essai terminé : dit sur combien de sorties, et si Windows a dû se rabattre sur
+/// la sortie par défaut. PUR. ⛔ « Sans erreur » ne veut pas dire « entendu » : on dit où ça a joué.
+pub fn message_d_essai(sorties_demandees: usize, replis: usize, erreurs: &[String]) -> Result<String, String> {
+    if !erreurs.is_empty() {
+        return Err(erreurs.join(" ; "));
+    }
+    let cible = if sorties_demandees == 0 {
+        "sur la sortie par défaut".to_string()
+    } else if replis == 0 {
+        format!("sur {sorties_demandees} sortie(s)")
+    } else {
+        format!("sur {sorties_demandees} sortie(s), dont {replis} remplacée(s) par la sortie par défaut (introuvable)")
+    };
+    Ok(format!("Lu {cible}."))
+}
+
+fn jouer_l_essai(id_voix: &str) -> Result<String, String> {
+    let voix = catalogue::voix_par_id(id_voix).ok_or("voix inconnue")?;
+    let base = tts::dossier_tts().ok_or("dossier de configuration introuvable")?;
+    let audio = {
+        let mut garde = verrou(&MOTEUR);
+        if garde.is_none() {
+            *garde = Some(tts::Synthetiseur::demarrer(&base)?);
+        }
+        let moteur = garde.as_mut().ok_or("moteur indisponible")?;
+        let resultat = moteur.synthetiser(id_voix, reglages_voix::phrase_d_essai(voix.langue), 1.0, 0);
+        if resultat.is_err() {
+            *garde = None; // un moteur en panne repart de zéro à l'essai suivant
+        }
+        resultat?
+    };
+    let sorties = reglages().sorties;
+    let bilan = tts_lecteur::jouer(&sorties, &audio.echantillons, audio.hz).attendre();
+    message_d_essai(sorties.len(), bilan.replis, &bilan.erreurs)
+}
+
+/// « Écouter » une voix : synthèse puis lecture sur les sorties choisies, sur un fil à part.
+/// Sans effet si un essai tourne déjà ou si la voix n'est pas installée.
+pub fn ecouter(id_voix: &str) {
+    if !installation::voix_installees().iter().any(|v| v == id_voix) {
+        crate::diag!("[tts] essai d'une voix non installée refusé : {id_voix:?}");
+        return;
+    }
+    {
+        let mut essai = verrou(&ESSAI);
+        if *essai == Essai::EnCours {
+            return;
+        }
+        *essai = Essai::EnCours;
+    }
+    let id = id_voix.to_string();
+    let _ = std::thread::Builder::new().name("lecture-voix-essai".into()).spawn(move || {
+        let resultat = jouer_l_essai(&id);
+        match &resultat {
+            Ok(m) => crate::diag!("[tts] essai {id} : {m}"),
+            Err(e) => crate::diag!("[tts] ⛔ essai {id} : {e}"),
+        }
+        *verrou(&ESSAI) = match resultat {
+            Ok(m) => Essai::Termine(m),
+            Err(e) => Essai::Echec(e),
+        };
+    });
+}
+
+/// Allume ou éteint depuis les Réglages (même geste que le clic sur l'applet, sans l'ouverture
+/// des Réglages : on y est déjà).
+pub fn allumer_ou_eteindre() {
+    let _ = basculer();
+}
+
+/// Les choix et l'essai, pour la page des Réglages.
+pub fn etat_json() -> Value {
+    let r = reglages();
+    let installees = installation::voix_installees();
+    let voix_par_langue: serde_json::Map<String, Value> = catalogue::langues()
+        .iter()
+        .filter_map(|l| r.voix_pour(l, &installees).filter(|id| catalogue::voix_par_id(id).is_some_and(|v| v.langue == *l)).map(|id| (l.to_string(), json!(id))))
+        .collect();
+    let sorties: Vec<Value> = sorties_connues()
+        .into_iter()
+        .map(|(id, nom)| json!({ "id": id, "nom": nom, "choisie": r.sorties.contains(&id) }))
+        .collect();
+    let essai = match &*verrou(&ESSAI) {
+        Essai::Aucun => json!({ "etat": "aucun" }),
+        Essai::EnCours => json!({ "etat": "encours" }),
+        Essai::Termine(m) => json!({ "etat": "termine", "message": m }),
+        Essai::Echec(e) => json!({ "etat": "echec", "message": e }),
+    };
+    json!({
+        "allumee": est_allumee(),
+        "pressePapiers": r.lire_le_presse_papiers,
+        "notifications": !r.sans_notifications,
+        "apps": apps_a_lister(&r).into_iter().map(|(id, nom, muette)| json!({ "id": id, "nom": nom, "muette": muette })).collect::<Vec<_>>(),
+        "voixParLangue": voix_par_langue,
+        "repli": r.repli_effectif(&installees),
+        "sorties": sorties,
+        "essai": essai,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sans_moteur_un_clic_ne_peut_pas_allumer() {
+        assert_eq!(decider(false, false), Bascule::NonInstalle);
+    }
+
+    #[test]
+    fn avec_le_moteur_un_clic_allume_puis_eteint() {
+        assert_eq!(decider(true, false), Bascule::Allumee);
+        assert_eq!(decider(true, true), Bascule::Eteinte);
+    }
+
+    #[test]
+    fn on_peut_toujours_eteindre_meme_si_le_moteur_a_disparu() {
+        assert_eq!(decider(false, true), Bascule::Eteinte);
+    }
+
+    #[test]
+    fn les_trois_etats_ont_une_infobulle_distincte_qui_cite_le_clic_droit_ou_les_reglages() {
+        let libelles = [
+            "Lecture à voix haute — non installée (clic : ouvrir les réglages)",
+            "Lecture à voix haute — activée (clic : désactiver, clic droit : réglages)",
+            "Lecture à voix haute — désactivée (clic : activer, clic droit : réglages)",
+        ];
+        let dictionnaire = include_str!("../../assets/i18n/en.tsv");
+        for libelle in libelles {
+            assert!(dictionnaire.contains(&format!("{libelle}	")), "pas de traduction anglaise : {libelle}");
+        }
+    }
+
+    #[test]
+    fn la_rubrique_visee_est_celle_de_la_page_des_reglages() {
+        const PAGE: &str = include_str!("../../assets/popups/settings.html");
+        assert!(PAGE.contains(&format!("el(\"h2\", {{}}, [\"{RUBRIQUE}\"])")));
+    }
+
+    #[test]
+    fn le_message_d_essai_dit_ou_ca_a_joue() {
+        assert_eq!(message_d_essai(0, 0, &[]).unwrap(), "Lu sur la sortie par défaut.");
+        assert_eq!(message_d_essai(2, 0, &[]).unwrap(), "Lu sur 2 sortie(s).");
+        let m = message_d_essai(2, 1, &[]).unwrap();
+        assert!(m.contains("1 remplacée(s) par la sortie par défaut"), "{m}");
+    }
+
+    #[test]
+    fn une_erreur_de_lecture_l_emporte_sur_le_succes() {
+        let e = message_d_essai(1, 0, &["ouverture de la sortie : 0x8889000A".to_string()]).unwrap_err();
+        assert!(e.contains("0x8889000A"));
+    }
+
+    #[test]
+    fn une_voix_non_installee_n_est_pas_ecoutee_ni_choisie() {
+        ecouter("voix-qui-n-existe-pas");
+        assert_eq!(*verrou(&ESSAI), Essai::Aucun, "aucun essai lancé pour une voix absente");
+    }
+
+    #[test]
+    fn l_etat_pousse_a_la_page_porte_les_cles_attendues() {
+        let etat = etat_json();
+        for cle in ["allumee", "notifications", "apps", "pressePapiers", "voixParLangue", "repli", "sorties", "essai"] {
+            assert!(etat.get(cle).is_some(), "clé manquante : {cle}");
+        }
+    }
+
+    #[test]
+    fn une_note_markdown_est_nettoyee_avant_d_etre_lue() {
+        let note = "# Courses
+![photo](a.png)
+- [ ] du **pain**
+- [x] voir [le site](https://exemple.fr) demain
+> `code` fin";
+        assert_eq!(texte_de_note(note), "Courses. du pain. voir le site demain. code fin");
+    }
+
+    #[test]
+    fn un_crochet_sans_lien_est_conserve() {
+        assert_eq!(texte_de_note("a [b] c"), "a [b] c");
+        assert_eq!(texte_de_note("[mal](fermé"), "[mal](fermé");
+    }
+
+    #[test]
+    fn une_notification_se_dit_titre_puis_message() {
+        assert_eq!(texte_de_notification("Discord", "Salut !").as_deref(), Some("Discord. Salut !"));
+        assert_eq!(texte_de_notification("  ", "Seul").as_deref(), Some("Seul"));
+        assert_eq!(texte_de_notification("Titre", "").as_deref(), Some("Titre"));
+        assert_eq!(texte_de_notification("", "  "), None);
+    }
+
+    #[test]
+    fn le_texte_est_compacte_et_borne() {
+        assert_eq!(preparer_texte("  Bonjour 
+
+  le   monde ").as_deref(), Some("Bonjour le monde"));
+        let long = "a ".repeat(CARACTERES_MAX);
+        assert_eq!(preparer_texte(&long).unwrap().chars().count(), CARACTERES_MAX);
+        let accents = "é".repeat(CARACTERES_MAX + 10);
+        assert_eq!(preparer_texte(&accents).unwrap().chars().count(), CARACTERES_MAX, "coupe sur une frontière de caractère");
+    }
+
+    #[test]
+    fn un_texte_sans_rien_a_dire_n_est_pas_lu() {
+        for t in ["", "   ", "…", "!!! ??? ---", "
+	"] {
+            assert_eq!(preparer_texte(t), None, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn la_file_jette_les_plus_anciens() {
+        let mut f = std::collections::VecDeque::new();
+        for i in 0..(FILE_MAX + 3) {
+            empiler(&mut f, format!("t{i}"));
+        }
+        assert_eq!(f.len(), FILE_MAX);
+        assert_eq!(f.front().map(String::as_str), Some("t3"));
+        assert_eq!(f.back().map(String::as_str), Some("t7"));
+    }
+
+    #[test]
+    fn lire_ne_fait_rien_quand_la_lecture_est_eteinte() {
+        // Aucun interrupteur allumé dans les tests : rien ne doit entrer en file.
+        if !est_allumee() {
+            assert!(!lire("Bonjour tout le monde"));
+        }
+    }
+}

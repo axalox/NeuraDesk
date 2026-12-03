@@ -359,7 +359,7 @@ fn lire_reponse(valeur: &Value) -> Result<SortieGithub, String> {
 // ---------------------------------------------------------------------------
 
 /// Une session WinHTTP réglée comme les autres appels du dépôt.
-fn session(usage: &str) -> Result<crate::win32::surveillance::Handle, String> {
+pub(crate) fn session(usage: &str) -> Result<crate::win32::surveillance::Handle, String> {
     let agent = HSTRING::from(format!("NeuraDesk/{} ({usage})", env!("CARGO_PKG_VERSION")));
     unsafe {
         let session = ouvrir(
@@ -379,17 +379,17 @@ fn session(usage: &str) -> Result<crate::win32::surveillance::Handle, String> {
 /// fin de fonction, c'est-à-dire avant la lecture du corps. `demande` est déclaré
 /// EN PREMIER : les champs tombent dans l'ordre de déclaration, donc la requête
 /// est fermée avant sa connexion.
-struct Requete {
-    demande: crate::win32::surveillance::Handle,
+pub(crate) struct Requete {
+    pub(crate) demande: crate::win32::surveillance::Handle,
     #[allow(dead_code)]
     connexion: crate::win32::surveillance::Handle,
-    statut: u32,
-    emplacement: Option<String>,
+    pub(crate) statut: u32,
+    pub(crate) emplacement: Option<String>,
 }
 
 /// **UNE REQUÊTE OUVERTE**, sans lecture du corps : les deux appelants n'en
 /// veulent pas la même chose (JSON en mémoire, archive en flux).
-fn envoyer(session: &crate::win32::surveillance::Handle, url: &str, accept: &str) -> Result<Requete, String> {
+pub(crate) fn envoyer(session: &crate::win32::surveillance::Handle, url: &str, accept: &str) -> Result<Requete, String> {
     let url = decouper_url(url).ok_or("URL illisible")?;
     unsafe {
         let connexion = ouvrir(
@@ -503,7 +503,7 @@ fn get_json(url: &str) -> Result<Value, String> {
 }
 
 /// La longueur annoncée, si le serveur la donne (le corps d'une redirection n'en a pas).
-fn longueur_annoncee(demande: &crate::win32::surveillance::Handle) -> Option<u64> {
+pub(crate) fn longueur_annoncee(demande: &crate::win32::surveillance::Handle) -> Option<u64> {
     let mut valeur = 0u32;
     let mut taille = std::mem::size_of::<u32>() as u32;
     unsafe {

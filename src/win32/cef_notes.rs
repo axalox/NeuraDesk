@@ -670,6 +670,15 @@ pub fn dispatch_actions(notes: &mut Vec<Note>) {
             ["cocher", id, rang] => changed |= handle_cocher(notes, id, rang),
             // **ARCHIVER / DÉSARCHIVER** — DEMANDE EXPLICITE (2026-10-11).
             ["archiver", id] => changed |= handle_archiver(notes, id),
+            // **LIRE UNE NOTE À VOIX HAUTE** — geste explicite : marche interrupteur éteint.
+            ["lire", id] => {
+                if let Some(note) = id.parse::<u64>().ok().and_then(|id| notes.iter().find(|n| n.id == id)) {
+                    let texte = crate::win32::lecture_voix::texte_de_note(&note.content);
+                    if !crate::win32::lecture_voix::lire_sur_demande(&texte) {
+                        crate::diag!("[notes] lecture à voix haute impossible : aucune voix installée ou note vide");
+                    }
+                }
+            }
             // **COPIER UN BLOC DE CODE** — le bouton « Copier » d'un bloc
             // ```` ``` ```` (voir `formaterNote` dans la page).
             ["copier", texte] => {

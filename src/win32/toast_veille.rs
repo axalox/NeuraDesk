@@ -140,7 +140,7 @@ pub fn surveiller() {
 ///
 /// ⛔ **LE CURSEUR EST L'ARRIVÉE, PAS `Order`**, que SQLite réutilise après un
 /// effacement (voir `notification::QUERY_CONTENU`).
-fn a_montrer(
+pub(crate) fn a_montrer(
     curseur: Option<i64>,
     toasts: &[notification::ToastWindows],
 ) -> (Option<i64>, Vec<&notification::ToastWindows>) {

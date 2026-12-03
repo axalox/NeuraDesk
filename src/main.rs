@@ -50,6 +50,11 @@ fn main() {
     // L'ENREGISTREUR (voir `win32::gst`) : enregistre et SORT — même discipline.
     win32::gst::executer_si_demande();
 
+    // LE MOTEUR DE LECTURE À VOIX HAUTE (voir `win32::tts`) : sert les requêtes de
+    // synthèse sur stdin/stdout et SORT. Sous-processus, pour qu'un plantage
+    // d'onnxruntime (`panic = "abort"`) ne tue jamais les barres.
+    win32::tts::executer_si_demande();
+
     // L'ANCIEN GARDE DES TOASTS (voir `win32::toast_garde`, doc de module) n'est
     // plus lancé ; un processus qui porte encore son drapeau sort aussitôt — il
     // ne doit JAMAIS atteindre la création de la fenêtre du dock.

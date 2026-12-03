@@ -3038,6 +3038,19 @@ impl Dock {
             hidden: false,
             sorte: SorteEspace::Rond,
         });
+        // ⭐ **LECTURE À VOIX HAUTE** (voir `win32::lecture_voix`) — EN DERNIER, même règle.
+        // Sa place par défaut (barre de droite, après la batterie) est posée par `app::run`.
+        icons.push(Icon {
+            label: 'v',
+            color: bar_fg,
+            has_texture: false,
+            external_texture: true,
+            is_spacer: false,
+            spacer_size: 0.0,
+            zone_height: 0.0, zone_lead: 0.0, zone_columns: DEFAULT_ZONE_COLUMNS, zone_locked: false, zone_show_name: false, zone_permanent: false,
+            hidden: false,
+            sorte: SorteEspace::Rond,
+        });
         // Les épingles de la VRAIE barre des tâches Windows (voir
         // `win32::taskbar_pins`) ne sont PAS créées ici — voir
         // `ensure_winpin_capacity`, appelée PLUS TARD par `app::run`, après
@@ -13232,8 +13245,8 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // 2026-11-10 : 8 épingles dynamiques débordaient encore d'une case ;
         // puis 7 → 6 à l'ajout de la Mascotte, 2026-11-14 ; 6 → 5 à l'ajout du
         // DNS, 2026-11-22 ; 5 → 4 à l'ajout de l'Agenda partagé, 2026-11-30 ; 4 → 3 à la Batterie,
-        // 2026-12-03).
-        dock.set_dynamic_apps(3);
+        // 2026-12-03 ; 3 → 2 à la Lecture à voix haute, 2026-12-03).
+        dock.set_dynamic_apps(2);
         dock.empilement_force = Some(reglage);
         dock
     }
@@ -15388,8 +15401,11 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         assert_ne!(avant.last().copied(), Some(9), "prémisse : il n'était pas déjà en fin — {avant:?}");
 
         // Bien plus bas que toutes les icônes : l'insertion LINÉAIRE le met en fin.
+        // ⚠️ **« BIEN PLUS BAS » SUIT LE NOMBRE D'APPLETS** : 57 icônes de ~108 px remplissent
+        // 6 156 px, et 6000 tombait donc DANS la colonne (trouvé à la Lecture à voix haute,
+        // 2026-12-03) — d'où 20 000.
         dock.begin_potential_drag(9, 40.0, 90.0, HWND::default());
-        dock.update_drag(40.0, 6000.0, false, false, &layout);
+        dock.update_drag(40.0, 20000.0, false, false, &layout);
         let issue = dock.end_drag(&layout, HWND::default());
 
         assert!(matches!(issue, DragOutcome::Moved), "aucun refus dans une barre sans zone, obtenu {issue:?}");
@@ -16581,14 +16597,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // ⚠️ **JUSQU'À 53** — le DNS (2026-11-22), même raison.
         // ⚠️ **JUSQU'À 54** — l'Agenda partagé (2026-11-30), même raison.
         // ⚠️ **JUSQU'À 55** — la Batterie (2026-12-03), même raison.
-        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 92, 93];
+        // ⚠️ **JUSQU'À 56** — la Lecture à voix haute (2026-12-03), même raison.
+        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 92, 93];
         dock.set_icon_order(avant.clone(), vec![], vec![], vec![]);
 
         // --- RETRAIT de l'épingle 5 ---
         dock.decaler_le_bloc_des_epingles(5, limite, true);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 92, 93],
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 92, 93],
             "sa citation part, celles de ]5, 92[ reculent d'un cran, et RIEN au-dessus ne bouge"
         );
 
@@ -16596,7 +16613,7 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.decaler_le_bloc_des_epingles(5, limite, false);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 92, 93],
+            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 92, 93],
             "l'ajout est l'inverse du retrait — la citation de 5, elle, est reposée par l'APPELANT"
         );
     }

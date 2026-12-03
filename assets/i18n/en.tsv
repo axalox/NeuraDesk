@@ -4461,3 +4461,62 @@ Attention :	Warning:
 Image en cours de téléchargement…	Image downloading…
 Cette image se télécharge depuis le serveur de synchro	This image is downloading from the sync server
 ⚠️ {} ne pilote pas l'écran principal : chaque image est recopiée d'une carte à l'autre, et l'application devient lente (panneaux, survol). Choisissez la carte branchée sur l'écran principal.	⚠️ {} does not drive the main screen: every frame is copied from one card to the other, and the application becomes slow (panels, hover). Choose the card connected to the main screen.
+Lecture à voix haute	Read aloud
+NeuraDesk peut lire à voix haute les notifications, le texte copié, vos notes ou un texte collé. Cette fonction est facultative : rien n'est installé tant que vous ne cliquez pas sur « Installer ».	NeuraDesk can read notifications, copied text, your notes or pasted text aloud. This feature is optional: nothing is installed until you click “Install”.
+Installer télécharge depuis GitHub le moteur de synthèse (sherpa-onnx) et la voix de votre langue. Chaque fichier est vérifié par son empreinte avant d'être installé.	Install downloads the speech engine (sherpa-onnx) and the voice for your language from GitHub. Each file is checked against its checksum before it is installed.
+Installation…	Installing…
+À télécharger :	To download:
+Place sur le disque :	Disk space:
+Voix installée :	Installed voice:
+Lecture à voix haute installée.	Read aloud is installed.
+Place utilisée :	Space used:
+Tout désinstaller	Uninstall all
+Désinstaller	Uninstall
+Voix	Voices
+Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune).	Each voice is installed and uninstalled separately (about 20 MB each).
+Fichiers placés dans	Files are placed in
+— aucun droit d'administrateur n'est nécessaire.	— no administrator rights are needed.
+Espagnol	Spanish
+Allemand	German
+Italien	Italian
+Portugais	Portuguese
+Néerlandais	Dutch
+Russe	Russian
+Arabe	Arabic
+Chinois	Chinese
+Comment ça marche (Aide)	How it works (Help)
+Lecture à voix haute — non installée (clic : ouvrir les réglages)	Read aloud — not installed (click: open settings)
+Lecture à voix haute — activée (clic : désactiver, clic droit : réglages)	Read aloud — on (click: turn off, right-click: settings)
+Lecture à voix haute — désactivée (clic : activer, clic droit : réglages)	Read aloud — off (click: turn on, right-click: settings)
+La lecture est activée.	Reading is on.
+La lecture est désactivée.	Reading is off.
+Voix par langue	Voice per language
+La voix change selon la langue du texte à lire. ▶ fait écouter une voix sur les sorties choisies ci-dessous.	The voice changes with the language of the text to read. ▶ plays a voice on the outputs chosen below.
+Voix de repli	Fallback voice
+Elle lit les textes dont la langue n'a aucune voix installée.	It reads texts whose language has no installed voice.
+Sorties audio	Audio outputs
+Aucune sortie cochée : la sortie par défaut de Windows. Plusieurs : le son part sur toutes (un casque et une entrée virtuelle, par exemple).	No output ticked: the Windows default output. Several: the sound goes to all of them (a headset and a virtual input, for example).
+Voix choisie pour cette langue	Voice chosen for this language
+Choisir cette voix pour cette langue	Choose this voice for this language
+Choisir comme voix de repli	Choose as fallback voice
+Décocher cette sortie	Untick this output
+Cocher cette sortie	Tick this output
+Lecture de l'essai…	Playing the test…
+Lu sur la sortie par défaut.	Played on the default output.
+Lu sur {} sortie(s).	Played on {} output(s).
+Lu sur {} sortie(s), dont {} remplacée(s) par la sortie par défaut (introuvable).	Played on {} output(s), {} of them replaced by the default output (not found).
+Voix disponibles	Available voices
+Lire un texte	Read a text
+Collez un texte ci-dessous : la langue est reconnue et la voix choisie en conséquence. Cela marche même si la lecture est désactivée.	Paste a text below: its language is recognised and the voice is chosen accordingly. This works even when reading is turned off.
+Coller ici le texte à lire	Paste the text to read here
+Lire	Read
+Lire la note à voix haute	Read the note aloud
+Lire à voix haute ce que je copie	Read aloud what I copy
+Activé	On
+Désactivé par défaut : on copie parfois des choses privées. Activé, chaque texte copié est lu (sauf les mots de passe copiés depuis un gestionnaire).	Off by default: you sometimes copy private things. When on, every copied text is read (except passwords copied from a manager).
+Lire à voix haute les notifications Windows	Read Windows notifications aloud
+Le titre puis le message. Les applications ci-dessous sont celles dont une notification est arrivée depuis le lancement : cochez celles qui ne doivent PAS parler.	The title, then the message. The applications below are those that sent a notification since launch: tick the ones that must NOT speak.
+Muette : cliquer pour la laisser parler	Muted: click to let it speak
+Cliquer pour la rendre muette	Click to mute it
+Aucune notification reçue pour l'instant.	No notification received yet.
+Raccourci : Ctrl + Alt + L lit la sélection courante, dans n'importe quelle application (elle est copiée dans le presse-papiers).	Shortcut: Ctrl + Alt + L reads the current selection, in any application (it is copied to the clipboard).

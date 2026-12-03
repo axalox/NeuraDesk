@@ -718,3 +718,13 @@ DEMANDE : « l'applet batterie pourrait se placer à droite dans la barre du bas
 - `fluent_couleur/` et `fluent_3d/` : 🔋 « Battery » de Fluent Emoji (MIT, © Microsoft),
   rendu par `tools/rasteriser_fluent_emoji.py` (entrée `batterie`).
 - Glyphe Fluent : E83F (Battery).
+
+## lecture_voix.png — la lecture à voix haute (2026-12-03)
+
+DEMANDE : lire les notifications, le texte copié, les notes ; une applet dans Intégrés (`win32::tts`).
+
+- `lecture_voix.png` et `energy/` : `message-dots` d'Energy Icons (MIT, © 2026 Sam Passmore),
+  graisse `48-bold.svg`, rendu par `tools/rasteriser_energy.py` (entrée `lecture_voix`).
+- `fluent_couleur/` et `fluent_3d/` : 💬 « Speech balloon » de Fluent Emoji (MIT, © Microsoft),
+  rendu par `tools/rasteriser_fluent_emoji.py` (entrée `lecture_voix`).
+- Glyphe Fluent : E8D6 (distinct de tous les autres glyphes des applets).

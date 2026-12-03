@@ -1301,7 +1301,7 @@
       [/terminal|terminaux/, "terminaux"],
       // Notifications : le bandeau Windows, la zone de notification et les sons
       // de rappel — une famille à part, que l'on cherche ensemble.
-      [/notification|rappel|\bsons?\b|sonore|audio/, "notifications"],
+      [/notification|rappel|\bsons?\b|sonore|audio|voix/, "notifications"],
       // Widgets : l'horloge et les indicateurs de la barre du haut.
       // AVANT « fenêtres » pour que « Horloge plein écran » reste un widget.
       [/horloge|heure|calendrier|monde|fuseau|meteo|reseau|debit|num et| maj\b/, "widgets"],
@@ -1386,6 +1386,7 @@
       ],
       notifications: [
         "Notifications de Windows", "Zone de notification", "Sons des rappels",
+        "Lecture à voix haute",
       ],
       terminaux: ["Police des terminaux", "Texture des terminaux", "Vue sphère des terminaux"],
       captures: [
@@ -2135,6 +2136,7 @@
       // DEMANDE (2026-11-30) : l'agenda partagé façon TimeTree, sur sa page `agenda.html`.
       ["agenda", "Agenda partagé"],
       ["batterie", "Batterie des périphériques"],
+      ["lecture_voix", "Lecture à voix haute"],
       ["minuteur", "Minuteur"],
       ["surveillance", "Surveillance de serveurs"],
       // DEMANDE EXPLICITE (2026-09-26) : « dans la zone réglages ajouter une
@@ -2254,7 +2256,7 @@
     // case restait trompeur, et ils sont désactivés d'office côté Rust (voir
     // `app::SECONDARY_DEFAULT_DISABLED_FEATURES`).
     const SECONDARY_TOPBAR_FEATURES =
-      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie"].includes(name));
+      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix"].includes(name));
     // Noms de `SECONDARY_TOPBAR_FEATURES` dont l'état par défaut (avant tout
     // réglage propre à cet écran) est désactivé, indépendamment du réglage
     // PRIMAIRE — même liste que `app::SECONDARY_DEFAULT_DISABLED_FEATURES`
@@ -3301,10 +3303,169 @@
 
     // --- structure (reconstruite seulement si elle change, voir la doc
     // d'en-tête) ---
+    // ---- LECTURE À VOIX HAUTE : l'état poussé par Rust (`tts_installation::etat_json`) ----
+    // Tailles en Mo : le NOMBRE est un nœud à part (`data-no-i18n`), l'UNITÉ un autre que le
+    // dictionnaire traduit (« Mo » → « MB ») ; la virgule décimale suit la langue de la page.
+    function ttsOctets(octets) {
+      const separateur = state.langueActive === "en" ? "." : ",";
+      return (octets / 1048576).toFixed(1).replace(".", separateur);
+    }
+    function ttsTaille(octets) {
+      return el("span", {}, [el("span", { "data-no-i18n": "" }, [ttsOctets(octets)]), " ", el("span", {}, ["Mo"])]);
+    }
+    function ttsPourcent(x) {
+      return x.total ? Math.max(0, Math.min(100, Math.round((100 * x.recu) / x.total))) : 0;
+    }
+    function ttsEnCours(x) {
+      return x.etat === "telechargement" || x.etat === "extraction";
+    }
+    // La partie de l'état qui change la STRUCTURE de la page. ⛔ Sans les compteurs d'octets :
+    // ils bougent tous les 256 Ko et reconstruiraient les Réglages à chaque image ; la barre
+    // est mise à jour par `updateValues` (voir `ttsMettreAJourLesBarres`).
+    function ttsCle() {
+      const t = state.lectureVoix;
+      if (!t) return null;
+      const resume = (x) => x.etat + (x.message || "");
+      const c = state.lectureVoixChoix;
+      const choix = c ? [c.allumee, c.pressePapiers, c.notifications, c.apps.map((a) => a.id + (a.muette ? "x" : "o")).join(","), JSON.stringify(c.voixParLangue), c.repli, c.sorties.map((s) => s.id + (s.choisie ? "+" : "-")).join(","), c.essai.etat + (c.essai.message || "")] : null;
+      return [resume(t.moteur), t.enCours, t.voix.map(resume).join(","), state.langueActive, choix];
+    }
+    function ttsMettreAJourLesBarres() {
+      const t = state.lectureVoix;
+      if (!t) return;
+      const lignes = [["moteur", t.moteur], ...t.voix.map((v) => [v.id, v])];
+      for (const [cle, x] of lignes) {
+        if (x.etat !== "telechargement") continue;
+        const barre = document.getElementById("tts-progres-" + cle);
+        if (barre) barre.value = ttsPourcent(x);
+        const texte = document.getElementById("tts-pct-" + cle);
+        if (texte) texte.textContent = ttsPourcent(x) + " %";
+      }
+    }
+    function ttsBouton(libelle, id, verbe, desactive) {
+      const bouton = el("button", { type: "button", class: "action", id }, [libelle]);
+      bouton.addEventListener("click", verbe);
+      bouton.disabled = !!desactive;
+      return bouton;
+    }
+    // La progression d'un paquet : barre (indéterminée pendant l'extraction), pourcentage, Annuler.
+    function ttsProgres(cle, x) {
+      const ligne = el("span", { style: "display:inline-flex;align-items:center;gap:8px" }, []);
+      const extraction = x.etat === "extraction";
+      ligne.appendChild(el("span", { class: "hint" }, [extraction ? "Installation…" : "Téléchargement…"]));
+      const barre = el("progress", { id: "tts-progres-" + cle, max: "100", style: "width:140px" }, []);
+      if (!extraction) {
+        barre.value = ttsPourcent(x);
+        ligne.appendChild(barre);
+        ligne.appendChild(el("span", { class: "hint", id: "tts-pct-" + cle, "data-no-i18n": "" }, [ttsPourcent(x) + " %"]));
+        ligne.appendChild(ttsBouton("Annuler", "tts-annuler-" + cle, () => go("tts-annuler")));
+      } else {
+        ligne.appendChild(barre);
+      }
+      return ligne;
+    }
+
+    // Les CHOIX de la lecture (voix par langue, repli, sorties audio, essai) — l'état vient de
+    // `lecture_voix::etat_json`. Les pastilles sont celles des « Sons des rappels » (`son-nom`,
+    // `son-pastille`) : ⛔ PAS de `<select>`, il ne s'ouvre pas en rendu hors écran.
+    function ttsPastille(libelle, choisi, titre, verbe, sansTraduction) {
+      const attrs = { type: "button", class: "son-nom" + (choisi ? " choisi" : ""), title: titre, onclick: verbe };
+      const texte = sansTraduction ? el("span", { "data-no-i18n": "" }, [libelle]) : libelle;
+      return el("button", attrs, [el("span", { class: "son-pastille" + (choisi ? " choisi" : "") }, []), texte]);
+    }
+    // « Lire un texte » : coller un texte et le faire lire. ⚠️ Le brouillon vit dans une VARIABLE :
+    // la page est reconstruite quand l'état change (fin d'un essai…) et un champ recréé perdrait
+    // ce qu'on y a collé.
+    let ttsBrouillon = "";
+    const TTS_TEXTE_MAX = 2000; // l'adresse d'une action a une longueur bornée ; le Rust coupe à 4000
+    function ttsLireUnTexte(box) {
+      box.appendChild(el("h3", {}, ["Lire un texte"]));
+      box.appendChild(el("p", { class: "hint" }, ["Collez un texte ci-dessous : la langue est reconnue et la voix choisie en conséquence. Cela marche même si la lecture est désactivée."]));
+      const champ = el("textarea", { class: "zone-name", rows: "4", spellcheck: "false", id: "tts-texte", placeholder: "Coller ici le texte à lire" });
+      champ.style.cssText = "display:block;box-sizing:border-box;width:100%;max-width:none;margin:6px 0;resize:vertical";
+      champ.value = ttsBrouillon;
+      champ.addEventListener("input", () => { ttsBrouillon = champ.value; });
+      box.appendChild(champ);
+      box.appendChild(el("div", { class: "row" }, [
+        el("button", { type: "button", class: "action", id: "tts-lire", onclick: () => { const t = champ.value.trim().slice(0, TTS_TEXTE_MAX); if (t) go("tts-lire", t); } }, ["Lire"]),
+        el("button", { type: "button", class: "action", id: "tts-taire", onclick: () => go("tts-taire") }, ["Arrêter"]),
+      ]));
+    }
+    function ttsChoix(box, t, choix) {
+      const installees = t.voix.filter((v) => v.etat === "installe");
+      const entete = el("div", { class: "row" }, []);
+      entete.appendChild(el("b", {}, [choix.allumee ? "La lecture est activée." : "La lecture est désactivée."]));
+      entete.appendChild(ttsBouton(choix.allumee ? "Éteindre" : "Allumer", "tts-allumer", () => go("tts-allumer")));
+      box.appendChild(entete);
+      const rowPP = el("div", { class: "row" }, []);
+      rowPP.appendChild(el("span", {}, ["Lire à voix haute ce que je copie"]));
+      rowPP.appendChild(ttsBouton(choix.pressePapiers ? "Activé" : "Désactivé", "tts-presse-papiers", () => go("tts-presse-papiers")));
+      box.appendChild(rowPP);
+      box.appendChild(el("p", { class: "hint" }, ["Raccourci : Ctrl + Alt + L lit la sélection courante, dans n'importe quelle application (elle est copiée dans le presse-papiers)."]));
+      box.appendChild(el("p", { class: "hint" }, ["Désactivé par défaut : on copie parfois des choses privées. Activé, chaque texte copié est lu (sauf les mots de passe copiés depuis un gestionnaire)."]));
+      const rowNo = el("div", { class: "row" }, []);
+      rowNo.appendChild(el("span", {}, ["Lire à voix haute les notifications Windows"]));
+      rowNo.appendChild(ttsBouton(choix.notifications ? "Activé" : "Désactivé", "tts-notifications", () => go("tts-notifications")));
+      box.appendChild(rowNo);
+      if (choix.notifications) {
+        box.appendChild(el("p", { class: "hint" }, ["Le titre puis le message. Les applications ci-dessous sont celles dont une notification est arrivée depuis le lancement : cochez celles qui ne doivent PAS parler."]));
+        const apps = el("div", { class: "son-liste" }, []);
+        for (const a of choix.apps) {
+          apps.appendChild(el("div", { class: "son-ligne" }, [
+            ttsPastille(a.nom, a.muette, a.muette ? "Muette : cliquer pour la laisser parler" : "Cliquer pour la rendre muette", () => go("tts-app", a.id), true),
+          ]));
+        }
+        box.appendChild(apps);
+        if (!choix.apps.length) box.appendChild(el("p", { class: "hint" }, ["Aucune notification reçue pour l'instant."]));
+      }
+      box.appendChild(el("h3", {}, ["Voix par langue"]));
+      box.appendChild(el("p", { class: "hint" }, ["La voix change selon la langue du texte à lire. ▶ fait écouter une voix sur les sorties choisies ci-dessous."]));
+      const liste = el("div", { class: "son-liste" }, []);
+      for (const langue of t.langues) {
+        const voixInstallees = installees.filter((v) => v.langue === langue.code);
+        if (!voixInstallees.length) continue;
+        liste.appendChild(el("p", { class: "hint" }, [el("b", {}, [langue.nom])]));
+        for (const v of voixInstallees) {
+          const choisie = choix.voixParLangue[langue.code] === v.id;
+          const ecouter = el("button", { type: "button", class: "action son-ecouter", id: "tts-ecouter-" + v.id, title: "Écouter", onclick: () => go("tts-ecouter", v.id) }, ["▶"]);
+          liste.appendChild(el("div", { class: "son-ligne" }, [
+            ttsPastille(v.nom, choisie, choisie ? "Voix choisie pour cette langue" : "Choisir cette voix pour cette langue", () => go("tts-voix", langue.code, v.id), true),
+            ecouter,
+          ]));
+        }
+      }
+      box.appendChild(liste);
+      box.appendChild(el("h3", {}, ["Voix de repli"]));
+      box.appendChild(el("p", { class: "hint" }, ["Elle lit les textes dont la langue n'a aucune voix installée."]));
+      const repli = el("div", { class: "son-liste" }, []);
+      for (const v of installees) {
+        const nomLangue = (t.langues.find((l) => l.code === v.langue) || {}).nom || "";
+        repli.appendChild(el("div", { class: "son-ligne" }, [
+          ttsPastille(v.nom + " — " + nomLangue, choix.repli === v.id, choix.repli === v.id ? "Voix de repli" : "Choisir comme voix de repli", () => go("tts-repli", v.id), true),
+        ]));
+      }
+      box.appendChild(repli);
+      box.appendChild(el("h3", {}, ["Sorties audio"]));
+      box.appendChild(el("p", { class: "hint" }, ["Aucune sortie cochée : la sortie par défaut de Windows. Plusieurs : le son part sur toutes (un casque et une entrée virtuelle, par exemple)."]));
+      const sorties = el("div", { class: "son-liste" }, []);
+      for (const s of choix.sorties) {
+        sorties.appendChild(el("div", { class: "son-ligne" }, [
+          ttsPastille(s.nom, s.choisie, s.choisie ? "Décocher cette sortie" : "Cocher cette sortie", () => go("tts-sortie", s.id), true),
+        ]));
+      }
+      box.appendChild(sorties);
+      ttsLireUnTexte(box);
+      const essai = choix.essai;
+      if (essai.etat === "encours") box.appendChild(el("p", { class: "hint", id: "tts-essai" }, ["Lecture de l'essai…"]));
+      else if (essai.etat === "termine") box.appendChild(el("p", { class: "hint", id: "tts-essai" }, [essai.message]));
+      else if (essai.etat === "echec") box.appendChild(el("p", { class: "hint", id: "tts-essai", "data-no-i18n": "" }, ["⚠ " + essai.message]));
+    }
+
     function computeStructureKey() {
       if (!state) return "none";
       return JSON.stringify({
         auto: state.autoColorScheme,
+        lectureVoix: ttsCle(),
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
         // Les horloges du monde : ajouter, retirer ou déplacer redessine la liste.
@@ -3776,7 +3937,7 @@
       [/monde|fuseau/, "globe"],
       [/horloge|heure/, "clock"],
       [/calendrier/, "calendar-blank"],
-      [/\bson|sonore|audio/, "speaker-high"],
+      [/\bson|sonore|audio|voix/, "speaker-high"],
       [/rappel|notification/, "bell"],
       [/verr\. |num et| maj\b|clavier|touche/, "keyboard"],
       [/verrou/, "lock"],
@@ -4239,6 +4400,90 @@
         };
         famille("notes", "Rappels de notes", "son-notes");
         famille("dates", "Rappels de dates et de fêtes", "son-dates");
+      });
+
+      // Lecture à voix haute — DEMANDE EXPLICITE (2026-12-03) : lire les notifications, le texte
+      // copié, les notes ou un texte collé. ⛔ FACULTATIVE ET JAMAIS INSTALLÉE D'OFFICE : « je ne
+      // souhaite pas que ce soit installé par défaut » — un message ici, et rien ne se télécharge
+      // sans le clic « Installer ». Voir `win32::tts_installation` et la section de l'aide.
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Lecture à voix haute"]));
+        const t = state.lectureVoix;
+        if (!t) return;
+        box.appendChild(
+          el("p", { class: "hint" }, [
+            "NeuraDesk peut lire à voix haute les notifications, le texte copié, vos notes ou un texte collé. Cette fonction est facultative : rien n'est installé tant que vous ne cliquez pas sur « Installer ».",
+          ]),
+        );
+        const aide = el("button", { type: "button", class: "action", id: "tts-aide", onclick: () => go("ouvrir-aide", "lecture-voix") }, ["Comment ça marche (Aide)"]);
+        box.appendChild(el("div", { class: "row" }, [aide]));
+        const occupe = ttsEnCours(t.moteur) || t.voix.some(ttsEnCours);
+        if (t.moteur.etat !== "installe") {
+          const defaut = t.voixParDefaut;
+          if (occupe) {
+            const ligne = el("div", { class: "row", id: "tts-installation" }, []);
+            ligne.appendChild(ttsProgres(ttsEnCours(t.moteur) ? "moteur" : defaut.id, ttsEnCours(t.moteur) ? t.moteur : t.voix.find(ttsEnCours)));
+            box.appendChild(ligne);
+            return;
+          }
+          box.appendChild(
+            el("p", { class: "hint" }, [
+              "Installer télécharge depuis GitHub le moteur de synthèse (sherpa-onnx) et la voix de votre langue. Chaque fichier est vérifié par son empreinte avant d'être installé.",
+            ]),
+          );
+          if (t.moteur.etat === "echec") {
+            box.appendChild(el("p", { class: "hint", id: "tts-echec", "data-no-i18n": "" }, ["⚠ " + t.moteur.message]));
+          }
+          const ligne = el("div", { class: "row" }, []);
+          ligne.appendChild(ttsBouton(t.moteur.etat === "echec" ? "Réessayer" : "Installer", "tts-installer", () => go("tts-installer")));
+          ligne.appendChild(
+            el("span", { class: "hint" }, [
+              "À télécharger :", " ", ttsTaille(t.octetsTelechargementDefaut), " · ", "Place sur le disque :", " ", ttsTaille(t.octetsDisqueDefaut),
+            ]),
+          );
+          box.appendChild(ligne);
+          box.appendChild(
+            el("p", { class: "hint" }, [
+              "Voix installée : ", el("b", { "data-no-i18n": "" }, [defaut.nom]), " (", el("span", {}, [(t.langues.find((l) => l.code === defaut.langue) || {}).nom || ""]), ")",
+            ]),
+          );
+          return;
+        }
+        // Le moteur est installé : l'état, puis une ligne par voix, rangées par langue.
+        const entete = el("div", { class: "row" }, []);
+        entete.appendChild(el("b", {}, ["Lecture à voix haute installée."]));
+        entete.appendChild(el("span", { class: "hint" }, ["Place utilisée :", " ", ttsTaille(t.octetsDisque)]));
+        entete.appendChild(ttsBouton("Tout désinstaller", "tts-tout-desinstaller", () => go("tts-tout-desinstaller"), occupe));
+        box.appendChild(entete);
+        if (state.lectureVoixChoix && t.voix.some((v) => v.etat === "installe")) ttsChoix(box, t, state.lectureVoixChoix);
+        box.appendChild(el("h3", {}, ["Voix disponibles"]));
+        box.appendChild(el("p", { class: "hint" }, ["Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune)."]));
+        for (const langue of t.langues) {
+          const voix = t.voix.filter((v) => v.langue === langue.code);
+          if (!voix.length) continue;
+          box.appendChild(el("p", { class: "hint" }, [el("b", {}, [langue.nom])]));
+          for (const v of voix) {
+            const ligne = el("div", { class: "row", id: "tts-voix-" + v.id }, []);
+            ligne.appendChild(el("span", { "data-no-i18n": "", style: "min-width:180px" }, [v.nom]));
+            if (ttsEnCours(v)) {
+              ligne.appendChild(ttsProgres(v.id, v));
+            } else {
+              ligne.appendChild(el("span", { class: "hint" }, [ttsTaille(v.octets)]));
+              if (v.etat === "installe") {
+                ligne.appendChild(ttsBouton("Désinstaller", "tts-desinstaller-" + v.id, () => go("tts-desinstaller", v.id), occupe));
+              } else {
+                ligne.appendChild(ttsBouton(v.etat === "echec" ? "Réessayer" : "Installer", "tts-installer-" + v.id, () => go("tts-installer-voix", v.id), occupe));
+              }
+            }
+            box.appendChild(ligne);
+            if (v.etat === "echec") box.appendChild(el("p", { class: "hint", id: "tts-echec-" + v.id, "data-no-i18n": "" }, ["⚠ " + (v.message || "")]));
+          }
+        }
+        box.appendChild(
+          el("p", { class: "hint" }, [
+            "Fichiers placés dans ", el("span", { "data-no-i18n": "" }, ["%LOCALAPPDATA%\\NeuraDesk\\tts"]), " — aucun droit d'administrateur n'est nécessaire.",
+          ]),
+        );
       });
 
       // Captures d'écran et éditeur — la vignette d'après-capture ET l'hébergeur
@@ -6733,6 +6978,7 @@
     // Rafraîchit les valeurs des curseurs/champs EN PLACE sans reconstruire
     // le DOM — voir la doc d'en-tête (même technique que voicemeeter.html).
     function updateValues() {
+      ttsMettreAJourLesBarres();
       updateSlider("icon-gap", state.iconGap, (v) => v + "px");
       ICON_GAP_BARRES.forEach(([cle], i) => updateSlider(`icon-gap-${cle}`, state.iconGapsBarres[i], (v) => v + "px"));
       // Les deux bornes du theme. ⚠️ **EN POURCENTAGE DES DEUX COTES** : la page

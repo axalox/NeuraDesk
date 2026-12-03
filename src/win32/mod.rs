@@ -53,6 +53,21 @@ pub mod debug_capture;
 pub mod decodeur_document;
 pub mod enregistrement;
 pub mod gst;
+/// La LECTURE À VOIX HAUTE (facultative, installée à la demande) : l'hôte et le
+/// sous-processus `--tts-worker`.
+pub mod lecture_voix;
+pub mod lecture_voix_reglages;
+pub mod lecture_voix_langue;
+pub mod raccourci_lecture;
+pub mod tts;
+/// Le moteur de synthèse (sherpa-onnx chargé à la demande) — sous-processus seulement.
+pub mod tts_moteur;
+/// Le catalogue des voix et du moteur (URL, tailles, empreintes épinglées).
+pub mod tts_catalogue;
+/// L'INSTALLATION à la demande de la lecture à voix haute (téléchargement vérifié).
+pub mod tts_installation;
+/// Joue le résultat sur une ou plusieurs sorties audio choisies.
+pub mod tts_lecteur;
 /// Le pilote de l'enregistreur (applet « Enregistrer »).
 pub mod enregistreur;
 /// La FENÊTRE de l'applet « Enregistrer ».

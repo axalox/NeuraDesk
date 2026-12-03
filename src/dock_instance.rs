@@ -1043,6 +1043,12 @@ impl DockInstance {
         if let Some(instance) = &batterie_instance {
             push_icon_batch(&mut batches, &textures.batterie, instance, clipped_for(batterie_icon_index));
         }
+        // LECTURE À VOIX HAUTE (voir `win32::lecture_voix`) — même règle, `+ 1`.
+        let lecture_voix_icon_index = batterie_icon_index + 1;
+        let lecture_voix_instance = self.dock.external_glyph_instance(lecture_voix_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &lecture_voix_instance {
+            push_icon_batch(&mut batches, &textures.lecture_voix, instance, clipped_for(lecture_voix_icon_index));
+        }
         let moniteur_instance = self.dock.external_glyph_instance(moniteur_icon_index, &layout, effective_topbar_text_color);
         if let Some(instance) = &moniteur_instance {
             push_icon_batch(&mut batches, &textures.moniteur, instance, clipped_for(moniteur_icon_index));
@@ -1709,6 +1715,7 @@ pub struct DockTextures {
     pub dns: Texture,
     pub agenda: Texture,
     pub batterie: Texture,
+    pub lecture_voix: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1740,7 +1747,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 53] = [
+    const APPLETS: [&str; 54] = [
         "alimentation",
         "terminal",
         "son",
@@ -1821,6 +1828,8 @@ mod tests {
         "agenda",
         // BATTERIE DES PÉRIPHÉRIQUES (2026-12-03) EN FIN.
         "batterie",
+        // LECTURE À VOIX HAUTE (2026-12-03) EN FIN.
+        "lecture_voix",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1948,6 +1957,7 @@ mod tests {
             dns: true,
             agenda: true,
             batterie: true,
+            lecture_voix: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

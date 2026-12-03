@@ -59,6 +59,7 @@ ICONES = [
     ("dns", "address-book"),
     # L'applet « Agenda partagé » (2026-11-30) : un calendrier marqué d'une étoile.
     ("agenda", "calendar-star"),
+    ("lecture_voix", "message-dots"),
     ("batterie", "battery-half"),
 ]
 

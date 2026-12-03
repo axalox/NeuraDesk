@@ -3715,6 +3715,9 @@ pub const AGENDA_INTEGRES: &str = "agenda_integres";
 /// `win32::batterie_peripheriques`) : posé une fois dans la barre de DROITE, après
 /// « Agenda partagé ». Le nom porte la ZONE.
 pub const BATTERIE_INTEGRES: &str = "batterie_integres";
+/// **DRAPEAU DE MIGRATION DE LA LECTURE À VOIX HAUTE** (voir `win32::lecture_voix`) : posé une fois
+/// dans la barre de DROITE, après la batterie (la dernière applet d'Intégrés). Le nom porte la ZONE.
+pub const LECTURE_VOIX_INTEGRES: &str = "lecture_voix_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.

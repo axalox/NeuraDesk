@@ -156,6 +156,10 @@
       publicités, pour l'applet Modifier réglages réseau (voir « Un vrai serveur DNS
       et du filtrage » plus bas).<br><span
       class="adresse">nlnetlabs.nl/projects/unbound/download — github.com/irbis-sh/zen-desktop</span></li>
+      <li><b>La lecture à voix haute</b> — lire les notifications, le texte copié,
+      les notes ou un texte collé. Rien à télécharger vous-même : NeuraDesk
+      l'installe, à votre demande, depuis les Réglages (voir « Lire à voix haute »
+      plus bas).</li>
     </ul>
     <div class="note"><b>Le français pour l'OCR de NAPS2</b> — ouvrir NAPS2, puis
     <b>OCR</b>, et choisir <b>Français</b> : NAPS2 télécharge alors la langue. Sans
@@ -411,6 +415,47 @@
     <div class="note"><b>Un mod à la fois</b> — deux mods qui animent les mêmes
     gestes se gênent : n'en activer qu'un. Un mod se désactive ou se désinstalle
     depuis Windhawk, sans redémarrer.</div>
+
+    <h2 id="lecture-voix">Lire à voix haute : installer la synthèse vocale</h2>
+    <p>NeuraDesk peut lire à voix haute les notifications, le texte copié, vos notes
+    ou un texte collé. Cette fonction est <b>facultative et jamais installée
+    d'office</b> : rien n'est téléchargé tant que vous ne le demandez pas.</p>
+    <ul>
+      <li>Ouvrir les <b>Réglages</b>, rubrique <b>Lecture à voix haute</b> (groupe
+      Notifications), et cliquer sur <b>Installer</b> ;</li>
+      <li>NeuraDesk télécharge alors le moteur de synthèse (<span
+      class="adresse">github.com/k2-fsa/sherpa-onnx</span>) et la voix de la langue
+      de l'interface : environ <b>26 Mo</b> à télécharger, <b>53 Mo</b> sur le
+      disque ;</li>
+      <li>d'autres voix — français, anglais, espagnol, allemand, italien, portugais,
+      néerlandais, russe, arabe, chinois — s'ajoutent ensuite une par une, chacune
+      d'environ 20 Mo.</li>
+    </ul>
+    <p>Une fois une voix installée, la rubrique permet de choisir :</p>
+  <ul>
+    <li><b>la voix de chaque langue</b> (la voix change selon la langue du texte lu,
+    reconnue automatiquement) et une <b>voix de repli</b> pour les langues sans voix ;</li>
+    <li><b>les sorties audio</b> : plusieurs peuvent être cochées (un casque et une
+    entrée virtuelle comme Voicemeeter ou CABLE, par exemple). Aucune cochée : la sortie
+    par défaut de Windows ;</li>
+    <li>ce qui est lu : les <b>notifications Windows</b> (titre puis message, avec la
+    liste des applications à rendre muettes), le <b>texte copié</b> (désactivé par
+    défaut) et un <b>texte collé</b> dans la zone « Lire un texte ». Le bouton
+    <b>🔊</b> d'une note la lit à voix haute.</li>
+  </ul>
+  <p><b>Ctrl + Alt + L</b> lit la sélection courante, dans n'importe quelle application (elle est copiée dans le presse-papiers).</p>
+  <p>L'<b>applet « Lecture à voix haute »</b> de la zone Intégrés allume ou éteint la
+  lecture automatique d'un clic ; un clic droit ouvre cette rubrique. Un texte très court
+  (« OK », un nombre) est lu avec la voix de la langue précédente.</p>
+  <div class="note"><b>Ce qui est vérifié, et où cela va</b> — chaque fichier est
+    comparé à une empreinte (SHA-256) écrite dans NeuraDesk avant d'être installé :
+    s'il a été modifié en amont, rien n'est installé et le message le dit. Tout est
+    placé dans <kbd>%LOCALAPPDATA%\NeuraDesk\tts</kbd>, sans droit d'administrateur.
+    <b>La voix est produite sur votre PC</b>, par le processeur : aucune carte
+    graphique particulière n'est nécessaire, et rien n'est envoyé sur Internet.</div>
+    <div class="note"><b>Désinstaller</b> — « Désinstaller » retire une voix ;
+    « Tout désinstaller » supprime le moteur et toutes les voix, et le dossier
+    disparaît.</div>
 
     <h2>Les gestes</h2>
     <ul>
