@@ -2134,6 +2134,7 @@
       ["dns", "Modifier réglages réseau"],
       // DEMANDE (2026-11-30) : l'agenda partagé façon TimeTree, sur sa page `agenda.html`.
       ["agenda", "Agenda partagé"],
+      ["batterie", "Batterie des périphériques"],
       ["minuteur", "Minuteur"],
       ["surveillance", "Surveillance de serveurs"],
       // DEMANDE EXPLICITE (2026-09-26) : « dans la zone réglages ajouter une
@@ -2253,7 +2254,7 @@
     // case restait trompeur, et ils sont désactivés d'office côté Rust (voir
     // `app::SECONDARY_DEFAULT_DISABLED_FEATURES`).
     const SECONDARY_TOPBAR_FEATURES =
-      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda"].includes(name));
+      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie"].includes(name));
     // Noms de `SECONDARY_TOPBAR_FEATURES` dont l'état par défaut (avant tout
     // réglage propre à cet écran) est désactivé, indépendamment du réglage
     // PRIMAIRE — même liste que `app::SECONDARY_DEFAULT_DISABLED_FEATURES`
@@ -4799,6 +4800,15 @@
           dataKey: "bottom-icon-scale",
           onInput: (v) => go("bottom-icon-scale", v),
         });
+        // La batterie des périphériques, dessinée à droite de la barre du bas.
+        slider(box, {
+          label: "Taille de la batterie dans la barre du bas",
+          min: state.batterieBasScaleBounds.min, max: state.batterieBasScaleBounds.max,
+          value: state.batterieBasScale,
+          valueLabel: (v) => v + "%",
+          dataKey: "batterie-bas-scale",
+          onInput: (v) => go("batterie-bas-scale", v),
+        });
         slider(box, {
           // Jusqu'à 1200 % (demande du 2026-11-16, voir `MAX_LEFT_ICON_SCALE`).
           label: "Taille des icônes de la barre de gauche",
@@ -6802,6 +6812,7 @@
       }
       updateSlider("top-icon-scale", state.topIconScale, (v) => v + "%");
       updateSlider("bottom-icon-scale", state.bottomIconScale, (v) => v + "%");
+      updateSlider("batterie-bas-scale", state.batterieBasScale, (v) => v + "%");
       updateSlider("left-icon-scale", state.leftIconScale, (v) => v + "%");
       if (state.coinsEcran) updateSlider("coins-ecran-rayon", state.coinsEcranRayon, (v) => v + "px");
       updateSegmented("running-dot-shape", state.runningDotShape);

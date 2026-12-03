@@ -2472,6 +2472,14 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     config::save_bottom_icon_scale(crate::ui::dock::bottom_icon_scale());
                 }
             }
+            // La taille de la batterie à droite de la barre du bas, en % — DEMANDE (2026-12-03).
+            // Relue après coup : le setter BORNE.
+            ["batterie-bas-scale", pct] => {
+                if let Ok(pct) = pct.parse::<f32>() {
+                    crate::ui::batterie_bas::set_echelle(pct / 100.0);
+                    config::save_batterie_bas_scale(crate::ui::batterie_bas::echelle());
+                }
+            }
             // « Voir l'aide » — l'`id` d'une section de `aide.html`.
             ["ouvrir-aide", ancre] => {
                 AIDE_DEMANDEE.with(|a| *a.borrow_mut() = Some(ancre.to_string()));
@@ -5154,6 +5162,7 @@ fn push_state(refs: &mut SettingsRefs) {
                 "mascotte": refs.features.mascotte,
                 "dns": refs.features.dns,
                 "agenda": refs.features.agenda,
+                "batterie": refs.features.batterie,
                 "display_settings": refs.features.display_settings,
                 "optional_features": refs.features.optional_features,
                 "notifications": refs.features.notifications,
@@ -5903,6 +5912,12 @@ fn etat_ajoute() -> serde_json::Value {
     use crate::gfx::texture_interface as texture;
     let couleur = crate::win32::ombre_barre::reglages_couleur();
     json!({
+        // La taille de la batterie à droite de la barre du bas (voir `ui::batterie_bas`).
+        "batterieBasScale": (crate::ui::batterie_bas::echelle() * 100.0).round() as i32,
+        "batterieBasScaleBounds": {
+            "min": (crate::ui::batterie_bas::ECHELLE_MIN * 100.0).round() as i32,
+            "max": (crate::ui::batterie_bas::ECHELLE_MAX * 100.0).round() as i32,
+        },
         // La police des TERMINAUX (`""` : la pile par défaut de la page) — la cle que
         // le sélecteur « Police des terminaux » reflète (voir
         // `ui::style::police_des_terminaux`, et le test

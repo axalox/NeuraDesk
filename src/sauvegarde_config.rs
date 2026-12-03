@@ -565,6 +565,7 @@ mod tests {
             "degrade_sauvegardes.toml",
             "dash_accent_color.txt",
             "bottom_icon_scale.txt",
+            "batterie_bas_scale.txt",
             "menu_tint.txt",
             "tooltip_fade_ms.txt",
             "lueurs.txt",

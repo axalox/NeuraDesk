@@ -2590,6 +2590,15 @@ pub fn save_bottom_icon_scale(scale: f32) {
     write_config("bottom_icon_scale.txt", scale.to_string());
 }
 
+/// Échelle de la batterie à droite de la barre du bas (voir `ui::batterie_bas::echelle`).
+pub fn load_batterie_bas_scale() -> Option<f32> {
+    read_config_floats("batterie_bas_scale.txt")?.first().copied()
+}
+
+pub fn save_batterie_bas_scale(scale: f32) {
+    write_config("batterie_bas_scale.txt", scale.to_string());
+}
+
 /// Échelle des icônes de la barre de gauche (voir `ui::dock::left_icon_scale`).
 pub fn load_left_icon_scale() -> Option<f32> {
     read_config_floats("left_icon_scale.txt")?.first().copied()
@@ -3702,6 +3711,10 @@ pub const DNS_INTEGRES: &str = "dns_integres";
 /// **DRAPEAU DE MIGRATION DE L'AGENDA PARTAGÉ** (voir `win32::cef_agenda`) : posé une fois
 /// dans Intégrés, après « DNS ». Le nom porte la ZONE.
 pub const AGENDA_INTEGRES: &str = "agenda_integres";
+/// **DRAPEAU DE MIGRATION DE LA BATTERIE DES PÉRIPHÉRIQUES** (voir
+/// `win32::batterie_peripheriques`) : posé une fois dans la barre de DROITE, après
+/// « Agenda partagé ». Le nom porte la ZONE.
+pub const BATTERIE_INTEGRES: &str = "batterie_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.

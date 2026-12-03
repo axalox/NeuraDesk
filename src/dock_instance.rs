@@ -1037,6 +1037,12 @@ impl DockInstance {
         if let Some(instance) = &agenda_instance {
             push_icon_batch(&mut batches, &textures.agenda, instance, clipped_for(agenda_icon_index));
         }
+        // BATTERIE DES PÉRIPHÉRIQUES (voir `win32::batterie_peripheriques`) — même règle, `+ 1`.
+        let batterie_icon_index = agenda_icon_index + 1;
+        let batterie_instance = self.dock.external_glyph_instance(batterie_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &batterie_instance {
+            push_icon_batch(&mut batches, &textures.batterie, instance, clipped_for(batterie_icon_index));
+        }
         let moniteur_instance = self.dock.external_glyph_instance(moniteur_icon_index, &layout, effective_topbar_text_color);
         if let Some(instance) = &moniteur_instance {
             push_icon_batch(&mut batches, &textures.moniteur, instance, clipped_for(moniteur_icon_index));
@@ -1702,6 +1708,7 @@ pub struct DockTextures {
     pub mascotte: Texture,
     pub dns: Texture,
     pub agenda: Texture,
+    pub batterie: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1733,7 +1740,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 52] = [
+    const APPLETS: [&str; 53] = [
         "alimentation",
         "terminal",
         "son",
@@ -1812,6 +1819,8 @@ mod tests {
         "dns",
         // AGENDA PARTAGÉ (2026-11-30) — même règle, EN FIN.
         "agenda",
+        // BATTERIE DES PÉRIPHÉRIQUES (2026-12-03) EN FIN.
+        "batterie",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1938,6 +1947,7 @@ mod tests {
             mascotte: true,
             dns: true,
             agenda: true,
+            batterie: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

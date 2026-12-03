@@ -89,6 +89,7 @@ EMOJI = [
     ("dns", "Card index"),
     # L'applet « Agenda partagé » (2026-11-30) : le calendrier à effeuiller.
     ("agenda", "Tear-off calendar"),
+    ("batterie", "Battery"),
 ]
 
 

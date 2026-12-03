@@ -366,6 +366,11 @@ pub(crate) struct Features {
     /// TimeTree ». Une FENÊTRE posée dans Intégrés après « DNS » (voir `AGENDA_INTEGRES`), index
     /// EN FIN DE CHAÎNE.
     pub agenda: bool,
+    /// **BATTERIE DES PÉRIPHÉRIQUES** (voir `win32::batterie_peripheriques`) — DEMANDE (2026-12-03) :
+    /// « l'applet batterie pourrait se placer à droite dans la barre du bas ». Une ACTION (un clic
+    /// relit les niveaux) posée dans la barre de droite après « Agenda partagé » (voir
+    /// `BATTERIE_INTEGRES`), index EN FIN DE CHAÎNE.
+    pub batterie: bool,
     /// Applet « Réglages de l'écran » (voir `win32::reglages_ecran`) — DEMANDE
     /// EXPLICITE : « une applet dans la zone réglages pour ouvrir les réglages
     /// écran dans les paramètres windows ». Une ACTION.
@@ -547,6 +552,7 @@ impl Features {
         mascotte: config::load_feature_enabled("mascotte"),
         dns: config::load_feature_enabled("dns"),
         agenda: config::load_feature_enabled("agenda"),
+        batterie: config::load_feature_enabled("batterie"),
         display_settings: config::load_feature_enabled("display_settings"),
         calculatrice: config::load_feature_enabled("calculatrice"),
         ssh: config::load_feature_enabled("ssh"),
@@ -675,6 +681,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "mascotte" => &mut features.mascotte,
         "dns" => &mut features.dns,
         "agenda" => &mut features.agenda,
+        "batterie" => &mut features.batterie,
         "display_settings" => &mut features.display_settings,
         "calculatrice" => &mut features.calculatrice,
         "ssh" => &mut features.ssh,
@@ -752,6 +759,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "mascotte" => features.mascotte,
         "dns" => features.dns,
         "agenda" => features.agenda,
+        "batterie" => features.batterie,
         "display_settings" => features.display_settings,
         "calculatrice" => features.calculatrice,
         "ssh" => features.ssh,
@@ -899,6 +907,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     let mascotte_icon_index = patience_icon_index + 1;
     let dns_icon_index = mascotte_icon_index + 1;
     let agenda_icon_index = dns_icon_index + 1;
+    let batterie_icon_index = agenda_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -959,6 +968,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (mascotte_icon_index, "mascotte"),
         (dns_icon_index, "dns"),
         (agenda_icon_index, "agenda"),
+        (batterie_icon_index, "batterie"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1043,6 +1053,19 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, mascotte_icon_index, features.mascotte);
     set_icon_feature_enabled(dock, dns_icon_index, features.dns);
     set_icon_feature_enabled(dock, agenda_icon_index, features.agenda);
+    // ⛔ L'ICÔNE DE LA BARRE DE DROITE RESTE MASQUÉE, case cochée ou non (DEMANDE, 2026-12-03 :
+    // « l'icône de la batterie est encore dans la barre de droite ») : la batterie vit à droite
+    // de la barre du BAS (`ui::batterie_bas`), et la case ne commande plus que ces indicateurs.
+    // L'index et le câblage de l'applet restent — les retirer décalerait les index persistés.
+    set_icon_feature_enabled(dock, batterie_icon_index, false);
+    if features.recherche {
+        // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
+        crate::win32::raccourci_recherche::demarrer();
+    }
+    if features.batterie {
+        // Le fil de relevé ne démarre que si l'applet est allumée (idempotent).
+        crate::win32::batterie_peripheriques::demarrer();
+    }
 }
 
 /// Icônes DÉSACTIVÉES PAR DÉFAUT sur un écran secondaire, en plus d'une
@@ -1075,7 +1098,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2403,6 +2426,7 @@ fn tooltip_label_for_icon(
     mascotte_icon_index: usize,
     dns_icon_index: usize,
     agenda_icon_index: usize,
+    batterie_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2466,6 +2490,7 @@ fn tooltip_label_for_icon(
         i if i == mascotte_icon_index => "Afficher ou masquer la mascotte".to_string(),
         i if i == dns_icon_index => "Modifier réglages réseau".to_string(),
         i if i == agenda_icon_index => "Agenda partagé".to_string(),
+        i if i == batterie_icon_index => "Batterie des périphériques".to_string(),
         i if i == verrouillage_icon_index => "Verrouiller la session".to_string(),
         // Le libellé donne des EXEMPLES : « caractères accentués » seul ne dirait
         // pas que la ponctuation française et la ligature y sont aussi.
@@ -2557,6 +2582,7 @@ fn zone_row_for_icon(
     mascotte_icon_index: usize,
     dns_icon_index: usize,
     agenda_icon_index: usize,
+    batterie_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2613,6 +2639,7 @@ fn zone_row_for_icon(
         mascotte_icon_index,
         dns_icon_index,
         agenda_icon_index,
+        batterie_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2669,6 +2696,7 @@ fn zone_row_for_icon(
         i if i == mascotte_icon_index => Some("mascotte"),
         i if i == dns_icon_index => Some("dns"),
         i if i == agenda_icon_index => Some("agenda"),
+        i if i == batterie_icon_index => Some("batterie"),
         i if i == verrouillage_icon_index => Some("verrouillage"),
         i if i == caracteres_icon_index => Some("caracteres"),
         i if i == kaomoji_icon_index => Some("kaomoji"),
@@ -3751,6 +3779,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // `win32::capteurs_medias`) — les deux glyphes de la barre PRIMAIRE ; chaque
     // barre secondaire a les siens (`DockInstance`).
     let mut capteurs_textes = crate::ui::capteurs::Textes::new();
+    // La batterie des périphériques, à droite de la barre du bas (voir `ui::batterie_bas`).
+    let mut batterie_bas_textes = crate::ui::batterie_bas::Textes::new();
     let mut debit_echantillonneur = crate::win32::debit_reseau::Echantillonneur::new();
     // Voir `sys_monitor_font_px` juste au-dessus — même correctif, même
     // raison.
@@ -4188,6 +4218,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mascotte_icon_index = patience_icon_index + 1;
     let dns_icon_index = mascotte_icon_index + 1;
     let agenda_icon_index = dns_icon_index + 1;
+    let batterie_icon_index = agenda_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -4403,6 +4434,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     dock::set_top_icon_scale(config::load_top_icon_scale().unwrap_or(dock::DEFAULT_TOP_ICON_SCALE));
     dock::set_bottom_icon_scale(config::load_bottom_icon_scale().unwrap_or(dock::DEFAULT_BOTTOM_ICON_SCALE));
+    crate::ui::batterie_bas::set_echelle(config::load_batterie_bas_scale().unwrap_or(crate::ui::batterie_bas::ECHELLE_DEFAUT));
     dock::set_left_icon_scale(config::load_left_icon_scale().unwrap_or(dock::DEFAULT_LEFT_ICON_SCALE));
     dock.set_running_dot_shape(
         config::load_running_dot_shape()
@@ -5746,6 +5778,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::AGENDA_INTEGRES, true);
             }
+            // ⭐ **BATTERIE DES PÉRIPHÉRIQUES** (voir `win32::batterie_peripheriques`) — DEMANDE
+            // (2026-12-03) : « à droite dans la barre du bas ». Même migration à drapeau,
+            // ANCRÉE SUR « Agenda partagé » ; sinon en fin d'Intégrés.
+            if !config::load_bool_setting(config::BATTERIE_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], batterie_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == agenda_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, batterie_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::BATTERIE_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6066,7 +6111,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ⛔ **LA PLACE SE DONNE PAR IDENTITÉ** : `icon_order.txt` range des index, qui peuvent
     // désigner une autre icône d'une version à l'autre (mesuré sur la même VM). Une applet
     // nouvelle qui a une place voulue s'ajoute ICI, à côté de sa pose par défaut.
-    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns")];
+    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda")];
     let applets_ajoutees = dock.ajouter_les_applets_absentes(&mut zones, PLACES_DES_APPLETS);
     if !applets_ajoutees.is_empty() {
         let ecrit = ecriture_permise && config::save_zones(&zones);
@@ -9830,6 +9875,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 let rect = crate::win32::cef_agenda::rect_pour_ecran_primaire();
                                 crate::win32::cef_agenda::toggle(rect, &gfx);
                             }
+                            _ if index == batterie_icon_index => {
+                                // BATTERIE DES PÉRIPHÉRIQUES (DEMANDE, 2026-12-03) — une ACTION :
+                                // relire les niveaux tout de suite (le détail est dans l'infobulle).
+                                crate::win32::batterie_peripheriques::actualiser();
+                            }
                             _ if index == windows_update_icon_index => {
                                 // WINDOWS UPDATE — une ACTION, comme la file
                                 // d'impression : ouvrir la page des Paramètres.
@@ -12244,6 +12294,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     mascotte_icon_index,
                     dns_icon_index,
                     agenda_icon_index,
+                    batterie_icon_index,
                     &pinned_apps,
                 )
             };
@@ -13459,6 +13510,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             );
             crate::win32::cef_calculatrice::dispatch_actions();
             crate::win32::cef_calculatrice::refresh_if_visible();
+            // ⭐ ALT + ESPACE (voir `win32::raccourci_recherche`) : ouvre ou ferme la recherche sur
+            // l'écran PRINCIPAL. La demande est TOUJOURS consommée, même applet éteinte, pour
+            // qu'une pression ancienne n'ouvre pas le panneau le jour où elle se rallume.
+            if crate::win32::raccourci_recherche::prise() && features.recherche {
+                crate::win32::cef_recherche::toggle(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    content_scale_pour(window.hwnd, None, &secondary_screen_scales, None),
+                );
+            }
             // La Recherche reprend la couleur du DASH (pas encore de réglage à elle).
             crate::win32::cef_recherche::render_if_visible(
                 recherche_popup_rect,
@@ -14722,6 +14783,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         if dock.is_plus_dossier(index) {
                             return Some("Ajouter un dossier à la barre du bas".to_string());
                         }
+                        // BATTERIE (2026-12-03) : l'infobulle est le DERNIER RELEVÉ, un appareil
+                        // par ligne — pas le libellé fixe du panneau des zones.
+                        if index == batterie_icon_index {
+                            let niveaux = crate::win32::batterie_peripheriques::instantane();
+                            return Some(crate::win32::batterie_peripheriques::libelle(&niveaux));
+                        }
                         tooltip_label_for_icon(
                             index,
                             power_icon_index,
@@ -14776,6 +14843,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             mascotte_icon_index,
                             dns_icon_index,
                             agenda_icon_index,
+                            batterie_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -16770,6 +16838,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let mascotte_instance = dock.external_glyph_instance(mascotte_icon_index, &layout, effective_topbar_text_color);
             let dns_instance = dock.external_glyph_instance(dns_icon_index, &layout, effective_topbar_text_color);
             let agenda_instance = dock.external_glyph_instance(agenda_icon_index, &layout, effective_topbar_text_color);
+            let batterie_instance = dock.external_glyph_instance(batterie_icon_index, &layout, effective_topbar_text_color);
             let proprietes_systeme_instance = dock.external_glyph_instance(proprietes_systeme_icon_index, &layout, effective_topbar_text_color);
             // Échelle de survol de l'horloge — son PROPRE animateur, donc son
             // propre réglage (voir `clock_hover`, et `dock::clock_hover_scale`).
@@ -17041,6 +17110,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // à cette boucle. Ne rien pousser pour une source au repos est le
             // seul moyen de la cacher (le nuanceur de glyphes ignore l'alpha).
             let capteurs_usage = crate::win32::capteurs_medias::usage();
+            // La batterie, à droite de la barre du bas : relue AVANT de pousser les lots (les
+            // quads empruntent les textures), et la réserve de place posée pour l'image suivante.
+            batterie_bas_textes.sync(&gfx.device, &layout, features.batterie)?;
+            let batterie_bas_lots = batterie_bas_textes.instances(&layout, effective_topbar_text_color);
             let capteurs_render_instances = clock_texture
                 .as_ref()
                 .map(|(_, w, h)| capteurs_textes.instances(&layout, (*w, *h), capteurs_usage, effective_topbar_text_color))
@@ -17565,6 +17638,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     clipped_for(agenda_icon_index),
                 );
             }
+            if let Some(instance) = &batterie_instance {
+                push_dock_icon(
+                    &mut batches,
+                    &mut differes,
+                    &mut hover_icon,
+                    premier_plan,
+                    batterie_icon_index,
+                    &icones.batterie,
+                    instance,
+                    clipped_for(batterie_icon_index),
+                );
+            }
             if let Some(instance) = &moniteur_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, moniteur_icon_index, &icones.moniteur, instance, clipped_for(moniteur_icon_index));
             }
@@ -17926,6 +18011,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // Rang du premier lot qui a droit de sortir de la barre du haut
             // masquée (voir la découpe juste avant `renderer.render_at`).
             let premier_lot_libre = batches.len();
+            // ⭐ LA BATTERIE, À DROITE DE LA BARRE DU BAS (DEMANDE, 2026-12-03) — poussée APRÈS
+            // `premier_lot_libre` : la découpe de la barre du haut masquée ne doit pas la
+            // toucher, elle vit en bas de l'écran. Rien ne se clique en dessous.
+            if let Some(lots) = &batterie_bas_lots {
+                for (texture, instance) in lots {
+                    batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
+                }
+            }
             // ⭐ **LE FOND COLORÉ AU SURVOL D'UNE ICÔNE FERMÉE** — DEMANDE
             // EXPLICITE (2026-11-11) : « ajouter un autre effet au survol d'une
             // icône en ajoutant un fond de couleur et de transparence
@@ -18626,6 +18719,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     mascotte: icones.mascotte.clone(),
                     dns: icones.dns.clone(),
                     agenda: icones.agenda.clone(),
+                    batterie: icones.batterie.clone(),
                 };
                 render_secondary_docks(
                     &gfx.device,
@@ -19193,6 +19287,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     ("mascotte", None),
     ("dns", Some("dns.html")),
     ("agenda", Some("agenda.html")),
+    ("batterie", None),
 ];
 
 /// La page CEF d'une applet, par son nom de noyau — `None` aussi bien pour une
@@ -24005,7 +24100,7 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // `proprietes_systeme_icon_index`, en fin de chaîne). C'est ce qui fait que les
     // rangs ci-dessous ne bougent PAS : une applet insérée au milieu aurait décalé
     // tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -24474,6 +24569,7 @@ mod top_slot_tests {
             mascotte: false,
             dns: false,
             agenda: false,
+            batterie: false,
             display_settings: false,
             calculatrice: false,
             ssh: false,

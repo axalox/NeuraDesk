@@ -97,6 +97,12 @@ pub mod reseau_filaire;
 pub mod reseau_avance;
 /// Les appareils Bluetooth associés, lecture seule (voir `cef_dns`).
 pub mod bluetooth_appareils;
+/// La batterie des périphériques sans fil (HID++ Logitech) — applet « Batterie ».
+pub mod batterie_peripheriques;
+/// Alt + Espace ouvre la recherche (raccourci global).
+pub mod raccourci_recherche;
+/// La recherche unique : calcul, applis, réglages et commandes au-dessus des fichiers.
+pub mod recherche_unique;
 /// Le DNS chiffré (DNS over HTTPS) d'une carte : onglet DNS (voir `dns`).
 pub mod dns_doh;
 /// Catégorie, coût et renouvellement DHCP d'une carte : onglet Connexion.

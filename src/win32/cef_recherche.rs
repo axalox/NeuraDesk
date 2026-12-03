@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::everything::{self, Tri};
+use crate::win32::recherche_unique;
 
 thread_local! {
     static SLOT: PopupSlot = const { PopupSlot::new() };
@@ -50,6 +51,9 @@ thread_local! {
     static ICONES_ENVOYEES: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     /// Les clés à envoyer, dans l'ordre des résultats (les premiers d'abord).
     static ICONES_A_ENVOYER: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
+    /// Les applications du menu Démarrer (le cache `apps_cache.toml`) — relues à chaque
+    /// OUVERTURE du panneau (`toggle`), jamais à chaque frappe.
+    static APPLIS: RefCell<Option<Vec<crate::win32::apps::AppEntry>>> = const { RefCell::new(None) };
 }
 
 /// Le côté des icônes envoyées, en pixels — de quoi rester net au zoom ×3 des
@@ -188,6 +192,7 @@ fn masquer_les_voisins() {
 
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     CONTENT_SCALE.with(|c| c.set(content_scale * crate::win32::taille_panneaux::facteur("recherche")));
+    APPLIS.with(|a| *a.borrow_mut() = None);
     PAYLOAD.with(|c| *c.borrow_mut() = None);
     cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
     push_state();
@@ -249,6 +254,93 @@ fn verser_les_reponses() {
     }
 }
 
+/// Les applications connues, lues UNE fois par ouverture. Un cache absent donne une liste
+/// vide : la recherche des fichiers n'en dépend pas.
+fn avec_les_applis<R>(f: impl FnOnce(&[crate::win32::apps::AppEntry]) -> R) -> R {
+    APPLIS.with(|a| {
+        let mut a = a.borrow_mut();
+        let applis = a.get_or_insert_with(|| crate::win32::apps_cache::load_apps().unwrap_or_default());
+        f(applis)
+    })
+}
+
+fn applis_connues() -> Vec<recherche_unique::AppliConnue> {
+    use crate::win32::apps::AppLaunch;
+    avec_les_applis(|applis| {
+        applis
+            .iter()
+            .map(|a| recherche_unique::AppliConnue {
+                nom: a.name.clone(),
+                description: a.description.clone(),
+                raccourci: match &a.launch {
+                    AppLaunch::Shortcut { shortcut_path, .. } if est_local(&shortcut_path.to_string_lossy()) => {
+                        Some(shortcut_path.to_string_lossy().into_owned())
+                    }
+                    _ => None,
+                },
+            })
+            .collect()
+    })
+}
+
+/// Ce que la recherche unique ajoute aux fichiers, versé dans la page tout de suite (le
+/// calcul et les listes locales ne se font pas attendre comme Everything).
+fn verser_les_locales(numero: u32, recherche: &str) {
+    let lignes = recherche_unique::tout(recherche, &applis_connues());
+    let cles: Vec<String> = lignes.iter().filter(|l| !l.icone.is_empty()).map(|l| l.icone.clone()).collect();
+    mettre_en_file(&cles);
+    let elements: Vec<serde_json::Value> = lignes
+        .iter()
+        .map(|l| json!({ "genre": l.genre.nom(), "titre": l.titre, "detail": l.detail, "arg": l.arg, "icone": l.icone }))
+        .collect();
+    let charge = json!({ "numero": numero, "elements": elements });
+    cef_popup::execute_js(&SLOT, &format!("window.recherche && window.recherche.locales({charge})"));
+}
+
+fn lancer_une_appli(nom: &str) {
+    let lancee = avec_les_applis(|applis| match applis.iter().find(|a| a.name == nom) {
+        Some(a) => {
+            a.launch.launch();
+            true
+        }
+        None => false,
+    });
+    if lancee {
+        cef_popup::hide_if_visible(&SLOT);
+    } else {
+        crate::diag!("[recherche] application inconnue : {nom:?}");
+    }
+}
+
+fn ouvrir_un_reglage(id: &str) {
+    match recherche_unique::uri_du_reglage(id) {
+        Some(uri) => {
+            crate::win32::appicon::open(uri);
+            cef_popup::hide_if_visible(&SLOT);
+        }
+        None => crate::diag!("[recherche] reglage inconnu : {id:?}"),
+    }
+}
+
+fn lancer_une_commande(id: &str) {
+    use crate::win32::power::{execute, PowerAction};
+    let action = match id {
+        "verrouiller" => PowerAction::Lock,
+        "veille" => PowerAction::Suspend,
+        "redemarrer" => PowerAction::Restart,
+        "eteindre" => PowerAction::ShutDown,
+        "deconnecter" => PowerAction::LogOff,
+        _ => {
+            crate::diag!("[recherche] commande inconnue : {id:?}");
+            return;
+        }
+    };
+    // Le panneau se referme AVANT : la confirmation (redémarrer, éteindre, déconnecter) est
+    // une boîte de dialogue, qui ne doit pas rester cachée derrière lui.
+    cef_popup::hide_if_visible(&SLOT);
+    execute(HWND::default(), action);
+}
+
 fn ouvrir(chemin: &str) {
     let chemin = Path::new(chemin);
     if !chemin.exists() {
@@ -281,11 +373,18 @@ pub fn dispatch_actions() {
             // s'il arrivait décodé en route, les morceaux se recollent ici.
             ["chercher", numero, tri, morceaux @ ..] if !morceaux.is_empty() => {
                 match (numero.parse::<u32>(), Tri::depuis_nom(tri)) {
-                    (Ok(numero), Some(tri)) => everything::chercher(numero, morceaux.join("/"), tri),
+                    (Ok(numero), Some(tri)) => {
+                        let recherche = morceaux.join("/");
+                        verser_les_locales(numero, &recherche);
+                        everything::chercher(numero, recherche, tri);
+                    }
                     _ => crate::diag!("[recherche] recherche illisible : {action:?}"),
                 }
             }
             ["ouvrir", morceaux @ ..] if !morceaux.is_empty() => ouvrir(&morceaux.join("/")),
+            ["appli", morceaux @ ..] if !morceaux.is_empty() => lancer_une_appli(&morceaux.join("/")),
+            ["reglage", id] => ouvrir_un_reglage(id),
+            ["commande", id] => lancer_une_commande(id),
             ["emplacement", morceaux @ ..] if !morceaux.is_empty() => {
                 everything::ouvrir_l_emplacement(Path::new(&morceaux.join("/")));
                 cef_popup::hide_if_visible(&SLOT);
@@ -373,7 +472,7 @@ mod tests {
     /// résultats se perdraient EN SILENCE.
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
-        for fonction in ["reponse(", "montre(", "icones(", "window.setState"] {
+        for fonction in ["reponse(", "montre(", "icones(", "locales(", "window.setState"] {
             assert!(PAGE.contains(fonction), "{fonction} absente de recherche.html");
         }
     }

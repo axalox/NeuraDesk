@@ -1563,6 +1563,7 @@ Taille des aperçus	Preview size
 Taille des barres	Bar sizes
 Taille des icônes de la barre de gauche	Left bar icon size
 Taille des icônes de la barre du bas	Bottom bar icon size
+Taille de la batterie dans la barre du bas	Battery size in the bottom bar
 Taille des icônes de la barre du haut	Top bar icon size
 Taille des infobulles	Tooltip size
 Taille des menus	Menu size
@@ -4354,6 +4355,7 @@ Réglage du pilote mis à jour.	Driver setting updated.
 Avancé	Advanced
 Confirmer le retrait	Confirm removal
 Agenda partagé	Shared agenda
+Batterie des périphériques	Device batteries
 Mois	Month
 Mémos	Memos
 Calendriers	Calendars

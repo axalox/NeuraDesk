@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
-  LA RECHERCHE DE FICHIERS (voir `win32::cef_recherche`, qui porte la liste des
-  actions, et `win32::everything`, le canal vers Everything).
+  LA RECHERCHE UNIQUE (voir `win32::cef_recherche`, qui porte la liste des actions,
+  `win32::everything`, le canal vers Everything, et `win32::recherche_unique` : le
+  calcul, les applications, les réglages et les commandes, au-dessus des fichiers).
 
   ÉTAT REÇU (window.setState) : { contentScale }
 
@@ -9,6 +10,10 @@
     montre()      — le panneau vient de s'ouvrir : focus dans le champ ;
     reponse(r)    — { numero, total, resultats: [{ nom, dossier, chemin,
                     estDossier, taille, modifie, icone }] } ou { numero, erreur } ;
+    locales(p)    — { numero, elements: [{ genre, titre, detail, arg, icone }] } : le
+                    calcul, les applis, les réglages, les commandes — AU-DESSUS des
+                    fichiers, qui arrivent à part (Everything met un peu plus de temps).
+                    ⛔ `arg` est renvoyé TEL QUEL : un nom, un identifiant, le résultat.
     icones(p)     — [[clé, data-URI | null]] : les icônes, chacune UNE fois.
                     Gardées ici (`ICONES`) : un résultat d'une recherche
                     suivante qui a la même clé les reprend sans rien redemander.
@@ -81,6 +86,7 @@
     padding: 5px 8px; border-radius: 4px; cursor: pointer;
   }
   .resultat:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
+  .resultat.locale .nom { font-weight: 600; }
   .resultat.choisi { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
   .resultat .type { grid-row: span 2; font-size: 16px; text-align: center; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
   /* L'icône du type (lot 2) — elle REMPLACE l'emoji dès qu'elle arrive. */
@@ -100,11 +106,11 @@
 <header class="zoome">
   <h1>Recherche</h1>
   <input id="champ" type="text" spellcheck="false" autocomplete="off"
-         placeholder="Nom de fichier ou de dossier — syntaxe d'Everything (*.pdf, ext:mp4…)">
+         placeholder="Applis, fichiers, réglages, commandes ou un calcul — (*.pdf, ext:mp4… pour les fichiers)">
   <button class="close-btn" onclick="go('close')" title="Fermer (Échap)"><span class="ico ico-x"></span></button>
 </header>
 <div id="barre" class="zoome">
-  <span class="libelle">Trier par</span>
+  <span class="libelle">Fichiers triés par</span>
   <button data-tri="nom">Nom</button>
   <button data-tri="chemin">Chemin</button>
   <button data-tri="taille">Taille</button>
@@ -114,10 +120,12 @@
 <div id="message" class="cache"></div>
 <div id="liste">
   <div class="aide">
-    Tapez pour chercher sur tous les disques indexés par Everything.<br>
-    <b>Entrée</b> ouvre, <b>Ctrl+Entrée</b> ouvre l'emplacement, <b>↑ ↓</b> pour choisir,
-    clic droit pour copier le chemin.<br>
-    Exemples : <code>*.pdf facture</code>, <code>ext:mp4;mkv</code>, <code>size:>1gb</code>,
+    Tapez pour chercher une <b>application</b>, un <b>réglage</b> Windows, une <b>commande</b>
+    (verrouiller, éteindre…) ou faire un <b>calcul</b> (<code>12*(3+4)</code>) — et tous les
+    fichiers des disques indexés par Everything.<br>
+    <b>Entrée</b> ouvre, <b>Ctrl+Entrée</b> ouvre l'emplacement d'un fichier, <b>↑ ↓</b> pour
+    choisir, clic droit pour copier le chemin.<br>
+    Pour les fichiers : <code>*.pdf facture</code>, <code>ext:mp4;mkv</code>, <code>size:>1gb</code>,
     <code>dm:today</code>, <code>"D:\Photos\" vacances</code>.
   </div>
 </div>
@@ -153,8 +161,11 @@
   try { tri = localStorage.getItem("recherche-tri") || "nom"; } catch (_) {}
   let numero = 0;          // la dernière recherche ENVOYÉE
   let minuterie = null;
-  let resultats = [];
+  let resultats = [];     // ce qui est AFFICHÉ : les lignes locales, puis les fichiers
+  let locaux = [];        // calcul, applis, réglages, commandes (de la recherche courante)
+  let fichiers = null;    // la dernière réponse d'Everything (ou son erreur), de la recherche courante
   let choisi = -1;
+  const EMOJI = { calcul: "🧮", appli: "🚀", reglage: "⚙️", commande: "⏻" };
   // clé d'icône → data-URI (ou null : le shell n'en a pas, l'emoji reste).
   const ICONES = new Map();
 
@@ -183,6 +194,8 @@
     if (!texte) {
       numero++;
       resultats = [];
+      locaux = [];
+      fichiers = null;
       choisi = -1;
       liste.replaceChildren(aide);
       compte.textContent = "";
@@ -190,6 +203,9 @@
       return;
     }
     numero++;
+    // Les lignes de la recherche PRÉCÉDENTE ne valent plus : celles de la nouvelle arrivent.
+    locaux = [];
+    fichiers = null;
     go("chercher", String(numero), tri, texte);
   }
 
@@ -219,33 +235,62 @@
     if (defiler) lignes[choisi].scrollIntoView({ block: "nearest" });
   }
 
-  function ouvrir(r) { go("ouvrir", r.chemin); }
-  function emplacement(r) { go("emplacement", r.chemin); }
+  // ⛔ Un verbe par genre, écrit en toutes lettres : c'est ce que lit le test qui compare la
+  // page au `dispatch_actions` de Rust.
+  function ouvrir(r) {
+    if (r.locale) {
+      if (r.genre === "calcul") go("copier", r.arg);
+      else if (r.genre === "appli") go("appli", r.arg);
+      else if (r.genre === "reglage") go("reglage", r.arg);
+      else if (r.genre === "commande") go("commande", r.arg);
+      return;
+    }
+    go("ouvrir", r.chemin);
+  }
+  function emplacement(r) { if (!r.locale) go("emplacement", r.chemin); }
 
-  function rendre(r) {
-    resultats = r.resultats;
-    const n = resultats.length;
-    compte.textContent = r.total === 0 ? "Aucun résultat"
-      : r.total > n ? `${n} premiers sur ${r.total.toLocaleString("fr-FR")}`
-      : `${n} résultat${n > 1 ? "s" : ""}`;
+  // Rend les lignes locales PUIS les fichiers (s'ils sont arrivés) — appelée à chaque arrivée.
+  function rendre() {
+    const lignesLocales = locaux.map((l) => ({ locale: true, genre: l.genre, nom: l.titre, dossier: l.detail,
+                                                arg: l.arg, icone: l.icone, chemin: "" }));
+    const lignesFichiers = fichiers && !fichiers.erreur ? fichiers.resultats : [];
+    resultats = [...lignesLocales, ...lignesFichiers];
+    const n = lignesFichiers.length;
+    if (!fichiers) compte.textContent = "";
+    else if (fichiers.erreur) compte.textContent = "";
+    else compte.textContent = fichiers.total === 0 ? "Aucun fichier"
+      : fichiers.total > n ? `${n} premiers fichiers sur ${fichiers.total.toLocaleString("fr-FR")}`
+      : `${n} fichier${n > 1 ? "s" : ""}`;
+    if (!resultats.length && fichiers && !fichiers.erreur) {
+      liste.replaceChildren(el("div", { class: "aide" }, ["Aucun résultat."]));
+      choisi = -1;
+      return;
+    }
     liste.replaceChildren(...resultats.map((x, i) => {
-      const type = el("span", { class: "type", "data-icone": x.icone || "" }, [x.estDossier ? "📁" : "📄"]);
-      poserIcone(type, x.icone);
+      const type = el("span", { class: "type", "data-icone": x.icone || "" },
+                      [x.locale ? (EMOJI[x.genre] || "•") : (x.estDossier ? "📁" : "📄")]);
+      if (x.icone) poserIcone(type, x.icone);
       const ligne = el("div", {
-        class: "resultat",
-        title: x.chemin + "\nEntrée / double-clic : ouvrir · Ctrl+Entrée : emplacement",
+        class: "resultat" + (x.locale ? " locale" : ""),
+        title: x.locale ? x.nom + "\n" + x.dossier : x.chemin + "\nEntrée / double-clic : ouvrir · Ctrl+Entrée : emplacement",
         onclick: () => choisir(i, false),
         ondblclick: () => ouvrir(x),
       }, [
         type,
         el("span", { class: "nom" }, [x.nom]),
-        el("span", { class: "taille" }, [taille(x.taille)]),
-        el("span", { class: "date" }, [date(x.modifie)]),
+        el("span", { class: "taille" }, [x.locale ? "" : taille(x.taille)]),
+        el("span", { class: "date" }, [x.locale ? "" : date(x.modifie)]),
         el("span", { class: "dossier" }, [x.dossier]),
       ]);
       ligne.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         choisir(i, false);
+        if (x.locale) {
+          const entrees = [{ texte: "Ouvrir", raccourci: "Entrée", action: () => ouvrir(x) }];
+          if (x.genre === "calcul") entrees.push({ texte: "Copier le résultat", action: () => go("copier", x.arg) });
+          menuContextuel.ouvrir(e, entrees);
+          return;
+        }
         menuContextuel.ouvrir(e, [
           { texte: "Ouvrir", raccourci: "Entrée", action: () => ouvrir(x) },
           { texte: "Ouvrir l'emplacement", raccourci: "Ctrl+Entrée", action: () => emplacement(x) },
@@ -255,9 +300,13 @@
       });
       return ligne;
     }));
-    liste.scrollTop = 0;
+    // La sélection reste sur la même LIGNE quand les fichiers arrivent après les lignes locales ;
+    // sinon, la première.
+    const garde = Math.min(choisi, resultats.length - 1);
+    const defilement = liste.scrollTop;
     choisi = -1;
-    if (n) choisir(0, false);
+    if (resultats.length) choisir(garde >= 0 ? garde : 0, false);
+    liste.scrollTop = garde >= 0 ? defilement : 0;
   }
 
   champ.addEventListener("input", planifier);
@@ -297,9 +346,15 @@
     },
     reponse(r) {
       if (r.numero !== numero) return;
-      if (r.erreur) { dire(r.erreur, true); return; }
-      dire("");
-      rendre(r);
+      fichiers = r;
+      // L'erreur d'Everything (absent, arrêté) ne cache PAS les lignes locales : elles restent.
+      dire(r.erreur || "", !!r.erreur);
+      rendre();
+    },
+    locales(p) {
+      if (p.numero !== numero) return;
+      locaux = p.elements || [];
+      rendre();
     },
     icones(paires) {
       for (const [cle, uri] of paires) ICONES.set(cle, uri);

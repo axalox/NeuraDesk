@@ -263,6 +263,10 @@ windows-future = "0.3"
 # `IIterable<HSTRING>` : la liste des propriétés demandées à `DeviceInformation`
 # (voir `win32::bluetooth_appareils`) — même raison que `windows-future`.
 windows-collections = "0.3"
+# Batterie des périphériques sans fil (voir `win32::batterie_peripheriques`) :
+# HID++ 2.0 de Logitech via le récepteur USB. `windows-native` = Rust pur, sans
+# DLL ni compilation C (mesuré le 2026-12-03 sur la G502 X PLUS).
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
 base64 = "0.23"
 # Manifestes de l'Epic Games Launcher (voir `win32::epic_apps`), du vrai
 # JSON — contrairement à `toml` ci-dessus, pas de format texte maison

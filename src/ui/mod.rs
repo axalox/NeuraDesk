@@ -1,3 +1,4 @@
+pub mod batterie_bas;
 pub mod capteurs;
 pub mod color;
 pub mod debit;

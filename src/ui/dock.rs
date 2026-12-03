@@ -65,6 +65,24 @@ fn inserer_pres_de(zones: &mut Zones, voisine: &str, identite: &str, decalage: u
     false
 }
 
+/// ⭐ **LA LARGEUR CÉDÉE À DROITE DE LA BANDE DU BAS** (voir `ui::batterie_bas`) : les
+/// indicateurs de batterie y sont dessinés, et la rangée des dossiers — élastiques
+/// compris — doit s'arrêter avant eux. **ZÉRO PAR DÉFAUT** : la mise en page est alors
+/// exactement celle d'avant. Une atomique, pas un paramètre : `layout_bottom_side` est
+/// appelée de plusieurs endroits (dessin, clics, glisser, aperçus) qui doivent TOUS
+/// voir la même rangée.
+static RESERVE_DROITE_DU_BAS_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn reserve_droite_du_bas() -> f32 {
+    f32::from_bits(RESERVE_DROITE_DU_BAS_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Pose la réserve ; une valeur négative ou non finie vaut zéro.
+pub fn set_reserve_droite_du_bas(largeur: f32) {
+    let largeur = if largeur.is_finite() { largeur.max(0.0) } else { 0.0 };
+    RESERVE_DROITE_DU_BAS_BITS.store(largeur.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn icon_margin() -> f32 {
     f32::from_bits(ICON_MARGIN_BITS.load(std::sync::atomic::Ordering::Relaxed))
 }
@@ -2998,6 +3016,19 @@ impl Dock {
         // Sa place par défaut (dans Intégrés, après « DNS ») est posée par `app::run`.
         icons.push(Icon {
             label: 'a',
+            color: bar_fg,
+            has_texture: false,
+            external_texture: true,
+            is_spacer: false,
+            spacer_size: 0.0,
+            zone_height: 0.0, zone_lead: 0.0, zone_columns: DEFAULT_ZONE_COLUMNS, zone_locked: false, zone_show_name: false, zone_permanent: false,
+            hidden: false,
+            sorte: SorteEspace::Rond,
+        });
+        // ⭐ **BATTERIE DES PÉRIPHÉRIQUES** (voir `win32::batterie_peripheriques`) — EN DERNIER, même règle.
+        // Sa place par défaut (barre de droite, après « Agenda partagé ») est posée par `app::run`.
+        icons.push(Icon {
+            label: 'b',
             color: bar_fg,
             has_texture: false,
             external_texture: true,
@@ -9124,7 +9155,8 @@ impl Dock {
         // cette asymétrie-là, pas un débordement — le contrôle ci-dessous ne la voyait
         // pas, puisqu'il n'y avait rien à déborder.
         let marge = (anchor_x - layout.left_width).max(0.0);
-        let disponible = (band_width - marge * 2.0).max(0.0);
+        // ⭐ La batterie (voir `reserve_droite_du_bas`) cède sa place à droite de la bande.
+        let disponible = (band_width - marge * 2.0 - reserve_droite_du_bas()).max(0.0);
 
         // **PASSE 1 — CE QUE LE FIXE COÛTE.** Les ÉLASTIQUES comptent pour ZÉRO :
         // leur largeur est précisément ce qui reste, la compter serait circulaire.
@@ -13199,8 +13231,9 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // suffit plus à tout faire tenir (mesuré à l'ajout de la Patience,
         // 2026-11-10 : 8 épingles dynamiques débordaient encore d'une case ;
         // puis 7 → 6 à l'ajout de la Mascotte, 2026-11-14 ; 6 → 5 à l'ajout du
-        // DNS, 2026-11-22 ; 5 → 4 à l'ajout de l'Agenda partagé, 2026-11-30).
-        dock.set_dynamic_apps(4);
+        // DNS, 2026-11-22 ; 5 → 4 à l'ajout de l'Agenda partagé, 2026-11-30 ; 4 → 3 à la Batterie,
+        // 2026-12-03).
+        dock.set_dynamic_apps(3);
         dock.empilement_force = Some(reglage);
         dock
     }
@@ -16547,14 +16580,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // ⚠️ **JUSQU'À 52** — la Mascotte (2026-11-14), même raison.
         // ⚠️ **JUSQU'À 53** — le DNS (2026-11-22), même raison.
         // ⚠️ **JUSQU'À 54** — l'Agenda partagé (2026-11-30), même raison.
-        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 92, 93];
+        // ⚠️ **JUSQU'À 55** — la Batterie (2026-12-03), même raison.
+        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 92, 93];
         dock.set_icon_order(avant.clone(), vec![], vec![], vec![]);
 
         // --- RETRAIT de l'épingle 5 ---
         dock.decaler_le_bloc_des_epingles(5, limite, true);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 92, 93],
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 92, 93],
             "sa citation part, celles de ]5, 92[ reculent d'un cran, et RIEN au-dessus ne bouge"
         );
 
@@ -16562,7 +16596,7 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.decaler_le_bloc_des_epingles(5, limite, false);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 92, 93],
+            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 92, 93],
             "l'ajout est l'inverse du retrait — la citation de 5, elle, est reposée par l'APPELANT"
         );
     }
@@ -18300,6 +18334,43 @@ mod sonde_placement_applets_tests {
             vec![Side::Bottom],
             "une fois citee, la case n'appartient QU'AU BAS"
         );
+    }
+
+    /// ⭐ **LA BATTERIE CÈDE SA PLACE À DROITE DE LA BANDE DU BAS** (voir
+    /// `ui::batterie_bas`) : avec une réserve, la rangée — « + » compris — s'arrête
+    /// d'autant plus tôt ; sans réserve, la mise en page est EXACTEMENT celle d'avant.
+    ///
+    /// ⛔ La réserve est globale (une atomique) : ce test la remet à zéro quoi qu'il
+    /// arrive, pour ne pas fausser ses voisins.
+    #[test]
+    fn la_reserve_de_la_batterie_raccourcit_la_rangee_du_bas() {
+        let mut dock = Dock::new([0.0, 0.0, 0.0, 1.0], 0);
+        dock.ensure_spacer_capacity(10);
+        let mut elements = crate::config::ElementBarre::dossiers_de_test(1);
+        elements.push(crate::config::ElementBarre::Separateur(crate::ui::zones::SorteEspace::Rond));
+        dock.set_dossiers(&elements);
+        let elastique = dock.plus_dossier_index().expect("la plage est allouee") + 1;
+        dock.set_spacer_sorte(elastique, SorteEspace::Elastique);
+        let layout = layout_avec_barre_du_bas();
+        let plus = dock.plus_dossier_index().expect("la plage est allouee");
+        let fin = |dock: &Dock| {
+            let r = dock.icon_rect(plus, &layout).expect("le + a un emplacement");
+            r[0] + r[2]
+        };
+
+        set_reserve_droite_du_bas(0.0);
+        let sans = fin(&dock);
+        set_reserve_droite_du_bas(220.0);
+        let avec = fin(&dock);
+        set_reserve_droite_du_bas(-5.0);
+        let negative = fin(&dock);
+        set_reserve_droite_du_bas(f32::NAN);
+        let non_finie = fin(&dock);
+        set_reserve_droite_du_bas(0.0);
+
+        assert!((sans - avec - 220.0).abs() < 0.5, "la rangée recule de la réserve : sans {sans}, avec {avec}");
+        assert_eq!(negative, sans, "une réserve négative vaut zéro");
+        assert_eq!(non_finie, sans, "une réserve non finie vaut zéro");
     }
 
     /// **LA RANGÉE FINIT AU BORD DE LA BANDE, PAS `TOP_ZONE_CORNER_MARGIN` PLUS LOIN.**
