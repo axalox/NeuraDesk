@@ -58,6 +58,7 @@ pub mod gst;
 pub mod lecture_voix;
 pub mod lecture_voix_reglages;
 pub mod lecture_voix_langue;
+pub mod tts_mp3;
 pub mod raccourci_lecture;
 pub mod tts;
 /// Le moteur de synthèse (sherpa-onnx chargé à la demande) — sous-processus seulement.

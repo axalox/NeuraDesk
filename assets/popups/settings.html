@@ -3327,7 +3327,7 @@
       if (!t) return null;
       const resume = (x) => x.etat + (x.message || "");
       const c = state.lectureVoixChoix;
-      const choix = c ? [c.allumee, c.pressePapiers, c.notifications, c.apps.map((a) => a.id + (a.muette ? "x" : "o")).join(","), JSON.stringify(c.voixParLangue), c.repli, c.sorties.map((s) => s.id + (s.choisie ? "+" : "-")).join(","), c.essai.etat + (c.essai.message || "")] : null;
+      const choix = c ? [c.allumee, c.pressePapiers, c.notifications, c.apps.map((a) => a.id + (a.muette ? "x" : "o")).join(","), JSON.stringify(c.voixParLangue), c.repli, c.sorties.map((s) => s.id + (s.choisie ? "+" : "-")).join(","), c.essai.etat + (c.essai.message || ""), c.mp3.etat + (c.mp3.message || "")] : null;
       return [resume(t.moteur), t.enCours, t.voix.map(resume).join(","), state.langueActive, choix];
     }
     function ttsMettreAJourLesBarres() {
@@ -3389,7 +3389,12 @@
       box.appendChild(el("div", { class: "row" }, [
         el("button", { type: "button", class: "action", id: "tts-lire", onclick: () => { const t = champ.value.trim().slice(0, TTS_TEXTE_MAX); if (t) go("tts-lire", t); } }, ["Lire"]),
         el("button", { type: "button", class: "action", id: "tts-taire", onclick: () => go("tts-taire") }, ["Arrêter"]),
+        el("button", { type: "button", class: "action", id: "tts-mp3", title: "Enregistrer la lecture de ce texte dans un fichier MP3", onclick: () => { const t = champ.value.trim().slice(0, TTS_TEXTE_MAX); if (t) go("tts-mp3", t); } }, ["Enregistrer en MP3"]),
       ]));
+      const mp3 = (state.lectureVoixChoix || {}).mp3 || { etat: "aucun" };
+      if (mp3.etat === "encours") box.appendChild(el("p", { class: "hint", id: "tts-mp3-etat" }, ["Enregistrement en cours…"]));
+      else if (mp3.etat === "termine") box.appendChild(el("p", { class: "hint", id: "tts-mp3-etat", "data-no-i18n": "" }, [mp3.message]));
+      else if (mp3.etat === "echec") box.appendChild(el("p", { class: "hint", id: "tts-mp3-etat", "data-no-i18n": "" }, ["⚠ " + mp3.message]));
     }
     function ttsChoix(box, t, choix) {
       const installees = t.voix.filter((v) => v.etat === "installe");

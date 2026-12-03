@@ -241,6 +241,12 @@ licence permissive, compatible avec la GPLv3 : MIT, Apache-2.0, BSD-2/3-Clause, 
 Zlib, Unicode-3.0, CDLA-Permissive-2.0 ou bzip2-1.0.6. **Aucune dépendance n'est sous
 GPL, AGPL, SSPL ou une licence non libre.**
 
+**Une exception, la seule : l'encodeur MP3** (crates `mp3lame-encoder` et `mp3lame-sys`, qui
+embarquent LAME), sous **LGPL-3.0**. Elle est compatible avec la GPLv3 de NeuraDesk. Elle sert à
+l'enregistrement de la lecture à voix haute en MP3. La LGPL demande que l'utilisateur puisse
+remplacer la bibliothèque : le code source complet de NeuraDesk, avec ces dépendances, est
+public (https://github.com/axalox/NeuraDesk) et se recompile avec `cargo build --release`.
+
 La liste complète (nom, version, licence) et les textes de licence collectés dans les
 crates eux-mêmes sont dans **[`THIRD-PARTY-CRATES.txt`](THIRD-PARTY-CRATES.txt)**,
 également joint à chaque archive. Ce fichier est **régénéré** par

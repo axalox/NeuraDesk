@@ -381,6 +381,76 @@ fn apps_a_lister(r: &Reglages) -> Vec<(String, String, bool)> {
     liste
 }
 
+// ─── L'ENREGISTREMENT EN MP3 ─────────────────────────────────────────────────
+
+/// L'état du dernier enregistrement, pour la page (même forme que l'essai sonore).
+static MP3: Mutex<Essai> = Mutex::new(Essai::Aucun);
+
+/// Un nom de fichier proposé pour un texte : ses premiers mots, réduits à ce que Windows accepte
+/// (les caractères interdits deviennent des `-`), 40 caractères au plus, `lecture` si rien ne
+/// reste. SANS extension. PUR.
+pub fn nom_mp3_propose(texte: &str) -> String {
+    let debut: String = texte
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '-' } else { c })
+        .take(40)
+        .collect();
+    let debut = debut.trim().trim_matches(|c| c == '.' || c == '-').trim().to_string();
+    if debut.is_empty() { "lecture".to_string() } else { debut }
+}
+
+/// **ENREGISTRE LE TEXTE EN MP3** dans `chemin`, avec la voix de sa langue. Rend tout de suite :
+/// la synthèse (≈ 0,13 × la durée du son) et l'encodage se font sur un fil à part, et la page lit
+/// l'avancement dans `etat_json`. Sans effet si un enregistrement est déjà en cours.
+/// ⛔ Le fichier est écrit à côté PUIS renommé : un enregistrement interrompu ne laisse pas un
+/// `.mp3` tronqué sous le nom voulu.
+pub fn enregistrer_mp3(texte: &str, chemin: std::path::PathBuf) {
+    let Some(texte) = preparer_texte(texte) else {
+        *verrou(&MP3) = Essai::Echec("le texte est vide".to_string());
+        return;
+    };
+    {
+        let mut etat = verrou(&MP3);
+        if *etat == Essai::EnCours {
+            return;
+        }
+        *etat = Essai::EnCours;
+    }
+    let _ = std::thread::Builder::new().name("lecture-voix-mp3".into()).spawn(move || {
+        let resultat = ecrire_le_mp3(&texte, &chemin);
+        match &resultat {
+            Ok(m) => crate::diag!("[tts] mp3 : {m}"),
+            Err(e) => crate::diag!("[tts] ⛔ mp3 : {e}"),
+        }
+        *verrou(&MP3) = match resultat {
+            Ok(m) => Essai::Termine(m),
+            Err(e) => Essai::Echec(e),
+        };
+    });
+}
+
+fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String> {
+    let precedente = verrou(&DERNIERE_LANGUE).clone();
+    let langue = crate::win32::lecture_voix_langue::langue_effective(texte, precedente.as_deref(), crate::ui::langue::courante().code());
+    let id = reglages().voix_pour(&langue, &installation::voix_installees()).ok_or("aucune voix installée")?;
+    let audio = synthetiser(&id, texte)?;
+    *verrou(&DERNIERE_LANGUE) = Some(langue);
+    let mp3 = crate::win32::tts_mp3::encoder_mp3(&audio.echantillons, audio.hz)?;
+    let mut temporaire = chemin.as_os_str().to_owned();
+    temporaire.push(".neuf");
+    let temporaire = std::path::PathBuf::from(temporaire);
+    std::fs::write(&temporaire, &mp3).map_err(|e| format!("écriture de « {} » : {e}", chemin.display()))?;
+    std::fs::rename(&temporaire, chemin).map_err(|e| {
+        let _ = std::fs::remove_file(&temporaire);
+        format!("création de « {} » : {e}", chemin.display())
+    })?;
+    let secondes = audio.echantillons.len() as f32 / audio.hz as f32;
+    Ok(format!("Enregistré : {} ({secondes:.0} s, {} Ko).", chemin.display(), mp3.len() / 1024))
+}
+
 /// Coupe la lecture en cours et vide la file.
 pub fn faire_taire() {
     verrou(&FILE).clear();
@@ -580,7 +650,14 @@ pub fn etat_json() -> Value {
         Essai::Termine(m) => json!({ "etat": "termine", "message": m }),
         Essai::Echec(e) => json!({ "etat": "echec", "message": e }),
     };
+    let mp3 = match &*verrou(&MP3) {
+        Essai::Aucun => json!({ "etat": "aucun" }),
+        Essai::EnCours => json!({ "etat": "encours" }),
+        Essai::Termine(m) => json!({ "etat": "termine", "message": m }),
+        Essai::Echec(e) => json!({ "etat": "echec", "message": e }),
+    };
     json!({
+        "mp3": mp3,
         "allumee": est_allumee(),
         "pressePapiers": r.lire_le_presse_papiers,
         "notifications": !r.sans_notifications,
@@ -654,7 +731,7 @@ mod tests {
     #[test]
     fn l_etat_pousse_a_la_page_porte_les_cles_attendues() {
         let etat = etat_json();
-        for cle in ["allumee", "notifications", "apps", "pressePapiers", "voixParLangue", "repli", "sorties", "essai"] {
+        for cle in ["mp3", "allumee", "notifications", "apps", "pressePapiers", "voixParLangue", "repli", "sorties", "essai"] {
             assert!(etat.get(cle).is_some(), "clé manquante : {cle}");
         }
     }
@@ -681,6 +758,25 @@ mod tests {
         assert_eq!(texte_de_notification("  ", "Seul").as_deref(), Some("Seul"));
         assert_eq!(texte_de_notification("Titre", "").as_deref(), Some("Titre"));
         assert_eq!(texte_de_notification("", "  "), None);
+    }
+
+    #[test]
+    fn le_nom_de_fichier_propose_est_valide_sous_windows() {
+        assert_eq!(nom_mp3_propose("Bonjour le monde"), "Bonjour le monde");
+        assert_eq!(nom_mp3_propose("a/b:c*d?e"), "a-b-c-d-e");
+        assert_eq!(nom_mp3_propose("  ...  "), "lecture");
+        assert_eq!(nom_mp3_propose(""), "lecture");
+        assert!(nom_mp3_propose(&"x".repeat(200)).chars().count() <= 40);
+        for interdit in ['\\', '/', ':', '*', '?', '"', '<', '>', '|'] {
+            assert!(!nom_mp3_propose(&format!("a{interdit}b")).contains(interdit), "{interdit}");
+        }
+    }
+
+    #[test]
+    fn un_texte_vide_n_est_pas_enregistre() {
+        enregistrer_mp3("  ", std::path::PathBuf::from("inutile.mp3"));
+        assert!(matches!(&*verrou(&MP3), Essai::Echec(_)));
+        *verrou(&MP3) = Essai::Aucun;
     }
 
     #[test]

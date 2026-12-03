@@ -1849,6 +1849,17 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["tts-presse-papiers"] => crate::win32::lecture_voix::basculer_lecture_du_presse_papiers(),
             ["tts-notifications"] => crate::win32::lecture_voix::basculer_notifications(),
             ["tts-app", aumid] => crate::win32::lecture_voix::basculer_app_muette(&percent_decode(aumid)),
+            ["tts-mp3", texte] => {
+                // ⚠️ Le dialogue « Enregistrer sous » est modal (voir `dialogue_possible`) ; la
+                // synthèse, elle, part sur un fil à part et ne gèle rien.
+                let texte = percent_decode(texte);
+                if let Some(proprietaire) = dialogue_possible() {
+                    let nom = crate::win32::lecture_voix::nom_mp3_propose(&texte);
+                    if let Some(chemin) = crate::win32::file_dialog::enregistrer_sous(proprietaire, "Enregistrer la lecture en MP3", &nom, "mp3", "MP3") {
+                        crate::win32::lecture_voix::enregistrer_mp3(&texte, chemin);
+                    }
+                }
+            }
             ["tts-taire"] => crate::win32::lecture_voix::faire_taire(),
             ["tts-allumer"] => crate::win32::lecture_voix::allumer_ou_eteindre(),
             ["police-terminal", nom] => {
@@ -6702,7 +6713,7 @@ mod tests {
         verbes.dedup();
         assert_eq!(
             verbes,
-            ["allumer", "annuler", "app", "desinstaller", "ecouter", "installer", "installer-voix", "lire", "notifications", "presse-papiers", "repli", "sortie", "taire", "tout-desinstaller", "voix"],
+            ["allumer", "annuler", "app", "desinstaller", "ecouter", "installer", "installer-voix", "lire", "mp3", "notifications", "presse-papiers", "repli", "sortie", "taire", "tout-desinstaller", "voix"],
             "la page n'émet pas les verbes attendus"
         );
         for verbe in &verbes {

@@ -278,6 +278,8 @@ base64 = "0.23"
 serde_json = "1"
 # Detection de la langue d'un texte (lecture a voix haute) : pur Rust, sans reseau, ~100 Ko.
 whatlang = "0.18"
+# Encodage MP3 du texte lu (LAME, LGPL, compile depuis les sources : aucune DLL a livrer).
+mp3lame-encoder = "0.3"
 # Les QR codes du Presse-papiers (voir `win32::qr`) : la sortie SVG seule.
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # `appcache/appinfo.vdf` de Steam (voir `win32::steam_apps::clienticon_path`)
