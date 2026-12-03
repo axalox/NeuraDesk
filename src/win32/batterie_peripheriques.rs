@@ -29,6 +29,8 @@ const RAPPORT_LONG: u8 = 0x11;
 /// Notre identifiant logiciel : distinct de ceux de G HUB pour ne pas lire ses réponses.
 const ID_LOGICIEL: u8 = 0x0B;
 const DELAI_REPONSE: Duration = Duration::from_millis(400);
+/// Combien de fois une question restée SANS réponse est reposée.
+const ESSAIS_PAR_QUESTION: u8 = 3;
 /// Un récepteur LIGHTSPEED / Unifying porte jusqu'à six appareils (index 1 à 6).
 const APPAREILS_PAR_RECEPTEUR: u8 = 6;
 const PERIODE_RELEVE: Duration = Duration::from_secs(60);
@@ -43,6 +45,47 @@ pub struct Niveau {
     pub nom: String,
     pub pourcent: u8,
     pub en_charge: bool,
+}
+
+/// Combien de relevés CONSÉCUTIFS ratés un appareil connu supporte avant de disparaître.
+/// ⛔ Un relevé isolé qui échoue (souris endormie, G HUB qui occupe le récepteur, nom
+/// illisible) ne doit pas faire clignoter l'indicateur : avec un relevé par minute, la
+/// souris vraiment éteinte disparaît après `MAX_RELEVES_RATES` minutes.
+const MAX_RELEVES_RATES: u8 = 5;
+/// Le nom de repli quand celui de l'appareil ne se lit pas.
+const NOM_PAR_DEFAUT: &str = "Logitech";
+
+/// Un appareil suivi d'un relevé à l'autre. `cle` = récepteur + index de l'appareil : elle
+/// ne change pas quand le nom, lui, ne se lit pas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Suivi {
+    cle: String,
+    niveau: Niveau,
+    rates: u8,
+}
+
+/// Fusionne un relevé dans ce qui était connu : un appareil lu est mis à jour (et garde son
+/// vrai nom si le nouveau est le nom de repli), un appareil absent est conservé jusqu'à
+/// `MAX_RELEVES_RATES` relevés ratés d'affilée. Trié par clé : l'ordre affiché est stable.
+fn fusionner(avant: &[Suivi], releve: Vec<(String, Niveau)>) -> Vec<Suivi> {
+    let mut suite: Vec<Suivi> = releve
+        .into_iter()
+        .map(|(cle, mut niveau)| {
+            if niveau.nom == NOM_PAR_DEFAUT {
+                if let Some(connu) = avant.iter().find(|a| a.cle == cle) {
+                    niveau.nom = connu.niveau.nom.clone();
+                }
+            }
+            Suivi { cle, niveau, rates: 0 }
+        })
+        .collect();
+    for ancien in avant {
+        if !suite.iter().any(|n| n.cle == ancien.cle) && ancien.rates < MAX_RELEVES_RATES {
+            suite.push(Suivi { rates: ancien.rates + 1, ..ancien.clone() });
+        }
+    }
+    suite.sort_by(|a, b| a.cle.cmp(&b.cle));
+    suite
 }
 
 /// Décode la réponse de `0x1004` (batterie unifiée, fonction 1) : octet 0 = charge
@@ -97,20 +140,25 @@ fn interroger(
     fonction: u8,
     params: &[u8],
 ) -> Option<Vec<u8>> {
-    interface.write(&construire_requete(appareil, index, fonction, params)).ok()?;
-    let fin = Instant::now() + DELAI_REPONSE;
-    while Instant::now() < fin {
-        let mut rapport = [0u8; 20];
-        let lus = interface.read_timeout(&mut rapport, 50).ok()?;
-        if lus == 0 {
-            continue;
-        }
-        let rapport = &rapport[..lus];
-        if est_la_reponse(rapport, appareil, index, fonction) {
-            return Some(rapport[4..].to_vec());
-        }
-        if est_une_erreur(rapport, appareil) {
-            return None;
+    // ⛔ Une souris qui dort répond tard, ou pas à la première question (mesuré : environ un
+    // relevé sur deux sans rien du tout). Un silence se redemande ; une ERREUR de l'appareil
+    // (index inconnu, fonction absente) est une vraie réponse : on ne la redemande pas.
+    for _ in 0..ESSAIS_PAR_QUESTION {
+        interface.write(&construire_requete(appareil, index, fonction, params)).ok()?;
+        let fin = Instant::now() + DELAI_REPONSE;
+        while Instant::now() < fin {
+            let mut rapport = [0u8; 20];
+            let lus = interface.read_timeout(&mut rapport, 50).ok()?;
+            if lus == 0 {
+                continue;
+            }
+            let rapport = &rapport[..lus];
+            if est_la_reponse(rapport, appareil, index, fonction) {
+                return Some(rapport[4..].to_vec());
+            }
+            if est_une_erreur(rapport, appareil) {
+                return None;
+            }
         }
     }
     None
@@ -118,8 +166,14 @@ fn interroger(
 
 /// L'index d'une fonctionnalité dans la table de l'appareil (`IRoot`, index 0).
 fn index_de(interface: &HidDevice, appareil: u8, identifiant: u16) -> Option<u8> {
+    cherche_la_fonction(interface, appareil, identifiant)?
+}
+
+/// `None` : l'appareil n'a PAS répondu (endormi) ; `Some(None)` : il a répondu que la
+/// fonctionnalité n'existe pas ; `Some(Some(i))` : elle est à l'index `i`.
+fn cherche_la_fonction(interface: &HidDevice, appareil: u8, identifiant: u16) -> Option<Option<u8>> {
     let reponse = interroger(interface, appareil, 0x00, 0, &identifiant.to_be_bytes())?;
-    reponse.first().copied().filter(|&index| index != 0)
+    Some(reponse.first().copied().filter(|&index| index != 0))
 }
 
 fn lire_nom(interface: &HidDevice, appareil: u8) -> Option<String> {
@@ -139,10 +193,12 @@ fn lire_nom(interface: &HidDevice, appareil: u8) -> Option<String> {
 }
 
 fn lire_batterie(interface: &HidDevice, appareil: u8) -> Option<(u8, bool)> {
-    if let Some(index) = index_de(interface, appareil, FONCTION_BATTERIE_UNIFIEE) {
-        if let Some(reponse) = interroger(interface, appareil, index, 1, &[]) {
-            return decoder_batterie_unifiee(&reponse);
-        }
+    // ⛔ Le repli sur `0x1000` n'est permis QUE si l'appareil a répondu qu'il n'a pas `0x1004`.
+    // Mesuré sur la G502 X PLUS : si `0x1004` reste sans réponse, `0x1000` donne « 15 % en
+    // charge » alors que la souris est à 46 % — l'indicateur sautait d'une valeur à l'autre.
+    match cherche_la_fonction(interface, appareil, FONCTION_BATTERIE_UNIFIEE)? {
+        Some(index) => return decoder_batterie_unifiee(&interroger(interface, appareil, index, 1, &[])?),
+        None => {}
     }
     let index = index_de(interface, appareil, FONCTION_ETAT_BATTERIE)?;
     decoder_etat_batterie(&interroger(interface, appareil, index, 0, &[])?)
@@ -151,18 +207,22 @@ fn lire_batterie(interface: &HidDevice, appareil: u8) -> Option<(u8, bool)> {
 /// Les niveaux de tous les appareils Logitech joignables (un appareil endormi ou
 /// éteint ne répond pas : il est simplement absent de la liste).
 pub fn lire_logitech() -> Vec<Niveau> {
+    lire_avec_cles().into_iter().map(|(_, niveau)| niveau).collect()
+}
+
+/// Comme `lire_logitech`, avec la clé de chaque appareil (récepteur + index).
+fn lire_avec_cles() -> Vec<(String, Niveau)> {
     let Ok(api) = HidApi::new() else { return Vec::new() };
     let mut niveaux = Vec::new();
-    for info in api.device_list().filter(|i| {
-        i.vendor_id() == VENDEUR_LOGITECH
-            && i.usage_page() == PAGE_HIDPP
-            && i.usage() == USAGE_RAPPORT_LONG
-    }) {
+    let interfaces = api.device_list().filter(|i| {
+        i.vendor_id() == VENDEUR_LOGITECH && i.usage_page() == PAGE_HIDPP && i.usage() == USAGE_RAPPORT_LONG
+    });
+    for (numero, info) in interfaces.enumerate() {
         let Ok(interface) = info.open_device(&api) else { continue };
         for appareil in 1..=APPAREILS_PAR_RECEPTEUR {
             let Some((pourcent, en_charge)) = lire_batterie(&interface, appareil) else { continue };
-            let nom = lire_nom(&interface, appareil).unwrap_or_else(|| "Logitech".to_string());
-            niveaux.push(Niveau { nom, pourcent, en_charge });
+            let nom = lire_nom(&interface, appareil).unwrap_or_else(|| NOM_PAR_DEFAUT.to_string());
+            niveaux.push((format!("{numero}:{appareil}"), Niveau { nom, pourcent, en_charge }));
         }
     }
     niveaux
@@ -181,14 +241,17 @@ pub fn demarrer() {
     if EN_COURS.swap(true, Ordering::SeqCst) {
         return;
     }
-    let _ = std::thread::Builder::new().name("batterie-peripheriques".into()).spawn(|| loop {
-        let niveaux = lire_logitech();
+    let _ = std::thread::Builder::new().name("batterie-peripheriques".into()).spawn(|| {
+        let mut suivis: Vec<Suivi> = Vec::new();
+        loop {
+        suivis = fusionner(&suivis, lire_avec_cles());
         if let Ok(mut partage) = niveaux_partages().lock() {
-            *partage = niveaux;
+            *partage = suivis.iter().map(|s| s.niveau.clone()).collect();
         }
         let fin = Instant::now() + PERIODE_RELEVE;
         while Instant::now() < fin && !RELEVE_DEMANDE.swap(false, Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(250));
+        }
         }
     });
 }
@@ -280,6 +343,48 @@ mod tests {
         assert_eq!(le_plus_bas(&niveaux).map(|n| n.pourcent), Some(12));
         assert_eq!(libelle(&niveaux), "G502 X PLUS : 47 %\nCasque : 12 % (en charge)");
         assert!(libelle(&[]).contains("aucun appareil"));
+    }
+
+    fn lu(cle: &str, nom: &str, pourcent: u8) -> (String, Niveau) {
+        (cle.into(), Niveau { nom: nom.into(), pourcent, en_charge: false })
+    }
+
+    /// ⛔ LE BUG : un relevé qui ne trouve rien faisait disparaître l'indicateur jusqu'au
+    /// relevé suivant. Un appareil connu survit à `MAX_RELEVES_RATES` relevés vides, pas à un de plus.
+    #[test]
+    fn un_releve_rate_ne_fait_pas_disparaitre_un_appareil_connu() {
+        let mut suivis = fusionner(&[], vec![lu("0:1", "G502", 47)]);
+        for _ in 0..MAX_RELEVES_RATES {
+            suivis = fusionner(&suivis, Vec::new());
+            assert_eq!(suivis.len(), 1, "encore affiché");
+            assert_eq!(suivis[0].niveau.pourcent, 47, "dernier niveau connu");
+        }
+        suivis = fusionner(&suivis, Vec::new());
+        assert!(suivis.is_empty(), "vraiment absent : retiré");
+    }
+
+    #[test]
+    fn un_releve_reussi_remet_le_compteur_a_zero_et_met_le_niveau_a_jour() {
+        let mut suivis = fusionner(&[], vec![lu("0:1", "G502", 47)]);
+        suivis = fusionner(&suivis, Vec::new());
+        suivis = fusionner(&suivis, vec![lu("0:1", "G502", 45)]);
+        assert_eq!((suivis[0].niveau.pourcent, suivis[0].rates), (45, 0));
+    }
+
+    #[test]
+    fn un_nom_illisible_ne_remplace_pas_le_vrai_nom() {
+        let suivis = fusionner(&[], vec![lu("0:1", "G502 X PLUS", 47)]);
+        let suivis = fusionner(&suivis, vec![lu("0:1", NOM_PAR_DEFAUT, 46)]);
+        assert_eq!(suivis[0].niveau.nom, "G502 X PLUS");
+        assert_eq!(suivis[0].niveau.pourcent, 46);
+    }
+
+    #[test]
+    fn l_ordre_des_appareils_est_stable() {
+        let suivis = fusionner(&[], vec![lu("0:2", "Casque", 12), lu("0:1", "G502", 47)]);
+        let suivis = fusionner(&suivis, vec![lu("0:1", "G502", 47)]);
+        let noms: Vec<&str> = suivis.iter().map(|s| s.niveau.nom.as_str()).collect();
+        assert_eq!(noms, vec!["G502", "Casque"]);
     }
 
     /// Essai MATÉRIEL, à lancer à la main : `cargo test essai_reel -- --ignored --nocapture`.
