@@ -45,6 +45,21 @@ pub struct Carte {
     pub nom: String,
     pub luid_haut: i32,
     pub luid_bas: u32,
+    /// Cette carte PILOTE-t-elle l'écran principal ? Sinon chaque image est recopiée
+    /// d'une carte à l'autre : ~95 ms/tour sur une RX 6600 qui ne pilotait que le
+    /// 1080p (2026-11-15), ~50 ms sur la Radeon intégrée, qui ne pilote rien
+    /// (2026-12-03), contre ~8 ms sur la carte de l'écran principal. Les Réglages
+    /// l'AVERTISSENT, ils n'interdisent rien (voir `ecran_principal`).
+    pub pilote_ecran_principal: bool,
+}
+
+/// Le rectangle de bureau d'une sortie est-il celui de l'écran PRINCIPAL ? Windows place
+/// l'écran principal à l'origine du bureau virtuel : c'est le seul à avoir `(0, 0)` pour
+/// coin haut-gauche, quels que soient les autres écrans (à gauche ou au-dessus : ils
+/// ont des coordonnées négatives, voir `place_de_retour`). Une sortie détachée du bureau
+/// n'est jamais le principal.
+pub fn ecran_principal(gauche: i32, haut: i32, rattache: bool) -> bool {
+    rattache && gauche == 0 && haut == 0
 }
 
 /// L'identité stable d'une carte, au format de Windows : `10DE&2C02&53101462`.
@@ -86,6 +101,24 @@ fn nom_de(description: &[u16]) -> String {
     String::from_utf16_lossy(&description[..long]).trim().to_string()
 }
 
+/// Une des sorties de `adaptateur` est-elle l'écran principal ? Une carte sans sortie
+/// (la Radeon intégrée ici) rend `false`. Une sortie illisible est ignorée : si aucune
+/// autre ne se révèle principale, l'avertissement s'affiche — c'est un conseil, et le
+/// choix de l'utilisateur n'est jamais modifié.
+fn pilote_l_ecran_principal(adaptateur: &IDXGIAdapter1) -> bool {
+    for rang in 0.. {
+        // SAFETY : interface valide ; `Err` marque la fin de la liste des sorties.
+        let Ok(sortie) = (unsafe { adaptateur.EnumOutputs(rang) }) else { break };
+        // SAFETY : interface valide.
+        let Ok(d) = (unsafe { sortie.GetDesc() }) else { continue };
+        let r = d.DesktopCoordinates;
+        if ecran_principal(r.left, r.top, d.AttachedToDesktop.as_bool()) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Les cartes matérielles, dans l'ordre de DXGI (la première est celle que
 /// Windows donne par défaut à NeuraDesk), sans doublon de LUID.
 fn enumerer() -> Vec<(Carte, IDXGIAdapter1)> {
@@ -105,6 +138,7 @@ fn enumerer() -> Vec<(Carte, IDXGIAdapter1)> {
             nom: nom_de(&d.Description),
             luid_haut: d.AdapterLuid.HighPart,
             luid_bas: d.AdapterLuid.LowPart,
+            pilote_ecran_principal: pilote_l_ecran_principal(&adaptateur),
         };
         if !cartes.iter().any(|(c, _)| c.luid_haut == carte.luid_haut && c.luid_bas == carte.luid_bas) {
             cartes.push((carte, adaptateur));
@@ -169,7 +203,30 @@ mod tests {
     use super::*;
 
     fn carte(id: &str, haut: i32, bas: u32) -> Carte {
-        Carte { id: id.into(), nom: id.into(), luid_haut: haut, luid_bas: bas }
+        Carte { id: id.into(), nom: id.into(), luid_haut: haut, luid_bas: bas, pilote_ecran_principal: true }
+    }
+
+    /// Sonde (réelle, ignorée par défaut) : `cargo test --release -- --ignored --nocapture
+    /// sonde_des_cartes_de_cette_machine`. Montre quelle carte pilote l'écran principal.
+    #[test]
+    #[ignore = "lit les cartes réelles de la machine"]
+    fn sonde_des_cartes_de_cette_machine() {
+        for c in cartes() {
+            println!("{} | {} | pilote l'écran principal : {}", c.id, c.nom, c.pilote_ecran_principal);
+        }
+        assert!(!cartes().is_empty());
+    }
+
+    /// ⛔ Un écran à gauche ou au-dessus du principal a des coordonnées NÉGATIVES ; un
+    /// secondaire à droite commence à la largeur du principal. Seul `(0, 0)`, rattaché au
+    /// bureau, est le principal.
+    #[test]
+    fn seul_l_ecran_a_l_origine_est_le_principal() {
+        assert!(ecran_principal(0, 0, true));
+        assert!(!ecran_principal(3840, 0, true), "un secondaire à droite");
+        assert!(!ecran_principal(-1920, 0, true), "un secondaire à gauche");
+        assert!(!ecran_principal(0, -1080, true), "un secondaire au-dessus");
+        assert!(!ecran_principal(0, 0, false), "une sortie détachée du bureau");
     }
 
     #[test]

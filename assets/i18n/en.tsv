@@ -4458,3 +4458,4 @@ Synchroniser	Sync now
 Attention :	Warning:
 Image en cours de téléchargement…	Image downloading…
 Cette image se télécharge depuis le serveur de synchro	This image is downloading from the sync server
+⚠️ {} ne pilote pas l'écran principal : chaque image est recopiée d'une carte à l'autre, et l'application devient lente (panneaux, survol). Choisissez la carte branchée sur l'écran principal.	⚠️ {} does not drive the main screen: every frame is copied from one card to the other, and the application becomes slow (panels, hover). Choose the card connected to the main screen.

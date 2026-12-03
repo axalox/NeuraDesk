@@ -3553,8 +3553,10 @@
           // Taille des vignettes d'aperçu de fenêtres : meme convention.
         ]),
         // La carte graphique : la liste des cartes, et la ligne « redémarrer ».
-        cartes: (state.cartesGraphiques || []).map((c) => c.id).join("|"),
+        cartes: (state.cartesGraphiques || []).map((c) => c.id + (c.principal === false ? "!" : "")).join("|"),
         carteEnAttente: state.carteGraphique !== state.carteGraphiqueAuLancement,
+        // L'avertissement « ne pilote pas l'écran principal » suit le choix ENREGISTRÉ.
+        carteChoisie: state.carteGraphique,
         // La mascotte : le personnage entouré et les deux cases.
         mascotte: [state.mascottePersonnage, state.mascotteAffichee, state.mascottePleinEcran, state.mascotteHeros, state.mascotteHerosChoix, state.mascotteGrimpeurs, state.mascotteGrimpeursChoix, (state.grimpeursListe || []).length, (state.animationsEcrans || []).map((e) => e.id).join(","), Object.entries(state.insectesActifs || {}).filter(([, oui]) => oui).map(([nom]) => nom).join(","), state.insectesSon, (state.herosListe || []).length, (state.mascottes || []).length].join("|"),
       });
@@ -5987,6 +5989,19 @@
           box.appendChild(el("p", { class: "hint" }, [
             "Carte utilisée en ce moment : " + (state.carteGraphiqueEffective || "inconnue") + ". « Laisser Windows choisir » suit Paramètres › Système › Écran › Graphiques. La carte qui pilote l'écran principal évite une copie d'image entre cartes.",
           ]));
+          // ⚠️ **UNE CARTE QUI NE PILOTE PAS L'ÉCRAN PRINCIPAL RALENTIT TOUT** (mesuré :
+          // ~50 à 95 ms par tour au lieu de ~8, chaque image étant recopiée d'une carte
+          // à l'autre — « manque de réactivité dans les dashs », 2026-12-03). On avertit
+          // pour le choix ENREGISTRÉ ; pour « Laisser Windows choisir », pour la carte qui
+          // tourne vraiment. Un avertissement, jamais un refus : le choix reste libre.
+          const concernee = state.carteGraphique === "windows"
+            ? cartes.find((c) => c.nom === state.carteGraphiqueEffective)
+            : cartes.find((c) => c.id.toUpperCase() === String(state.carteGraphique).toUpperCase());
+          if (concernee && concernee.principal === false) {
+            box.appendChild(el("p", { class: "hint warn" }, [
+              "⚠️ " + concernee.nom + " ne pilote pas l'écran principal : chaque image est recopiée d'une carte à l'autre, et l'application devient lente (panneaux, survol). Choisissez la carte branchée sur l'écran principal.",
+            ]));
+          }
           if (state.carteGraphique !== state.carteGraphiqueAuLancement) {
             const ligne = el("p", { class: "hint" }, ["Le changement de carte s'appliquera au prochain lancement de NeuraDesk. "]);
             ligne.appendChild(el("button", { class: "action", onclick: () => go("carte-graphique-relancer") }, ["Redémarrer NeuraDesk maintenant"]));

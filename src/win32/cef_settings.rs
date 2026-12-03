@@ -5715,7 +5715,7 @@ fn push_state(refs: &mut SettingsRefs) {
             "cartesGraphiques".into(),
             json!(crate::gfx::carte_graphique::cartes()
                 .iter()
-                .map(|c| json!({ "id": c.id, "nom": c.nom }))
+                .map(|c| json!({ "id": c.id, "nom": c.nom, "principal": c.pilote_ecran_principal }))
                 .collect::<Vec<_>>()),
         );
         objet.insert(
@@ -6602,6 +6602,11 @@ mod tests {
             assert!(PAGE.contains(&format!("state.{cle}")), "la page ne lit pas `{cle}`");
         }
         assert!(PAGE.contains("updateSegmented(\"carte-graphique\""), "le choix ne s'allume pas");
+        // L'avertissement « ne pilote pas l'écran principal » : la page lit `principal`
+        // et la clé de structure suit le choix, sinon il n'apparaîtrait qu'au rechargement.
+        assert!(dispatch.contains("\"principal\""), "`push_state` n'envoie pas `principal` par carte");
+        assert!(PAGE.contains("concernee.principal === false"), "la page n'avertit pas");
+        assert!(PAGE.contains("carteChoisie: state.carteGraphique"), "l'avertissement ne suit pas le choix");
         let cle_de_structure = PAGE.split("function computeStructureKey").nth(1).and_then(|s| s.split("function render").next());
         assert!(
             cle_de_structure.is_some_and(|s| s.contains("carteEnAttente:")),
