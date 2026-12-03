@@ -3511,27 +3511,33 @@ fn tient_dans(rect: [i32; 4], ecran: [i32; 4]) -> bool {
 /// visionneuse, couleurs. Les panneaux et les menus, eux, se ferment à la perte du
 /// focus, et `hide_overlay_windows` les couvre déjà.
 pub fn recaler_si_il_ne_tient_plus(slot: &'static LocalKey<PopupSlot>) {
-    slot.with(|s| {
+    // ⛔ **L'EMPRUNT DOIT ÊTRE RELÂCHÉ AVANT `cacher_fenetre`** : elle retrouve le slot
+    // en parcourant le registre et en faisant `state.borrow()` sur CHACUN, le nôtre
+    // compris. Tenu pendant l'appel, le `borrow_mut` faisait paniquer « RefCell
+    // already mutably borrowed » (relevé : plantages au réveil des écrans, 0xc0000409).
+    let a_cacher = slot.with(|s| {
         let mut state_ref = s.state.borrow_mut();
-        let Some(state) = state_ref.as_mut() else { return };
+        let state = state_ref.as_mut()?;
         if !state.montee {
-            return;
+            return None;
         }
         let ecran = crate::win32::display::monitor_bounds(state.hwnd);
         // `monitor_bounds` rend `[0,0,0,0]` quand il échoue : ne rien faire plutôt
         // que de fermer une fenêtre sur une mesure ratée.
         if ecran[2] <= 0 || ecran[3] <= 0 || tient_dans(state.rect, ecran) {
-            return;
+            return None;
         }
         crate::diag!(
             "[cef] rectangle {:?} hors de l'ecran {:?} (changement d'ecran) : la monte est REARMEE",
             state.rect,
             ecran
         );
-        let hwnd = state.hwnd;
         state.montee = false;
-        cacher_fenetre(hwnd);
+        Some(state.hwnd)
     });
+    if let Some(hwnd) = a_cacher {
+        cacher_fenetre(hwnd);
+    }
 }
 
 #[cfg(test)]
