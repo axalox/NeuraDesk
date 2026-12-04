@@ -94,6 +94,13 @@
   li { margin: 3px 0; line-height: 1.5; opacity: calc(.88 * max(1, var(--popup-alpha, 1))); }
   /* Le geste, mis en avant — c'est la moitié utile d'une aide. */
   b { font-weight: 600; opacity: 1; }
+  h3 { font-size: 13px; font-weight: 600; margin: 14px 0 4px; opacity: calc(.9 * max(1, var(--popup-alpha, 1))); }
+  pre {
+    margin: 4px 0 6px; padding: 5px 9px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px;
+    line-height: 1.45; overflow-x: auto; user-select: text; opacity: 1;
+    border-radius: var(--nd-rayon-controle, 6px);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1)));
+  }
   kbd {
     font-family: inherit; font-size: 12px; font-weight: 600;
     padding: 1px 5px; border-radius: var(--nd-rayon-petit, 4px);
@@ -458,8 +465,63 @@
     <ul>
       <li><b>Configurations</b>: several rule sets, each in its own file; create, duplicate, rename, delete, and load the one you need from Settings (“Key remapping”).</li>
       <li><b>Capture</b>: next to a field, the button waits for the next key or mouse button and writes it for you — even Win, Print Screen or X1.</li>
+      <li><b>Per program</b>: a rule can apply “only in” a program (for example VS Code) or “everywhere except in” a program (for example a game). A program-specific rule takes priority over a general one on the same key. If the foreground program cannot be read (window run as administrator), only the “everywhere” rules apply.</li>
+      <li><b>Type the text</b>: on press, the rule can type special characters, a kaomoji or an emoji (200 characters at most, no line break), for example F13 → <code>¯\_(ツ)_/¯</code>. The text is typed as Unicode, whatever the keyboard layout, once (never repeated while you hold the button). Alone, it replaces “Produce”; with keys, it goes first (“type this, then Enter”). Copy a kaomoji from the Kaomojis applet and paste it in the field.</li>
+      <li><b>Sequence</b>: a series of steps played on press, separated by “;”, a comma or, more readable, a <b>line break</b> (one step per line in the large text area). A key or combination <b>tapped</b> (<code>Ctrl+C</code>), a key <b>held for a given time</b> (<code>A:80</code>: held 80 ms, the “press timer”), a <b>pause</b> between two keys (<code>attendre:200</code> or <code>@200</code>: 200 ms). Example: <code>Ctrl+C; attendre:200; Alt+Tab; attendre:100; Ctrl+V</code>. Durations go from 1 ms to 60 s, 60 steps at most; accuracy is about 15 ms and one step goes out per tick (two keys tapped in a row are therefore very slightly spaced). The sequence replaces “Produce” and “Then, held button”; it can come with a text, typed first. Without “Repeat while held”, it runs to the end even if you release the button; with it, it restarts while you hold the button and stops as soon as you release it (whatever it held is released). Ctrl + Shift + Alt + Esc stops it too.</li>
+      <li><b>Editing a rule</b>: a rule's “Edit” button copies its settings into the “New rule” form; change what you want (key, what is sent, “Then, held button”, program, repetition), then “Save the change”. The rule keeps its place in the list.</li>
+      <li><b>Left and right clicks</b>: they can be programmed (source, target or “held”) by typing <b>ClicGauche</b> or <b>ClicDroit</b>, but <b>only for a chosen program</b> (“Only in…”) and never in NeuraDesk: a click rule for every program could cut off your mouse. The program is picked from a list of open windows, or typed. Ctrl + Shift + Alt + Esc remains the emergency stop.</li>
+      <li><b>Held button</b>: while you keep the key or button down, the target stays held — X1 → Alt+Tab keeps Alt down and Tab cycles. <b>Hold</b> (default) repeats the last key like a keyboard; <b>Once</b> repeats nothing; <b>Burst</b> taps the last key at full speed (up to about 60 times per second), mouse buttons included. Releasing the button stops everything.</li>
+      <li><b>Then, held button</b>: chooses what is sent while you keep the button down, after the keyboard delay (for example X1 → A, then B: “a” on press, then “bbbb…” while held). Left empty, the last key of the target repeats. The chosen repetition (Hold, Once, Burst) applies to that key.</li>
       <li><b>Observation</b>: the engine logs what it would do without changing anything; switch to <b>On</b> when you are happy with it.</li>
       <li><b>Click the applet</b>: turns it on or off. <b>Right-click</b>: Settings.</li>
+    </ul>
+    <h3 id="remappage-sequences">Sequences: syntax and examples</h3>
+    <p>Each step in the “Sequence” area is one of the forms below. Copy the examples as they are, one step per line.</p>
+    <p><b>The forms of a step</b></p>
+    <ul>
+      <li>A key, or a combination pressed together, tapped: pressed then released at once (a combination is released in reverse order).<pre>A
+Entrée
+Ctrl+C
+Alt+Tab
+Win+D</pre></li>
+      <li>A key held for a given time, in milliseconds: “key:duration”. This is the press timer; with a combination, all its keys are held together.<pre>Espace:1500
+A:80
+Ctrl+Maj:300</pre></li>
+      <li>A pause between two keys: “attendre:duration” or “@duration”.<pre>attendre:200
+@50</pre></li>
+      <li>Mouse buttons are written like keys (Milieu, X1, X2; ClicGauche and ClicDroit only inside a chosen program).<pre>Milieu
+X1:100
+ClicGauche:30</pre></li>
+      <li>Several steps: one per line, or separated by “;” or a comma.<pre>Ctrl+C; attendre:100; Alt+Tab; attendre:300; Ctrl+V</pre></li>
+    </ul>
+    <p><b>Complete examples</b></p>
+    <ul>
+      <li>Copy, switch to the other window, paste.<pre>Ctrl+C
+attendre:100
+Alt+Tab
+attendre:300
+Ctrl+V</pre></li>
+      <li>A charged jump: hold Space for a second and a half.<pre>Espace:1500</pre></li>
+      <li>A game special move: directions held 40 ms each, then a button.<pre>Bas:40
+Bas+Droite:40
+Droite:40
+A:40</pre></li>
+      <li>An auto-clicker at about 10 clicks per second: tick “Repeat while held” and choose “Only in…” a program.<pre>ClicGauche:30
+attendre:70</pre></li>
+      <li>Scroll a page while the button is held (with “Repeat while held”).<pre>Bas:20
+attendre:80</pre></li>
+      <li>Show the desktop, wait a second, restore it.<pre>Win+D
+attendre:1000
+Win+D</pre></li>
+      <li>Type a text then confirm: put the text in “Type the text” (it goes first) and this in the sequence.<pre>Entrée</pre></li>
+    </ul>
+    <p><b>Good to know</b></p>
+    <ul>
+      <li>Durations go from 1 ms to 60 s, 60 steps at most. Accuracy is about 15 ms: a 5 ms pause actually lasts about 15 ms.</li>
+      <li>One step goes out at each timer tick: two keys tapped in a row are therefore not exactly simultaneous.</li>
+      <li>An unreadable step rejects the whole sequence, and the message says which: never a truncated sequence played silently.</li>
+      <li>Without “Repeat while held”, the sequence runs to the end even if you release the button; with it, it stops as soon as you release it and releases whatever it held.</li>
+      <li>Ctrl+Alt+Delete cannot be sent by a program. Ctrl + Shift + Alt + Esc stops everything, sequences included.</li>
     </ul>
     <div class="note"><b>Emergency</b> — Ctrl + Shift + Alt + Esc turns remapping off, even if a rule moved those keys. Hiding the applet turns it off too. If PowerToys Keyboard Manager is on, turn it off: two remappers would contradict each other.</div>
     <h2>Gestures</h2>

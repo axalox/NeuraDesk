@@ -19,7 +19,8 @@ use serde_json::{json, Value};
 
 use crate::win32::remappage_configs::{self as configs, Configuration};
 use crate::win32::remappage_crochet::{self as crochet, Mode};
-use crate::win32::remappage_touches::{ecrire_combinaison, lire_combinaison, Regle, Touche};
+use crate::win32::remappage_sequence::{ecrire_sequence, lire_sequence};
+use crate::win32::remappage_touches::{ecrire_combinaison, lire_combinaison, Portee, Regle, Repetition, Touche};
 
 /// Le titre FRANÇAIS de la rubrique des Réglages (voir `cef_settings::ouvrir_sur_rubrique`).
 pub const RUBRIQUE: &str = "Remappage de touches";
@@ -37,10 +38,12 @@ struct Etat {
     /// La touche prise, à remettre à la page : `(pour, nom)`.
     prise: Option<(String, String)>,
     charge: bool,
+    /// Les programmes ouverts proposés dans la page (rafraîchis sur demande).
+    programmes: Vec<String>,
 }
 
 static ETAT: Mutex<Etat> =
-    Mutex::new(Etat { config: None, message: String::new(), capture: None, prise: None, charge: false });
+    Mutex::new(Etat { config: None, message: String::new(), capture: None, prise: None, charge: false, programmes: Vec::new() });
 /// Le dernier mode ENVOYÉ au crochet (pour ne le renvoyer que s'il change).
 static MODE_ENVOYE: AtomicU8 = AtomicU8::new(0);
 static APPLET_VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -94,15 +97,56 @@ pub fn infobulle(mode: Mode, regles: usize) -> String {
     .to_string()
 }
 
+/// La portée écrite par la page : `partout`, `dans` ou `sauf`, et le programme (`-` ou vide = aucun).
+/// ⛔ Un mot inconnu ou un programme manquant est REFUSÉ, jamais interprété comme « partout ». PURE.
+pub fn portee_depuis_textes(portee: &str, programme: &str) -> Result<Portee, String> {
+    let programme = Some(programme.trim()).filter(|p| !p.is_empty() && *p != "-");
+    match (portee, programme) {
+        ("partout", _) => Ok(Portee::Partout),
+        ("dans", Some(p)) => Portee::lire(Some(p), None),
+        ("sauf", Some(p)) => Portee::lire(None, Some(p)),
+        ("dans" | "sauf", None) => Err("indiquez le programme".to_string()),
+        (autre, _) => Err(format!("portée inconnue « {autre} »")),
+    }
+}
+
 /// Une règle écrite par la page : les deux textes doivent se lire, et `de` ne peut pas être une
 /// combinaison. PURE.
-pub fn regle_depuis_textes(de: &str, vers: &str) -> Result<Regle, String> {
+pub fn regle_depuis_textes(
+    de: &str,
+    vers: &str,
+    portee: Portee,
+    repetition: Repetition,
+    maintenu: &str,
+    texte: &str,
+    sequence: &str,
+    boucle: bool,
+) -> Result<Regle, String> {
+    let sequence = match sequence.trim() {
+        "" | "-" => Vec::new(),
+        t => lire_sequence(t).map_err(|e| format!("séquence : {e}"))?,
+    };
+    let maintenu = match maintenu.trim() {
+        "" | "-" => Vec::new(),
+        texte => lire_combinaison(texte).ok_or_else(|| format!("« maintenu » inconnu « {texte} »"))?,
+    };
     let source = Touche::depuis_nom(de).ok_or_else(|| format!("touche inconnue « {} »", de.trim()))?;
-    let cible = lire_combinaison(vers).ok_or_else(|| format!("cible inconnue « {} »", vers.trim()))?;
+    let cible = match vers.trim() {
+        "" | "-" => Vec::new(),
+        t => lire_combinaison(t).ok_or_else(|| format!("cible inconnue « {t} »"))?,
+    };
     if cible == [source] {
         return Err("une touche vers elle-même ne fait rien".to_string());
     }
-    Ok(Regle { de: source, vers: cible })
+    let regle = Regle { de: source, vers: cible, portee, repetition, maintenu, texte: texte.to_string(), sequence, boucle };
+    regle.verifier()?;
+    Ok(regle)
+}
+
+/// Le texte arrive de la page préfixé de `t:` (un segment vide casserait l'adresse, et « - » est un
+/// vrai texte possible) : on retire le préfixe. ⛔ Sans lui, le segment est refusé. PUR.
+pub fn texte_du_segment(segment: &str) -> Result<&str, String> {
+    segment.strip_prefix("t:").ok_or_else(|| "texte mal transmis par la page".to_string())
 }
 
 // ─── Le mode et le crochet ───────────────────────────────────────────────────
@@ -289,17 +333,103 @@ pub fn supprimer(nom: &str) {
 
 /// Ajoute une règle à la configuration active (en la créant, sous le nom « Ma configuration », s'il
 /// n'y en a pas) et la propage au crochet.
-pub fn ajouter_regle(de: &str, vers: &str) {
+pub fn ajouter_regle(
+    de: &str,
+    vers: &str,
+    portee: &str,
+    programme: &str,
+    repetition: &str,
+    maintenu: &str,
+    texte: &str,
+    sequence: &str,
+    boucle: &str,
+) {
     avec_dossier(|d| {
-        let regle = regle_depuis_textes(de, vers)?;
+        let regle = regle_depuis_textes(de, vers, portee_depuis_textes(portee, programme)?, Repetition::lire(repetition)?, maintenu, texte_du_segment(texte)?, sequence, boucle == "1")?;
         let mut e = etat();
         let config = e.config.get_or_insert_with(|| Configuration { nom: "Ma configuration".to_string(), ..Default::default() });
-        if config.regles.iter().any(|r| r.de == regle.de) {
-            return Err(format!("« {} » a déjà une règle", regle.de.nom()));
+        if config.regles.iter().any(|r| r.de == regle.de && r.portee == regle.portee) {
+            return Err(format!("« {} » a déjà une règle {}", regle.de.nom(), decrire_portee(&regle.portee)));
         }
         config.regles.push(regle);
         configs::enregistrer(d, config)?;
         configs::choisir_active_ici(&config.nom);
+        crochet::definir_regles(config.regles.clone());
+        Ok(())
+    });
+}
+
+/// « partout », « dans code.exe », « sauf dans jeu.exe ». PURE.
+pub fn decrire_portee(p: &Portee) -> String {
+    match p {
+        Portee::Partout => "partout".to_string(),
+        Portee::Dans(x) => format!("dans {x}"),
+        Portee::Sauf(x) => format!("sauf dans {x}"),
+    }
+}
+
+/// `partout`, `dans` ou `sauf` : ce que `portee_depuis_textes` relit (le bouton « Modifier »). PURE.
+pub fn type_de_portee(p: &Portee) -> &'static str {
+    match p {
+        Portee::Partout => "partout",
+        Portee::Dans(_) => "dans",
+        Portee::Sauf(_) => "sauf",
+    }
+}
+
+/// Le programme d'une portée, `""` pour « partout ». PURE.
+pub fn programme_de_portee(p: &Portee) -> String {
+    match p {
+        Portee::Partout => String::new(),
+        Portee::Dans(x) | Portee::Sauf(x) => x.clone(),
+    }
+}
+
+/// « maintien », « une seule fois », « rafale 25/s ». PURE.
+pub fn decrire_repetition(r: Repetition) -> String {
+    match r {
+        Repetition::Maintien => "maintien".to_string(),
+        Repetition::Aucune => "une seule fois".to_string(),
+        Repetition::Rafale(ms) => format!("rafale {}/s", 1000 / ms.max(1)),
+    }
+}
+
+/// Relit les programmes qui ont une fenêtre ouverte (le bouton « Actualiser » de la page).
+pub fn actualiser_les_programmes() {
+    let liste = crate::win32::remappage_programme::ouverts();
+    etat().programmes = liste;
+}
+
+/// Remplace la règle `index` de la configuration active par celle que décrit la page (le bouton
+/// « Modifier »). La règle garde sa place dans la liste ; un doublon (même source, même portée) avec
+/// UNE AUTRE règle est refusé, et rien n'est écrit en cas d'erreur.
+pub fn modifier_regle(
+    index: usize,
+    de: &str,
+    vers: &str,
+    portee: &str,
+    programme: &str,
+    repetition: &str,
+    maintenu: &str,
+    texte: &str,
+    sequence: &str,
+    boucle: &str,
+) {
+    avec_dossier(|d| {
+        let regle = regle_depuis_textes(de, vers, portee_depuis_textes(portee, programme)?, Repetition::lire(repetition)?, maintenu, texte_du_segment(texte)?, sequence, boucle == "1")?;
+        let mut e = etat();
+        let config = e.config.as_mut().ok_or("aucune configuration active")?;
+        if index >= config.regles.len() {
+            return Err("cette règle n'existe plus".to_string());
+        }
+        if config.regles.iter().enumerate().any(|(i, r)| i != index && r.de == regle.de && r.portee == regle.portee) {
+            return Err(format!("« {} » a déjà une règle {}", regle.de.nom(), decrire_portee(&regle.portee)));
+        }
+        let ancienne = std::mem::replace(&mut config.regles[index], regle);
+        if let Err(erreur) = configs::enregistrer(d, config) {
+            config.regles[index] = ancienne;
+            return Err(erreur);
+        }
         crochet::definir_regles(config.regles.clone());
         Ok(())
     });
@@ -321,9 +451,9 @@ pub fn retirer_regle(index: usize) {
 
 // ─── La capture ──────────────────────────────────────────────────────────────
 
-/// Arme la capture pour `pour` (`de` ou `vers`). ⛔ Tout autre mot est refusé.
+/// Arme la capture pour `pour` (`de`, `vers` ou `maintenu`). ⛔ Tout autre mot est refusé.
 pub fn capturer(pour: &str) {
-    if !matches!(pour, "de" | "vers") {
+    if !matches!(pour, "de" | "vers" | "maintenu") {
         return;
     }
     etat().capture = Some((pour.to_string(), Instant::now()));
@@ -348,7 +478,12 @@ pub fn etat_json() -> Value {
     let regles: Vec<Value> = e
         .config
         .as_ref()
-        .map(|c| c.regles.iter().map(|r| json!({ "de": r.de.nom(), "vers": ecrire_combinaison(&r.vers) })).collect())
+        .map(|c| {
+            c.regles
+                .iter()
+                .map(|r| json!({ "de": r.de.nom(), "vers": ecrire_combinaison(&r.vers), "portee": decrire_portee(&r.portee), "repetition": decrire_repetition(r.repetition), "maintenu": ecrire_combinaison(&r.maintenu), "porteeType": type_de_portee(&r.portee), "programme": programme_de_portee(&r.portee), "repetitionTexte": r.repetition.ecrire(), "texte": r.texte, "sequence": ecrire_sequence(&r.sequence), "boucle": r.boucle }))
+                .collect()
+        })
         .unwrap_or_default();
     let liste = configs::dossier_ici().map(|d| configs::lister(&d)).unwrap_or_default();
     json!({
@@ -358,6 +493,7 @@ pub fn etat_json() -> Value {
         "configurations": liste,
         "regles": regles,
         "ecartees": e.config.as_ref().map(|c| c.ecartees.clone()).unwrap_or_default(),
+        "programmes": e.programmes,
         "message": e.message,
         "captureEn": e.capture.as_ref().map(|(p, _)| p.clone()).unwrap_or_default(),
         "prise": e.prise.as_ref().map(|(p, t)| json!({ "pour": p, "touche": t })).unwrap_or(Value::Null),
@@ -412,18 +548,170 @@ mod tests {
 
     #[test]
     fn une_regle_de_la_page_est_validee() {
-        let r = regle_depuis_textes("VerrMaj", "Ctrl+Maj+T").unwrap();
+        let rien = Repetition::default();
+        let partout = || Portee::Partout;
+        let r = regle_depuis_textes("VerrMaj", "Ctrl+Maj+T", partout(), rien, "-", "", "-", false).unwrap();
         assert_eq!(r.vers.len(), 3);
-        assert!(regle_depuis_textes("Inconnue", "A").is_err());
-        assert!(regle_depuis_textes("A", "Ctrl+Inconnue").is_err());
-        assert!(regle_depuis_textes("A", "A").is_err());
-        assert!(regle_depuis_textes("Ctrl+A", "B").is_err(), "la source est UNE touche");
+        assert!(r.maintenu.is_empty());
+        assert!(regle_depuis_textes("Inconnue", "A", partout(), rien, "-", "", "-", false).is_err());
+        assert!(regle_depuis_textes("A", "Ctrl+Inconnue", partout(), rien, "-", "", "-", false).is_err());
+        assert!(regle_depuis_textes("A", "A", partout(), rien, "-", "", "-", false).is_err());
+        assert!(regle_depuis_textes("Ctrl+A", "B", partout(), rien, "-", "", "-", false).is_err(), "la source est UNE touche");
+        assert!(regle_depuis_textes("ClicGauche", "A", partout(), rien, "-", "", "-", false).is_err(), "un clic exige un programme choisi");
+        assert!(regle_depuis_textes("X1", "ClicDroit", Portee::Sauf("a.exe".into()), rien, "-", "", "-", false).is_err());
+        assert!(regle_depuis_textes("ClicGauche", "A", Portee::Dans("jeu.exe".into()), rien, "-", "", "-", false).is_ok());
+        let m = regle_depuis_textes("X1", "A", partout(), rien, "Ctrl+V", "", "-", false).unwrap();
+        assert_eq!(m.maintenu.len(), 2);
+        assert!(regle_depuis_textes("X1", "A", partout(), rien, "Ctrl+Inconnue", "", "-", false).is_err(), "un maintenu illisible est refusé");
+        assert!(regle_depuis_textes("X1", "A", partout(), rien, "", "", "-", false).unwrap().maintenu.is_empty());
+        let t = regle_depuis_textes("F13", "-", partout(), rien, "-", "(ʘ‿ʘ)", "-", false).unwrap();
+        assert!(t.vers.is_empty() && t.texte == "(ʘ‿ʘ)", "un texte seul suffit");
+        assert!(regle_depuis_textes("F13", "-", partout(), rien, "-", "", "-", false).is_err(), "ni touche ni texte");
+        assert!(regle_depuis_textes("F13", "A", partout(), rien, "-", "a\nb", "-", false).is_err(), "pas de retour à la ligne");
+        let q = regle_depuis_textes("F13", "-", partout(), rien, "-", "", "A; attendre:100; B:50", true).unwrap();
+        assert!(q.vers.is_empty() && q.sequence.len() == 3 && q.boucle, "une séquence seule suffit");
+        assert!(regle_depuis_textes("F13", "-", partout(), rien, "-", "", "A; Inconnue", false).is_err());
+        assert!(regle_depuis_textes("F13", "A", partout(), rien, "-", "", "B", false).is_err(), "séquence et « Produire »");
+        assert!(regle_depuis_textes("F13", "-", partout(), rien, "-", "", "-", true).is_err(), "boucle sans séquence");
+        assert_eq!(texte_du_segment("t:-"), Ok("-"));
+        assert_eq!(texte_du_segment("t:"), Ok(""));
+        assert!(texte_du_segment("-").is_err());
+    }
+
+    /// ⛔ La page dit `dans`/`sauf` + un programme : un mot inconnu ou un programme absent est refusé,
+    /// jamais lu comme « partout » (une règle censée rester dans un programme se serait répandue).
+    #[test]
+    fn la_portee_de_la_page_est_validee() {
+        assert_eq!(portee_depuis_textes("partout", "-"), Ok(Portee::Partout));
+        assert_eq!(portee_depuis_textes("dans", "Code"), Ok(Portee::Dans("code.exe".into())));
+        assert_eq!(portee_depuis_textes("sauf", r"C:\jeux\Jeu.exe"), Ok(Portee::Sauf("jeu.exe".into())));
+        for (p, prog) in [("dans", ""), ("dans", "-"), ("sauf", "  "), ("ailleurs", "x"), ("", ""), ("dans", "a:b")] {
+            assert!(portee_depuis_textes(p, prog).is_err(), "{p:?} {prog:?}");
+        }
+    }
+
+    #[test]
+    fn la_repetition_se_decrit_en_clair() {
+        assert_eq!(decrire_repetition(Repetition::Maintien), "maintien");
+        assert_eq!(decrire_repetition(Repetition::Aucune), "une seule fois");
+        assert_eq!(decrire_repetition(Repetition::Rafale(40)), "rafale 25/s");
+        assert_eq!(decrire_repetition(Repetition::Rafale(1000)), "rafale 1/s");
+    }
+
+    #[test]
+    fn la_portee_se_decrit_en_clair() {
+        assert_eq!(decrire_portee(&Portee::Partout), "partout");
+        assert_eq!(decrire_portee(&Portee::Dans("code.exe".into())), "dans code.exe");
+        assert_eq!(decrire_portee(&Portee::Sauf("jeu.exe".into())), "sauf dans jeu.exe");
+    }
+
+    /// ⭐ **DE BOUT EN BOUT, SUR UN DOSSIER JETABLE** : créer, ajouter, retirer, et relire le fichier.
+    /// (`APPDATA` pointe un dossier temporaire le temps du test ; le crochet n'est pas lancé.)
+    #[test]
+    fn ajouter_puis_retirer_une_regle_met_le_fichier_a_jour() {
+        let racine = std::env::temp_dir().join(format!("nd-remappage-essai-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        std::fs::create_dir_all(&racine).unwrap();
+        let ancien = std::env::var_os("APPDATA");
+        std::env::set_var("APPDATA", &racine);
+        let fichier = racine.join("NeuraDesk").join("touches").join("essai.toml");
+
+        creer("essai");
+        ajouter_regle("F13", "Ctrl", "partout", "-", "maintien", "-", "t:", "-", "0");
+        ajouter_regle("F14", "Alt", "dans", "code.exe", "rafale:40", "Tab", "t:", "-", "0");
+        let texte = std::fs::read_to_string(&fichier).unwrap_or_default();
+        let apres_ajout = etat_json();
+        modifier_regle(1, "F14", "Alt+Tab", "sauf", "jeu.exe", "aucune", "-", "t:", "-", "0");
+        let texte_modifie = std::fs::read_to_string(&fichier).unwrap_or_default();
+        let apres_modif = etat_json();
+        modifier_regle(1, "F13", "Alt", "partout", "-", "maintien", "-", "t:", "-", "0");
+        let refus_doublon = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        modifier_regle(9, "F14", "Alt", "partout", "-", "maintien", "-", "t:", "-", "0");
+        let refus_hors_borne = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        let texte_apres_refus = std::fs::read_to_string(&fichier).unwrap_or_default();
+        let kaomoji = "(╯°□°)╯︵ ┻━┻";
+        ajouter_regle("F15", "-", "partout", "-", "maintien", "-", &format!("t:{kaomoji}"), "-", "0");
+        let apres_texte = etat_json();
+        let texte_kaomoji = std::fs::read_to_string(&fichier).unwrap_or_default();
+        modifier_regle(2, "F15", "-", "partout", "-", "maintien", "-", "t:", "-", "0");
+        let refus_vide = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        ajouter_regle("F16", "A", "partout", "-", "maintien", "-", "sans prefixe", "-", "0");
+        let refus_prefixe = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        modifier_regle(2, "F15", "-", "partout", "-", "maintien", "-", "t:", "-", "0");
+        ajouter_regle("F17", "-", "partout", "-", "maintien", "-", "t:", "Ctrl+C; attendre:200; A:80", "1");
+        let apres_sequence = etat_json();
+        let texte_sequence = std::fs::read_to_string(&fichier).unwrap_or_default();
+        ajouter_regle("F18", "A", "partout", "-", "maintien", "-", "t:", "B", "0");
+        let refus_melange = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        ajouter_regle("F18", "-", "partout", "-", "maintien", "-", "t:", "B; Inconnue", "0");
+        let refus_etape = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        retirer_regle(3);
+        retirer_regle(2);
+        retirer_regle(0);
+        let texte_apres = std::fs::read_to_string(&fichier).unwrap_or_default();
+        let apres_retrait = etat_json();
+        retirer_regle(7);
+        let message_hors_borne = etat_json()["message"].as_str().unwrap_or_default().to_string();
+        dupliquer("essai");
+        let copie_presente = fichier.with_file_name("essai-copie.toml").exists();
+        renommer("essai copie", "second");
+        let renommee = fichier.with_file_name("second.toml").exists() && !fichier.with_file_name("essai-copie.toml").exists();
+        supprimer("second");
+        let supprimee = !fichier.with_file_name("second.toml").exists();
+        let message_final = etat_json()["message"].as_str().unwrap_or_default().to_string();
+
+        match ancien {
+            Some(v) => std::env::set_var("APPDATA", v),
+            None => std::env::remove_var("APPDATA"),
+        }
+        let _ = std::fs::remove_dir_all(&racine);
+
+        assert_eq!(texte.matches("[[regle]]").count(), 2, "{texte}");
+        assert!(texte_modifie.contains("sauf = \"jeu.exe\"") && texte_modifie.contains("Tab") && texte_modifie.contains("repetition = \"aucune\"") && !texte_modifie.contains("code.exe") && !texte_modifie.contains("rafale"), "{texte_modifie}");
+        assert_eq!(texte_modifie.find("F13") < texte_modifie.find("F14"), true, "la règle garde sa place");
+        let modifiee = &apres_modif["regles"][1];
+        assert_eq!((modifiee["porteeType"].as_str(), modifiee["programme"].as_str(), modifiee["repetitionTexte"].as_str()), (Some("sauf"), Some("jeu.exe"), Some("aucune")), "{apres_modif}");
+        assert!(refus_doublon.contains("a déjà une règle"), "{refus_doublon}");
+        assert_eq!(apres_texte["regles"][2]["texte"].as_str(), Some(kaomoji), "{apres_texte}");
+        assert!(texte_kaomoji.contains(kaomoji) && !texte_kaomoji.contains("vers = \"-\""), "{texte_kaomoji}");
+        assert!(refus_vide.contains("rien à envoyer"), "{refus_vide}");
+        assert_eq!(apres_sequence["regles"][3]["sequence"].as_str(), Some("LCtrl+C; attendre:200; A:80"), "{apres_sequence}");
+        assert_eq!(apres_sequence["regles"][3]["boucle"].as_bool(), Some(true));
+        assert!(texte_sequence.contains("sequence = ") && texte_sequence.contains("boucle = true"), "{texte_sequence}");
+        assert!(refus_melange.contains("remplace"), "{refus_melange}");
+        assert!(refus_etape.contains("séquence"), "{refus_etape}");
+        assert!(refus_prefixe.contains("mal transmis"), "{refus_prefixe}");
+        assert!(refus_hors_borne.contains("n'existe plus"), "{refus_hors_borne}");
+        assert_eq!(texte_apres_refus, texte_modifie, "un refus n'écrit rien");
+        assert_eq!(apres_ajout["regles"].as_array().map(Vec::len), Some(2), "{apres_ajout}");
+        assert_eq!(texte_apres.matches("[[regle]]").count(), 1, "le fichier doit perdre la règle : {texte_apres}");
+        assert!(!texte_apres.contains("F13") && texte_apres.contains("F14") && texte_apres.contains("sauf = \"jeu.exe\"") && !texte_apres.contains("F15"), "{texte_apres}");
+        assert_eq!(apres_retrait["regles"].as_array().map(Vec::len), Some(1), "{apres_retrait}");
+        assert!(message_hors_borne.contains("n'existe plus"), "{message_hors_borne}");
+        assert!(copie_presente, "dupliquer doit écrire essai-copie.toml");
+        assert!(renommee, "renommer doit déplacer le fichier");
+        assert!(supprimee, "supprimer doit retirer le fichier");
+        assert_eq!(message_final, "", "aucun message d'erreur après une suppression réussie");
+    }
+
+    /// ⛔ **UN BOUTON NE SE DÉSACTIVE PAS PAR `disabled: <booléen>`** : `el()` écrit l'attribut
+    /// `disabled="false"`, que le navigateur lit comme DÉSACTIVÉ (« Supprimer l'active » est resté
+    /// mort ainsi, 2026-12-04). La section doit passer par la propriété (`touchesDesactive`).
+    #[test]
+    fn la_section_des_touches_ne_desactive_pas_un_bouton_par_attribut() {
+        let page = include_str!("../../assets/popups/settings.html");
+        let debut = page.find("el(\"h2\", {}, [\"Remappage de touches\"])").expect("section absente");
+        let fin = debut + page[debut..].find("// Captures d'écran et éditeur").expect("fin de section");
+        let section = &page[debut..fin];
+        assert!(!section.contains("disabled:"), "utiliser touchesDesactive(bouton, booléen)");
+        assert!(section.contains("touchesDesactive("));
     }
 
     /// ⛔ Seuls `de` et `vers` arment la capture : la page ne peut pas en inventer d'autres.
     #[test]
     fn la_capture_refuse_un_destinataire_inconnu() {
         capturer("n'importe quoi");
+        capturer("");
         assert!(etat().capture.is_none());
         assert!(!crochet::capture_armee());
     }

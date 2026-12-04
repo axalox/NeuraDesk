@@ -94,6 +94,13 @@
   li { margin: 3px 0; line-height: 1.5; opacity: calc(.88 * max(1, var(--popup-alpha, 1))); }
   /* Le geste, mis en avant — c'est la moitié utile d'une aide. */
   b { font-weight: 600; opacity: 1; }
+  h3 { font-size: 13px; font-weight: 600; margin: 14px 0 4px; opacity: calc(.9 * max(1, var(--popup-alpha, 1))); }
+  pre {
+    margin: 4px 0 6px; padding: 5px 9px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px;
+    line-height: 1.45; overflow-x: auto; user-select: text; opacity: 1;
+    border-radius: var(--nd-rayon-controle, 6px);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1)));
+  }
   kbd {
     font-family: inherit; font-size: 12px; font-weight: 600;
     padding: 1px 5px; border-radius: var(--nd-rayon-petit, 4px);
@@ -465,8 +472,63 @@
     <ul>
       <li><b>Configurations</b> : plusieurs jeux de règles, chacun dans son fichier ; créez, dupliquez, renommez, supprimez, et chargez celui qu'il vous faut depuis les Réglages (« Remappage de touches »).</li>
       <li><b>Capturer</b> : à côté d'un champ, le bouton attend la prochaine touche ou le prochain bouton de souris et l'écrit à votre place — même Win, Impr. écran ou X1.</li>
+      <li><b>Par programme</b> : une règle peut s'appliquer « seulement dans » un programme (par exemple VS Code) ou « partout sauf dans » un programme (par exemple un jeu). Une règle propre à un programme passe avant une règle générale sur la même touche. Si le programme au premier plan ne peut pas être lu (fenêtre lancée en administrateur), seules les règles « partout » s'appliquent.</li>
+      <li><b>Écrire le texte</b> : à l'appui, la règle peut écrire des caractères spéciaux, un kaomoji ou un émoji (200 caractères au plus, sans retour à la ligne), par exemple F13 → <code>¯\_(ツ)_/¯</code>. Le texte est écrit comme du Unicode, quelle que soit la disposition du clavier, une seule fois (jamais répété en tenant le bouton). Seul, il remplace « Produire » ; avec des touches, il part d'abord (« écris ceci, puis Entrée »). Copiez un kaomoji depuis l'applet Kaomojis et collez-le dans le champ.</li>
+      <li><b>Séquence</b> : une suite d'étapes jouée à l'appui, séparées par « ; », une virgule ou, plus lisible, un <b>retour à la ligne</b> (une étape par ligne dans la grande zone de texte). Une <b>touche ou combinaison tapée</b> (<code>Ctrl+C</code>), une touche <b>tenue un temps donné</b> (<code>A:80</code> : tenue 80 ms, c'est le « timer d'appui »), une <b>pause</b> entre deux touches (<code>attendre:200</code> ou <code>@200</code> : 200 ms). Exemple : <code>Ctrl+C; attendre:200; Alt+Tab; attendre:100; Ctrl+V</code>. Les durées vont de 1 ms à 60 s, 60 étapes au plus ; la précision est d'environ 15 ms et une étape part par tic (deux touches tapées à la suite sont donc très légèrement espacées). La séquence remplace « Produire » et « Puis, bouton tenu » ; elle peut s'accompagner d'un texte, écrit en premier. Sans « Recommencer tant que tenu », elle va jusqu'au bout même si vous lâchez le bouton ; avec, elle recommence tant que vous le tenez et s'arrête dès que vous le lâchez (ce qu'elle tenait est relâché). Ctrl + Maj + Alt + Échap l'arrête aussi.</li>
+      <li><b>Modifier une règle</b> : le bouton « Modifier » d'une règle recopie ses réglages dans le formulaire « Nouvelle règle » ; changez ce que vous voulez (touche, ce qui est envoyé, « Puis, bouton tenu », programme, répétition), puis « Enregistrer la modification ». La règle garde sa place dans la liste.</li>
+      <li><b>Clics gauche et droit</b> : on peut les programmer (source, cible ou « tenu »), en tapant <b>ClicGauche</b> ou <b>ClicDroit</b>, mais <b>seulement pour un programme choisi</b> (« Seulement dans… ») et jamais dans NeuraDesk : une règle de clic pour tous les programmes pourrait vous couper la souris. Le programme se choisit dans une liste des fenêtres ouvertes, ou se tape. Ctrl + Maj + Alt + Échap reste le secours.</li>
+      <li><b>Bouton tenu</b> : tant que vous gardez la touche ou le bouton enfoncé, la cible reste tenue — X1 → Alt+Tab garde Alt enfoncée et Tab défile. <b>Maintien</b> (défaut) répète la dernière touche comme un clavier ; <b>Une seule fois</b> ne répète rien ; <b>Rafale</b> tape la dernière touche à toute vitesse (jusqu'à environ 60 fois par seconde), boutons de souris compris. Relâcher le bouton arrête tout.</li>
+      <li><b>Puis, bouton tenu</b> : choisit ce qui s'envoie en gardant le bouton, après le délai du clavier (par exemple X1 → A, puis B : « a » à l'appui, puis « bbbb… » tant que vous tenez). Laissé vide, c'est la dernière touche de la cible qui se répète. La répétition choisie (Maintien, Une seule fois, Rafale) s'applique à cette touche.</li>
       <li><b>Observation</b> : le moteur note ce qu'il ferait dans le journal sans rien changer ; passez en <b>Actif</b> quand cela vous convient.</li>
       <li><b>Clic sur l'applet</b> : allume ou coupe. <b>Clic droit</b> : les Réglages.</li>
+    </ul>
+    <h3 id="remappage-sequences">Séquences : syntaxe et exemples</h3>
+    <p>Chaque étape de la zone « Séquence » est l'une des formes ci-dessous. Les exemples sont à recopier tels quels, une étape par ligne.</p>
+    <p><b>Les formes d'une étape</b></p>
+    <ul>
+      <li>Une touche, ou une combinaison appuyée ensemble, tapée : pressée puis relâchée aussitôt (la combinaison se relâche dans l'ordre inverse).<pre>A
+Entrée
+Ctrl+C
+Alt+Tab
+Win+D</pre></li>
+      <li>Une touche tenue un temps donné, en millisecondes : « touche:durée ». C'est le timer d'appui ; avec une combinaison, toutes ses touches sont tenues ensemble.<pre>Espace:1500
+A:80
+Ctrl+Maj:300</pre></li>
+      <li>Une pause entre deux touches : « attendre:durée » ou « @durée ».<pre>attendre:200
+@50</pre></li>
+      <li>Les boutons de la souris s'écrivent comme des touches (Milieu, X1, X2 ; ClicGauche et ClicDroit seulement dans un programme choisi).<pre>Milieu
+X1:100
+ClicGauche:30</pre></li>
+      <li>Plusieurs étapes : une par ligne, ou séparées par « ; » ou une virgule.<pre>Ctrl+C; attendre:100; Alt+Tab; attendre:300; Ctrl+V</pre></li>
+    </ul>
+    <p><b>Exemples complets</b></p>
+    <ul>
+      <li>Copier, passer à l'autre fenêtre, coller.<pre>Ctrl+C
+attendre:100
+Alt+Tab
+attendre:300
+Ctrl+V</pre></li>
+      <li>Un saut chargé : tenir Espace une seconde et demie.<pre>Espace:1500</pre></li>
+      <li>Un coup spécial de jeu : des directions tenues 40 ms chacune, puis un bouton.<pre>Bas:40
+Bas+Droite:40
+Droite:40
+A:40</pre></li>
+      <li>Un autoclic à environ 10 clics par seconde : cochez « Recommencer tant que tenu » et choisissez « Seulement dans… » un programme.<pre>ClicGauche:30
+attendre:70</pre></li>
+      <li>Faire défiler une page tant que le bouton est tenu (avec « Recommencer tant que tenu »).<pre>Bas:20
+attendre:80</pre></li>
+      <li>Afficher le bureau, attendre une seconde, le rétablir.<pre>Win+D
+attendre:1000
+Win+D</pre></li>
+      <li>Écrire un texte puis valider : mettez le texte dans « Écrire le texte » (il part en premier) et ceci dans la séquence.<pre>Entrée</pre></li>
+    </ul>
+    <p><b>À savoir</b></p>
+    <ul>
+      <li>Les durées vont de 1 ms à 60 s, 60 étapes au plus. La précision est d'environ 15 ms : une pause de 5 ms dure en pratique environ 15 ms.</li>
+      <li>Une étape part à chaque tic de la minuterie : deux touches tapées à la suite ne sont donc pas exactement simultanées.</li>
+      <li>Une étape illisible refuse toute la séquence, et le message dit laquelle : jamais une séquence amputée jouée en silence.</li>
+      <li>Sans « Recommencer tant que tenu », la séquence va jusqu'au bout même si vous lâchez le bouton ; avec, elle s'arrête dès que vous le lâchez et relâche ce qu'elle tenait.</li>
+      <li>Ctrl+Alt+Suppr ne peut pas être envoyé par un programme. Ctrl + Maj + Alt + Échap coupe tout, séquences comprises.</li>
     </ul>
     <div class="note"><b>Secours</b> — Ctrl + Maj + Alt + Échap coupe le remappage, même si une règle a déplacé ces touches. Masquer l'applet le coupe aussi. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient.</div>
     <h2>Les gestes</h2>

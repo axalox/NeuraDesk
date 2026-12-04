@@ -31,16 +31,19 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-    MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, VIRTUAL_KEY,
+    KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_XDOWN,
+    MOUSEEVENTF_XUP, MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
-    LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_KEYUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    CallNextHookEx, GetMessageW, KillTimer, PostThreadMessageW, SetTimer, SetWindowsHookExW, SystemParametersInfoW,
+    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SPI_GETKEYBOARDDELAY,
+    SPI_GETKEYBOARDSPEED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
-use crate::win32::remappage_touches::{Bouton, Decision, Moteur, Regle, Sortie, Touche};
+use crate::win32::remappage_touches::{delai_systeme, intervalle_systeme, Bouton, Decision, Moteur, Regle, Sortie, Touche};
 
 /// Signe de nos envois (`dwExtraInfo`) : « NDRM ».
 pub const MARQUE: usize = 0x4E44_524D;
@@ -87,7 +90,15 @@ static CAPTURE_A_AVALER: AtomicU32 = AtomicU32::new(0);
 static SECOURS: AtomicBool = AtomicBool::new(false);
 static ORDRES: Mutex<Vec<Ordre>> = Mutex::new(Vec::new());
 
+/// Le pas de la minuterie des répétitions (ms). Windows l'arrondit à son tic (~15 ms) : la rafale
+/// la plus rapide tient donc autour de 60 par seconde, quelle que soit la période demandée.
+const PAS_MINUTERIE_MS: u32 = 10;
+
 thread_local! {
+    /// L'origine des dates du moteur.
+    static DEPART: std::time::Instant = std::time::Instant::now();
+    /// Identifiant de la minuterie armée (0 = aucune).
+    static MINUTERIE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// ⛔ Le moteur n'existe QUE sur le fil du crochet : aucun verrou à prendre dans le rappel.
     static MOTEUR: RefCell<Moteur> = RefCell::new(Moteur::nouveau());
 }
@@ -101,6 +112,8 @@ pub fn coder(touche: Touche) -> u32 {
         Touche::Souris(Bouton::Milieu) => 2 << 16,
         Touche::Souris(Bouton::X1) => (2 << 16) | 1,
         Touche::Souris(Bouton::X2) => (2 << 16) | 2,
+        Touche::Souris(Bouton::Gauche) => (2 << 16) | 3,
+        Touche::Souris(Bouton::Droit) => (2 << 16) | 4,
     }
 }
 
@@ -111,6 +124,8 @@ pub fn decoder(code: u32) -> Option<Touche> {
         (2, 0) => Some(Touche::Souris(Bouton::Milieu)),
         (2, 1) => Some(Touche::Souris(Bouton::X1)),
         (2, 2) => Some(Touche::Souris(Bouton::X2)),
+        (2, 3) => Some(Touche::Souris(Bouton::Gauche)),
+        (2, 4) => Some(Touche::Souris(Bouton::Droit)),
         _ => None,
     }
 }
@@ -140,17 +155,39 @@ pub fn touche_du_clavier(vk: u32) -> Option<Touche> {
     (1..=0xFE).contains(&vk).then_some(Touche::Clavier(vk as u16))
 }
 
-/// Un événement de la souris : `Some((bouton, enfoncé))` pour milieu, X1 et X2 — gauche, droit et
-/// molette (rotation) ne sont jamais traduits, donc jamais touchés.
+/// Un événement de la souris : `Some((bouton, enfoncé))` pour gauche, droit, milieu, X1 et X2 — la
+/// molette (rotation) et les déplacements ne sont jamais traduits. ⛔ Gauche et droit n'arrivent au
+/// moteur que pour qu'il les refuse ou les remappe DANS un programme choisi (`Regle::verifier`) :
+/// sans règle de clic, ils passent intacts.
 pub fn bouton_de_souris(message: u32, mouse_data: u32) -> Option<(Touche, bool)> {
     let x = if (mouse_data >> 16) as u16 == XBUTTON1 { Bouton::X1 } else { Bouton::X2 };
     match message {
+        WM_LBUTTONDOWN => Some((Touche::Souris(Bouton::Gauche), true)),
+        WM_LBUTTONUP => Some((Touche::Souris(Bouton::Gauche), false)),
+        WM_RBUTTONDOWN => Some((Touche::Souris(Bouton::Droit), true)),
+        WM_RBUTTONUP => Some((Touche::Souris(Bouton::Droit), false)),
         WM_MBUTTONDOWN => Some((Touche::Souris(Bouton::Milieu), true)),
         WM_MBUTTONUP => Some((Touche::Souris(Bouton::Milieu), false)),
         WM_XBUTTONDOWN => Some((Touche::Souris(x), true)),
         WM_XBUTTONUP => Some((Touche::Souris(x), false)),
         _ => None,
     }
+}
+
+/// Le texte que le crochet écrit pour une décision : ⛔ jamais hors du mode `Actif` (en observation,
+/// on note sans rien écrire). PURE.
+pub fn texte_a_envoyer(mode: Mode, decision: &Decision) -> &str {
+    match mode {
+        Mode::Actif => &decision.texte,
+        Mode::Eteint | Mode::Observation => "",
+    }
+}
+
+/// Les événements d'un texte : pour chaque unité UTF-16 (un émoji en vaut deux), `(unité, relâché)`
+/// appui puis relâchement. Le texte est écrit comme du Unicode, pas par des touches : il ne dépend pas
+/// de la disposition du clavier. PURE.
+pub fn evenements_du_texte(texte: &str) -> Vec<(u16, bool)> {
+    texte.encode_utf16().flat_map(|unite| [(unite, false), (unite, true)]).collect()
 }
 
 /// Ce que le crochet FAIT d'une décision du moteur, selon le mode : `(avaler, à envoyer)`.
@@ -204,6 +241,10 @@ fn entree(envoi: Envoi) -> INPUT {
         }
         Envoi::Souris { bouton, bas } => {
             let (flags, donnees) = match (bouton, bas) {
+                (Bouton::Gauche, true) => (MOUSEEVENTF_LEFTDOWN, 0),
+                (Bouton::Gauche, false) => (MOUSEEVENTF_LEFTUP, 0),
+                (Bouton::Droit, true) => (MOUSEEVENTF_RIGHTDOWN, 0),
+                (Bouton::Droit, false) => (MOUSEEVENTF_RIGHTUP, 0),
                 (Bouton::Milieu, true) => (MOUSEEVENTF_MIDDLEDOWN, 0),
                 (Bouton::Milieu, false) => (MOUSEEVENTF_MIDDLEUP, 0),
                 (Bouton::X1, true) => (MOUSEEVENTF_XDOWN, u32::from(XBUTTON1)),
@@ -218,6 +259,32 @@ fn entree(envoi: Envoi) -> INPUT {
                 },
             }
         }
+    }
+}
+
+fn entree_unicode((unite, relache): (u16, bool)) -> INPUT {
+    let mut flags = KEYEVENTF_UNICODE;
+    if relache {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unite, dwFlags: flags, time: 0, dwExtraInfo: MARQUE },
+        },
+    }
+}
+
+/// Écrit `texte` (rien si vide) en une seule rafale d'envoi : les caractères restent dans l'ordre.
+fn envoyer_texte(texte: &str) {
+    if texte.is_empty() {
+        return;
+    }
+    let entrees: Vec<INPUT> = evenements_du_texte(texte).into_iter().map(entree_unicode).collect();
+    // SAFETY : le tableau vit pendant l'appel ; la taille est celle de `INPUT`.
+    let envoyes = unsafe { SendInput(&entrees, std::mem::size_of::<INPUT>() as i32) };
+    if (envoyes as usize) != entrees.len() {
+        crate::diag!("[touches] SendInput (texte) : {envoyes} sur {}", entrees.len());
     }
 }
 
@@ -279,11 +346,14 @@ fn demarrer() {
         if clavier.is_err() || souris.is_err() {
             crate::diag!("[touches] crochet impossible : clavier {clavier:?}, souris {souris:?}");
         }
+        poser_la_cadence();
         lire_les_ordres();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             if msg.message == WM_ORDRES {
                 lire_les_ordres();
+            } else if msg.message == WM_TIMER {
+                au_tic();
             }
         }
         if let Ok(c) = clavier {
@@ -296,6 +366,58 @@ fn demarrer() {
     if let Err(e) = lance {
         crate::diag!("[touches] fil impossible : {e}");
     }
+}
+
+/// Les millisecondes écoulées depuis le départ du fil.
+fn maintenant_ms() -> u64 {
+    DEPART.with(|d| d.elapsed().as_millis() as u64)
+}
+
+/// Lit le délai et la cadence de répétition du clavier dans Windows et les donne au moteur.
+fn poser_la_cadence() {
+    let (mut delai, mut vitesse) = (1u32, 31u32);
+    // SAFETY : `delai` et `vitesse` vivent pendant l'appel et ont la taille d'un `u32` attendue.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETKEYBOARDDELAY,
+            0,
+            Some(&mut delai as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+        let _ = SystemParametersInfoW(
+            SPI_GETKEYBOARDSPEED,
+            0,
+            Some(&mut vitesse as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    MOTEUR.with(|m| m.borrow_mut().definir_cadence(delai_systeme(delai), intervalle_systeme(vitesse)));
+}
+
+/// Arme la minuterie tant qu'une source tenue attend une répétition, la coupe sinon : un fil au
+/// repos ne se réveille pas pour rien.
+fn ajuster_la_minuterie() {
+    let voulue = MOTEUR.with(|m| m.borrow().a_des_repetitions());
+    let actuelle = MINUTERIE.with(|t| t.get());
+    // SAFETY : minuterie de fil (sans fenêtre), créée et détruite sur CE fil.
+    unsafe {
+        if voulue && actuelle == 0 {
+            MINUTERIE.with(|t| t.set(SetTimer(None, 0, PAS_MINUTERIE_MS, None)));
+        } else if !voulue && actuelle != 0 {
+            let _ = KillTimer(None, actuelle);
+            MINUTERIE.with(|t| t.set(0));
+        }
+    }
+}
+
+/// Un tic de la minuterie : les répétitions dues, envoyées seulement en mode `Actif`.
+fn au_tic() {
+    lire_les_ordres();
+    let sorties = MOTEUR.with(|m| m.borrow_mut().tic(maintenant_ms()));
+    if mode() == Mode::Actif {
+        envoyer(&sorties);
+    }
+    ajuster_la_minuterie();
 }
 
 /// Applique les ordres en attente. Appelée sur le fil du crochet, hors rappel, ET en tête de
@@ -323,6 +445,7 @@ fn lire_les_ordres() {
             }
         }
     }
+    ajuster_la_minuterie();
 }
 
 /// Ce qu'un changement de mode demande : `(relâcher ce qui est tenu, rallumer le moteur)`. PURE.
@@ -412,7 +535,8 @@ fn journaliser(message: &str) {
 fn traiter(touche: Touche, bas: bool) -> bool {
     lire_les_ordres();
     // ⭐ La capture passe AVANT le moteur : la touche prise n'est ni remappée ni comptée.
-    if bas && CAPTURE_ARMEE.swap(false, Ordering::SeqCst) {
+    // ⛔ Jamais un clic gauche/droit : ce sont ceux de la page elle-même (« Annuler », un autre champ…).
+    if bas && !touche.est_clic_principal() && CAPTURE_ARMEE.swap(false, Ordering::SeqCst) {
         CAPTURE_PRISE.store(coder(touche), Ordering::SeqCst);
         CAPTURE_A_AVALER.store(coder(touche), Ordering::SeqCst);
         return true;
@@ -424,23 +548,34 @@ fn traiter(touche: Touche, bas: bool) -> bool {
     if mode == Mode::Eteint {
         return false;
     }
+    // ⭐ Le programme au premier plan, SEULEMENT si une règle en dépend (gardé tant que la fenêtre
+    // ne change pas : voir `remappage_programme`).
+    if MOTEUR.with(|m| m.borrow().a_des_portees()) {
+        let programme = crate::win32::remappage_programme::au_premier_plan();
+        MOTEUR.with(|m| m.borrow_mut().definir_programme(&programme));
+    }
+    MOTEUR.with(|m| m.borrow_mut().definir_temps(maintenant_ms()));
     let decision = MOTEUR.with(|m| m.borrow_mut().evenement(touche, bas));
+    ajuster_la_minuterie();
     if decision.secours {
         SECOURS.store(true, Ordering::SeqCst);
         MODE.store(Mode::Eteint as u8, Ordering::SeqCst);
         ENVOYAIT.store(false, Ordering::SeqCst);
         journaliser("COMBINAISON DE SECOURS : remappage coupé");
     }
-    if mode == Mode::Observation && (decision.avaler || !decision.sorties.is_empty()) {
+    if mode == Mode::Observation && (decision.avaler || !decision.sorties.is_empty() || !decision.texte.is_empty()) {
         journaliser(&format!(
-            "observation : {} {} → avalerait={} enverrait={:?}",
+            "observation : {} {} → avalerait={} enverrait={:?} texte={:?}",
             touche.nom(),
             if bas { "bas" } else { "haut" },
             decision.avaler,
-            decision.sorties.iter().map(|s| format!("{}{}", s.touche.nom(), if s.bas { "↓" } else { "↑" })).collect::<Vec<_>>()
+            decision.sorties.iter().map(|s| format!("{}{}", s.touche.nom(), if s.bas { "↓" } else { "↑" })).collect::<Vec<_>>(),
+            decision.texte
         ));
     }
     let (avaler, sorties) = appliquer(mode, &decision);
+    // Le texte d'abord (« écris ceci, puis appuie sur Entrée ») : les touches suivent.
+    envoyer_texte(texte_a_envoyer(mode, &decision));
     envoyer(&sorties);
     avaler
 }
@@ -502,6 +637,7 @@ mod tests {
             avaler: true,
             sorties: lire_combinaison("Ctrl").unwrap().into_iter().map(|touche| Sortie { touche, bas: true }).collect(),
             secours: false,
+            ..Decision::default()
         }
     }
 
@@ -516,13 +652,28 @@ mod tests {
     }
 
     #[test]
+    fn un_texte_s_ecrit_en_unicode_et_jamais_hors_du_mode_actif() {
+        // « é » : une unité ; « 😀 » : deux unités (paire de substitution) ; chaque unité, appui puis relâchement.
+        assert_eq!(evenements_du_texte("é"), vec![(0xE9, false), (0xE9, true)]);
+        assert_eq!(evenements_du_texte("😀").len(), 4);
+        assert_eq!(evenements_du_texte("😀")[0].0, 0xD83D);
+        assert!(evenements_du_texte("").is_empty());
+        let d = Decision { texte: "ツ".to_string(), ..Decision::default() };
+        assert_eq!(texte_a_envoyer(Mode::Actif, &d), "ツ");
+        assert_eq!(texte_a_envoyer(Mode::Observation, &d), "");
+        assert_eq!(texte_a_envoyer(Mode::Eteint, &d), "");
+    }
+
+    #[test]
     fn seuls_milieu_x1_et_x2_sont_traduits() {
         assert_eq!(bouton_de_souris(WM_MBUTTONDOWN, 0), Some((Touche::Souris(Bouton::Milieu), true)));
         assert_eq!(bouton_de_souris(WM_MBUTTONUP, 0), Some((Touche::Souris(Bouton::Milieu), false)));
         assert_eq!(bouton_de_souris(WM_XBUTTONDOWN, 1 << 16), Some((Touche::Souris(Bouton::X1), true)));
         assert_eq!(bouton_de_souris(WM_XBUTTONUP, 2 << 16), Some((Touche::Souris(Bouton::X2), false)));
-        // WM_LBUTTONDOWN (0x201), WM_RBUTTONDOWN (0x204), WM_MOUSEMOVE (0x200), WM_MOUSEWHEEL (0x20A)
-        for autre in [0x201, 0x202, 0x204, 0x205, 0x200, 0x20A, 0x20E] {
+        assert_eq!(bouton_de_souris(WM_LBUTTONDOWN, 0), Some((Touche::Souris(Bouton::Gauche), true)));
+        assert_eq!(bouton_de_souris(WM_RBUTTONUP, 0), Some((Touche::Souris(Bouton::Droit), false)));
+        // WM_MOUSEMOVE (0x200), WM_MOUSEWHEEL (0x20A), WM_MOUSEHWHEEL (0x20E)
+        for autre in [0x200, 0x20A, 0x20E] {
             assert_eq!(bouton_de_souris(autre, 0), None, "{autre:#x}");
         }
     }
@@ -599,7 +750,7 @@ mod tests {
 
     #[test]
     fn le_codage_des_touches_fait_l_aller_retour() {
-        for nom in ["A", "F13", "RCtrl", "Échap", "X1", "X2", "Milieu", "VK3F"] {
+        for nom in ["A", "F13", "RCtrl", "Échap", "X1", "X2", "Milieu", "ClicGauche", "ClicDroit", "VK3F"] {
             let t = k(nom);
             assert_ne!(coder(t), 0, "{nom}");
             assert_eq!(decoder(coder(t)), Some(t), "{nom}");

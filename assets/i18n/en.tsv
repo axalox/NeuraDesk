@@ -4552,3 +4552,56 @@ Appuyez sur une touche… (annuler)	Press a key… (cancel)
 Quand j'appuie sur	When I press
 Produire	Produce
 Ajouter la règle	Add the rule
+S'applique	Applies
+Partout	Everywhere
+Seulement dans…	Only in…
+Partout sauf dans…	Everywhere except in…
+Actualiser la liste	Refresh the list
+Bouton tenu	Held button
+Maintien (répète)	Hold (repeats)
+Une seule fois	Once
+Rafale 10/s	Burst 10/s
+Rafale 20/s	Burst 20/s
+Rafale 30/s	Burst 30/s
+Rafale max (≈60/s)	Burst max (≈60/s)
+Puis, bouton tenu	Then, held button
+vide = répéter la dernière touche	empty = repeat the last key
+Tant que vous gardez le bouton enfoncé, les touches de la cible restent tenues (X1 → Alt+Tab garde Alt). « Puis, bouton tenu » choisit ce qui s'envoie en gardant le bouton (après le délai du clavier) : vide, la dernière touche se répète ; rempli, cela s'ajoute à l'appui (X1 → A puis B donne « a » puis « bbbb… »). Maintien : répété comme au clavier. Rafale : tapé à toute vitesse, boutons de souris compris. Relâcher le bouton arrête tout.	While you keep the button down, the target keys stay held (X1 → Alt+Tab keeps Alt down). “Then, held button” chooses what is sent while held (after the keyboard delay): empty, the last key repeats; filled, it is added to the press (X1 → A then B gives “a” then “bbbb…”). Hold: repeated like a keyboard. Burst: tapped at full speed, mouse buttons included. Releasing the button stops everything.
+Choisir dans la liste ▾	Choose from the list ▾
+Choisir dans la liste ▴	Choose from the list ▴
+Aucun programme avec une fenêtre ouverte trouvé.	No program with an open window found.
+La liste montre les programmes qui ont une fenêtre ouverte ; vous pouvez aussi taper le nom d'un programme pas encore lancé. Si le programme du premier plan est inconnu (fenêtre lancée en administrateur), seules les règles « partout » s'appliquent.	The list shows programs that have an open window; you can also type the name of a program that is not running yet. If the foreground program is unknown (window run as administrator), only the “everywhere” rules apply.
+Clics de souris : tapez ClicGauche ou ClicDroit dans « Quand j'appuie sur », « Produire » ou « Puis, bouton tenu » (ils ne se capturent pas : ce sont vos propres clics). Ils ne sont permis qu'avec « Seulement dans… » et jamais dans NeuraDesk.	Mouse clicks: type ClicGauche or ClicDroit in “When I press”, “Produce” or “Then, held button” (they cannot be captured: they are your own clicks). They are only allowed with “Only in…” and never in NeuraDesk.
+En cours de modification	Being edited
+Enregistrer la modification	Save the change
+Annuler la modification	Cancel the change
+Écrire le texte	Type the text
+« Écrire le texte » tape des caractères spéciaux, un kaomoji ou un émoji (200 caractères au plus, sans retour à la ligne) une fois à l'appui, avant les touches de « Produire ». Seul, il remplace « Produire ». Copiez un kaomoji depuis l'applet Kaomojis et collez-le ici.	“Type the text” types special characters, a kaomoji or an emoji (200 characters at most, no line break) once on press, before the keys of “Produce”. Alone, it replaces “Produce”. Copy a kaomoji from the Kaomojis applet and paste it here.
+Séquence	Sequence
+Recommencer tant que tenu	Repeat while held
+● Recommencer tant que tenu	● Repeat while held
+« Séquence » joue des étapes, une par ligne (ou séparées par « ; ») : une touche ou combinaison tapée (Ctrl+C), tenue un temps donné (A:80 = tenue 80 ms) ou une pause (attendre:200 = 200 ms entre deux touches). De 1 ms à 60 s, 60 étapes au plus ; la précision est d'environ 15 ms. Elle remplace « Produire » et « Puis, bouton tenu ». Sans « Recommencer », elle va jusqu'au bout même si vous lâchez le bouton ; avec, elle recommence tant que vous le tenez et s'arrête dès que vous le lâchez.	“Sequence” plays steps, one per line (or separated by “;”): a key or combination tapped (Ctrl+C), held for a given time (A:80 = held 80 ms) or a pause (attendre:200 = 200 ms between two keys). From 1 ms to 60 s, 60 steps at most; accuracy is about 15 ms. It replaces “Produce” and “Then, held button”. Without “Repeat”, it runs to the end even if you release the button; with it, it restarts while you hold the button and stops as soon as you release it.
+Séquences : syntaxe et exemples	Sequences: syntax and examples
+Chaque étape de la zone « Séquence » est l'une des formes ci-dessous. Les exemples sont à recopier tels quels, une étape par ligne.	Each step in the “Sequence” area is one of the forms below. Copy the examples as they are, one step per line.
+Les formes d'une étape	The forms of a step
+Exemples complets	Complete examples
+À savoir	Good to know
+Syntaxe et exemples ▾	Syntax and examples ▾
+Syntaxe et exemples ▴	Syntax and examples ▴
+Une touche, ou une combinaison appuyée ensemble, tapée : pressée puis relâchée aussitôt (la combinaison se relâche dans l'ordre inverse).	A key, or a combination pressed together, tapped: pressed then released at once (a combination is released in reverse order).
+Une touche tenue un temps donné, en millisecondes : « touche:durée ». C'est le timer d'appui ; avec une combinaison, toutes ses touches sont tenues ensemble.	A key held for a given time, in milliseconds: “key:duration”. This is the press timer; with a combination, all its keys are held together.
+Une pause entre deux touches : « attendre:durée » ou « @durée ».	A pause between two keys: “attendre:duration” or “@duration”.
+Les boutons de la souris s'écrivent comme des touches (Milieu, X1, X2 ; ClicGauche et ClicDroit seulement dans un programme choisi).	Mouse buttons are written like keys (Milieu, X1, X2; ClicGauche and ClicDroit only inside a chosen program).
+Plusieurs étapes : une par ligne, ou séparées par « ; » ou une virgule.	Several steps: one per line, or separated by “;” or a comma.
+Copier, passer à l'autre fenêtre, coller.	Copy, switch to the other window, paste.
+Un saut chargé : tenir Espace une seconde et demie.	A charged jump: hold Space for a second and a half.
+Un coup spécial de jeu : des directions tenues 40 ms chacune, puis un bouton.	A game special move: directions held 40 ms each, then a button.
+Un autoclic à environ 10 clics par seconde : cochez « Recommencer tant que tenu » et choisissez « Seulement dans… » un programme.	An auto-clicker at about 10 clicks per second: tick “Repeat while held” and choose “Only in…” a program.
+Faire défiler une page tant que le bouton est tenu (avec « Recommencer tant que tenu »).	Scroll a page while the button is held (with “Repeat while held”).
+Afficher le bureau, attendre une seconde, le rétablir.	Show the desktop, wait a second, restore it.
+Écrire un texte puis valider : mettez le texte dans « Écrire le texte » (il part en premier) et ceci dans la séquence.	Type a text then confirm: put the text in “Type the text” (it goes first) and this in the sequence.
+Les durées vont de 1 ms à 60 s, 60 étapes au plus. La précision est d'environ 15 ms : une pause de 5 ms dure en pratique environ 15 ms.	Durations go from 1 ms to 60 s, 60 steps at most. Accuracy is about 15 ms: a 5 ms pause actually lasts about 15 ms.
+Une étape part à chaque tic de la minuterie : deux touches tapées à la suite ne sont donc pas exactement simultanées.	One step goes out at each timer tick: two keys tapped in a row are therefore not exactly simultaneous.
+Une étape illisible refuse toute la séquence, et le message dit laquelle : jamais une séquence amputée jouée en silence.	An unreadable step rejects the whole sequence, and the message says which: never a truncated sequence played silently.
+Sans « Recommencer tant que tenu », la séquence va jusqu'au bout même si vous lâchez le bouton ; avec, elle s'arrête dès que vous le lâchez et relâche ce qu'elle tenait.	Without “Repeat while held”, the sequence runs to the end even if you release the button; with it, it stops as soon as you release it and releases whatever it held.
+Ctrl+Alt+Suppr ne peut pas être envoyé par un programme. Ctrl + Maj + Alt + Échap coupe tout, séquences comprises.	Ctrl+Alt+Delete cannot be sent by a program. Ctrl + Shift + Alt + Esc stops everything, sequences included.

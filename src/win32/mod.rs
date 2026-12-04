@@ -110,8 +110,10 @@ pub mod polices_recommandees;
 /// Le REMAPPAGE DE TOUCHES : le moteur pur, les configurations, le crochet clavier/souris bas niveau et
 /// le chef d'orchestre que pilotent l'applet et les Réglages.
 pub mod remappage_touches;
+pub mod remappage_sequence;
 pub mod remappage_configs;
 pub mod remappage_crochet;
+pub mod remappage_programme;
 pub mod remappage;
 pub mod agenda_partage;
 pub mod reseau_filaire;

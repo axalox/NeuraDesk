@@ -1850,7 +1850,34 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::win32::remappage::renommer(&percent_decode(ancien), &percent_decode(nouveau))
             }
             ["touches-supprimer", nom] => crate::win32::remappage::supprimer(&percent_decode(nom)),
-            ["touches-regle", de, vers] => crate::win32::remappage::ajouter_regle(&percent_decode(de), &percent_decode(vers)),
+            ["touches-regle", de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle] => crate::win32::remappage::ajouter_regle(
+                &percent_decode(de),
+                &percent_decode(vers),
+                &percent_decode(portee),
+                &percent_decode(programme),
+                &percent_decode(repetition),
+                &percent_decode(maintenu),
+                &percent_decode(texte),
+                &percent_decode(sequence),
+                &percent_decode(boucle),
+            ),
+            ["touches-programmes"] => crate::win32::remappage::actualiser_les_programmes(),
+            ["touches-modifier", index, de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle] => {
+                if let Ok(i) = index.parse::<usize>() {
+                    crate::win32::remappage::modifier_regle(
+                        i,
+                        &percent_decode(de),
+                        &percent_decode(vers),
+                        &percent_decode(portee),
+                        &percent_decode(programme),
+                        &percent_decode(repetition),
+                        &percent_decode(maintenu),
+                        &percent_decode(texte),
+                        &percent_decode(sequence),
+                        &percent_decode(boucle),
+                    );
+                }
+            }
             ["touches-retirer", index] => {
                 if let Ok(i) = index.parse::<usize>() {
                     crate::win32::remappage::retirer_regle(i);

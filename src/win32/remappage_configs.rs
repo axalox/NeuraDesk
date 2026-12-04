@@ -8,6 +8,30 @@
 //! [[regle]]
 //! de = "VerrMaj"
 //! vers = "Ctrl"
+//!
+//! [[regle]]          # facultatif : `dans` OU `sauf` (nom de l'exécutable)
+//! de = "F13"
+//! vers = "Ctrl+Maj+T"
+//! dans = "code.exe"
+//!
+//! [[regle]]          # facultatif : `repetition = "aucune"` OU `rafale = <ms>` (10 à 1000)
+//! de = "X2"
+//! vers = "Entrée"
+//! rafale = 40
+//!
+//! [[regle]]          # un TEXTE (kaomoji, caractères spéciaux) écrit à l'appui, sans touche
+//! de = "F13"
+//! texte = "(╯°□°)╯︵ ┻━┻"   # `vers` devient facultatif
+//!
+//! [[regle]]          # une SÉQUENCE avec temporisations (voir `remappage_sequence`)
+//! de = "F13"
+//! sequence = "Ctrl+C; attendre:200; A:80; Entrée"   # `A:80` = tenue 80 ms
+//! boucle = true      # facultatif : recommence tant que le bouton est tenu
+//!
+//! [[regle]]          # facultatif : `maintenu` = ce qu'on envoie quand on GARDE le bouton
+//! de = "X1"
+//! vers = "A"         # à l'appui
+//! maintenu = "B"     # puis, tenu : B (répétée, ou en rafale selon `rafale`)
 //! ```
 //!
 //! La configuration ACTIVE est retenue dans `touches_active.txt`. Les fonctions qui touchent au
@@ -22,7 +46,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::win32::remappage_touches::{ecrire_combinaison, lire_combinaison, Regle, Touche};
+use crate::win32::remappage_sequence::{ecrire_sequence, lire_sequence};
+use crate::win32::remappage_touches::{ecrire_combinaison, lire_combinaison, Portee, Regle, Repetition, Touche};
 
 /// Le fichier de la configuration active (dans le dossier de configuration, pas dans `touches\`).
 const FICHIER_ACTIVE: &str = "touches_active.txt";
@@ -67,8 +92,8 @@ pub fn analyser(texte: &str, defaut: &str) -> Result<Configuration, String> {
             continue;
         }
         match lire_regle(ligne) {
-            Ok(r) if config.regles.iter().any(|x| x.de == r.de) => {
-                config.ecartees.push(format!("règle {} : « {} » a déjà une règle", i + 1, r.de.nom()));
+            Ok(r) if config.regles.iter().any(|x| x.de == r.de && x.portee == r.portee) => {
+                config.ecartees.push(format!("règle {} : « {} » a déjà une règle ici", i + 1, r.de.nom()));
             }
             Ok(r) => config.regles.push(r),
             Err(raison) => config.ecartees.push(format!("règle {} : {raison}", i + 1)),
@@ -80,13 +105,48 @@ pub fn analyser(texte: &str, defaut: &str) -> Result<Configuration, String> {
 fn lire_regle(v: &toml::Value) -> Result<Regle, String> {
     let champ = |cle: &str| v.get(cle).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty());
     let de_texte = champ("de").ok_or("« de » manque")?;
-    let vers_texte = champ("vers").ok_or("« vers » manque")?;
+    let texte = match v.get("texte") {
+        Some(x) => x.as_str().ok_or("« texte » doit être une chaîne")?.to_string(),
+        None => String::new(),
+    };
+    let sequence = match champ("sequence") {
+        Some(t) => lire_sequence(t).map_err(|e| format!("séquence : {e}"))?,
+        None => Vec::new(),
+    };
+    let boucle = match v.get("boucle") {
+        Some(x) => x.as_bool().ok_or("« boucle » doit valoir true ou false")?,
+        None => false,
+    };
+    if champ("vers").is_none() && texte.is_empty() && sequence.is_empty() {
+        return Err("« vers » (ou « texte », ou « sequence ») manque".to_string());
+    }
     let de = Touche::depuis_nom(de_texte).ok_or_else(|| format!("touche inconnue « {de_texte} »"))?;
-    let vers = lire_combinaison(vers_texte).ok_or_else(|| format!("cible inconnue « {vers_texte} »"))?;
+    let vers = match champ("vers") {
+        Some(t) => lire_combinaison(t).ok_or_else(|| format!("cible inconnue « {t} »"))?,
+        None => Vec::new(),
+    };
     if vers == [de] {
         return Err(format!("« {de_texte} » vers elle-même ne fait rien"));
     }
-    Ok(Regle { de, vers })
+    let portee = Portee::lire(champ("dans"), champ("sauf"))?;
+    let repetition = match (champ("repetition"), v.get("rafale")) {
+        (_, Some(ms)) => {
+            let ms = ms.as_integer().ok_or("« rafale » doit être un nombre de millisecondes")?;
+            if champ("repetition").is_some_and(|r| !r.eq_ignore_ascii_case("rafale")) {
+                return Err("« repetition » et « rafale » ensemble n'ont pas de sens".to_string());
+            }
+            Repetition::lire(&format!("rafale:{ms}"))?
+        }
+        (Some(r), None) => Repetition::lire(r)?,
+        (None, None) => Repetition::default(),
+    };
+    let maintenu = match champ("maintenu") {
+        Some(texte) => lire_combinaison(texte).ok_or_else(|| format!("maintenu inconnu « {texte} »"))?,
+        None => Vec::new(),
+    };
+    let regle = Regle { de, vers, portee, repetition, maintenu, texte, sequence, boucle };
+    regle.verifier()?;
+    Ok(regle)
 }
 
 /// Écrit une configuration. ⚠️ À la main, pas par `toml::to_string` : le tableau de tables serait
@@ -94,11 +154,32 @@ fn lire_regle(v: &toml::Value) -> Result<Regle, String> {
 pub fn serialiser(config: &Configuration) -> String {
     let mut s = format!("nom = {}\n", toml::Value::String(config.nom.clone()));
     for r in &config.regles {
-        s.push_str(&format!(
-            "\n[[regle]]\nde = {}\nvers = {}\n",
-            toml::Value::String(r.de.nom()),
-            toml::Value::String(ecrire_combinaison(&r.vers))
-        ));
+        s.push_str(&format!("\n[[regle]]\nde = {}\n", toml::Value::String(r.de.nom())));
+        if !r.vers.is_empty() {
+            s.push_str(&format!("vers = {}\n", toml::Value::String(ecrire_combinaison(&r.vers))));
+        }
+        if !r.texte.is_empty() {
+            s.push_str(&format!("texte = {}\n", toml::Value::String(r.texte.clone())));
+        }
+        if !r.sequence.is_empty() {
+            s.push_str(&format!("sequence = {}\n", toml::Value::String(ecrire_sequence(&r.sequence))));
+            if r.boucle {
+                s.push_str("boucle = true\n");
+            }
+        }
+        if !r.maintenu.is_empty() {
+            s.push_str(&format!("maintenu = {}\n", toml::Value::String(ecrire_combinaison(&r.maintenu))));
+        }
+        match r.repetition {
+            Repetition::Maintien => {}
+            Repetition::Aucune => s.push_str("repetition = \"aucune\"\n"),
+            Repetition::Rafale(ms) => s.push_str(&format!("rafale = {ms}\n")),
+        }
+        match &r.portee {
+            Portee::Partout => {}
+            Portee::Dans(p) => s.push_str(&format!("dans = {}\n", toml::Value::String(p.clone()))),
+            Portee::Sauf(p) => s.push_str(&format!("sauf = {}\n", toml::Value::String(p.clone()))),
+        }
     }
     s
 }
@@ -192,7 +273,79 @@ mod tests {
     use crate::win32::remappage_touches::lire_combinaison;
 
     fn regle(de: &str, vers: &str) -> Regle {
-        Regle { de: Touche::depuis_nom(de).unwrap(), vers: lire_combinaison(vers).unwrap() }
+        Regle::partout(Touche::depuis_nom(de).unwrap(), lire_combinaison(vers).unwrap())
+    }
+
+    #[test]
+    fn un_texte_s_ecrit_et_se_relit_avec_ses_caracteres_speciaux() {
+        let mut c = Configuration { nom: "T".into(), ..Default::default() };
+        for (de, texte) in [("F13", "¯\\_(ツ)_/¯"), ("F14", "  (╯°□°)╯︵ ┻━┻ \"guillemets\" 😀")] {
+            c.regles.push(Regle { vers: Vec::new(), texte: texte.to_string(), ..regle(de, "A") });
+        }
+        c.regles.push(Regle { texte: "ok".into(), ..regle("F15", "Ctrl+V") });
+        let relue = analyser(&serialiser(&c), "T").unwrap();
+        assert_eq!(relue.regles, c.regles, "{}", serialiser(&c));
+        assert!(relue.ecartees.is_empty());
+        let mauvais = "[[regle]]\nde = \"F13\"\n\n[[regle]]\nde = \"F14\"\ntexte = \"a\\nb\"\n\n[[regle]]\nde = \"F15\"\ntexte = 3\n";
+        let c = analyser(mauvais, "T").unwrap();
+        assert!(c.regles.is_empty() && c.ecartees.len() == 3, "{:?}", c.ecartees);
+    }
+
+    #[test]
+    fn une_sequence_s_ecrit_et_se_relit_et_une_etape_illisible_ecarte_la_regle() {
+        let mut c = Configuration { nom: "S".into(), ..Default::default() };
+        c.regles.push(Regle { vers: Vec::new(), sequence: lire_sequence("Ctrl+C; attendre:200; A:80").unwrap(), boucle: true, ..regle("F13", "A") });
+        c.regles.push(Regle { vers: Vec::new(), sequence: lire_sequence("B").unwrap(), ..regle("F14", "A") });
+        let texte = serialiser(&c);
+        assert!(texte.contains("boucle = true") && texte.contains("A:80"), "{texte}");
+        assert_eq!(analyser(&texte, "S").unwrap().regles, c.regles);
+        let mauvais = "[[regle]]\nde = \"F13\"\nsequence = \"A; Inconnue\"\n\n[[regle]]\nde = \"F14\"\nsequence = \"A:0\"\n\n[[regle]]\nde = \"F15\"\nvers = \"B\"\nsequence = \"A\"\n\n[[regle]]\nde = \"F16\"\nvers = \"B\"\nboucle = true\n";
+        let c = analyser(mauvais, "S").unwrap();
+        assert!(c.regles.is_empty() && c.ecartees.len() == 4, "{:?}", c.ecartees);
+    }
+
+    #[test]
+    fn le_maintien_s_ecrit_et_se_relit_et_un_nom_inconnu_ecarte_la_regle() {
+        let mut c = Configuration { nom: "M".into(), ..Default::default() };
+        c.regles.push(Regle { maintenu: lire_combinaison("Ctrl+V").unwrap(), repetition: Repetition::Rafale(40), ..regle("X1", "A") });
+        c.regles.push(regle("X2", "Tab"));
+        let texte = serialiser(&c);
+        assert!(texte.contains("maintenu = ") && texte.contains("Ctrl+V"), "{texte}");
+        assert_eq!(analyser(&texte, "M").unwrap().regles, c.regles);
+        let mauvais = "[[regle]]\nde = \"A\"\nvers = \"B\"\nmaintenu = \"Ctrl+Inconnue\"\n";
+        let c = analyser(mauvais, "M").unwrap();
+        assert!(c.regles.is_empty() && c.ecartees.len() == 1);
+    }
+
+    #[test]
+    fn la_repetition_s_ecrit_et_se_relit_et_une_valeur_folle_ecarte_la_regle() {
+        let mut c = Configuration { nom: "R".into(), ..Default::default() };
+        c.regles.push(Regle { repetition: Repetition::Rafale(40), ..regle("X2", "Entrée") });
+        c.regles.push(Regle { repetition: Repetition::Aucune, ..regle("X1", "Tab") });
+        c.regles.push(regle("F13", "Ctrl"));
+        let texte = serialiser(&c);
+        assert!(texte.contains("rafale = 40") && texte.contains("repetition = \"aucune\""));
+        assert_eq!(analyser(&texte, "R").unwrap().regles, c.regles);
+        for mauvais in ["rafale = 5", "rafale = 100000", "rafale = \"vite\"", "repetition = \"turbo\"", "repetition = \"aucune\"\nrafale = 40"] {
+            let t = format!("[[regle]]\nde = \"A\"\nvers = \"B\"\n{mauvais}\n");
+            let c = analyser(&t, "R").unwrap();
+            assert!(c.regles.is_empty() && c.ecartees.len() == 1, "{mauvais}");
+        }
+    }
+
+    #[test]
+    fn la_portee_s_ecrit_et_se_relit_et_une_portee_invalide_ecarte_la_regle() {
+        let mut c = Configuration { nom: "P".into(), ..Default::default() };
+        c.regles.push(regle("F13", "Ctrl"));
+        c.regles.push(Regle { portee: Portee::Dans("code.exe".into()), ..regle("F13", "Alt") });
+        c.regles.push(Regle { portee: Portee::Sauf("jeu.exe".into()), ..regle("F14", "Maj") });
+        let relu = analyser(&serialiser(&c), "P").unwrap();
+        assert_eq!(relu.regles, c.regles, "même touche, portées différentes : trois règles");
+        assert!(relu.ecartees.is_empty());
+        let texte = "[[regle]]\nde = \"A\"\nvers = \"B\"\ndans = \"x.exe\"\nsauf = \"y.exe\"\n\n[[regle]]\nde = \"A\"\nvers = \"B\"\ndans = \"a:b\"\n";
+        let c = analyser(texte, "P").unwrap();
+        assert!(c.regles.is_empty());
+        assert_eq!(c.ecartees.len(), 2);
     }
 
     /// Un dossier temporaire PROPRE À CE TEST (les tests tournent en parallèle).
@@ -263,9 +416,14 @@ vers = "B"
     }
 
     #[test]
-    fn les_boutons_gauche_et_droit_ne_sont_jamais_une_source() {
-        let c = analyser("[[regle]]\nde = \"ClicGauche\"\nvers = \"A\"\n[[regle]]\nde = \"RButton\"\nvers = \"A\"\n", "x").unwrap();
-        assert!(c.regles.is_empty() && c.ecartees.len() == 2);
+    fn les_clics_gauche_et_droit_ne_sont_acceptes_que_dans_un_programme_choisi() {
+        let refuses = "[[regle]]\nde = \"ClicGauche\"\nvers = \"A\"\n\n[[regle]]\nde = \"RButton\"\nvers = \"A\"\nsauf = \"jeu.exe\"\n\n[[regle]]\nde = \"X1\"\nvers = \"ClicDroit\"\n\n[[regle]]\nde = \"ClicGauche\"\nvers = \"A\"\ndans = \"neuradesk.exe\"\n";
+        let c = analyser(refuses, "x").unwrap();
+        assert!(c.regles.is_empty() && c.ecartees.len() == 4, "{:?}", c.ecartees);
+        let permis = "[[regle]]\nde = \"ClicGauche\"\nvers = \"X1\"\ndans = \"jeu.exe\"\nrafale = 30\n";
+        let c = analyser(permis, "x").unwrap();
+        assert_eq!(c.regles.len(), 1, "{:?}", c.ecartees);
+        assert_eq!(analyser(&serialiser(&c), "x").unwrap().regles, c.regles);
     }
 
     #[test]
