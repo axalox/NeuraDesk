@@ -61,6 +61,7 @@ ICONES = [
     ("agenda", "calendar-star"),
     ("lecture_voix", "message-dots"),
     ("batterie", "battery-half"),
+    ("remappage", "keyboard"),
 ]
 
 

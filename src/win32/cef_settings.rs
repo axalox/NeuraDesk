@@ -1837,6 +1837,28 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 }
             }
             ["tts-annuler"] => crate::win32::tts_installation::annuler(),
+            // ---- LE REMAPPAGE DE TOUCHES (voir `win32::remappage`) : ⛔ aucun nom venu de la page
+            // n'est un chemin (`remappage_configs::ficher`), et la capture refuse tout destinataire
+            // autre que `de`/`vers`.
+            ["touches-mode", m] => {
+                crate::win32::remappage::choisir_mode(crate::win32::remappage::mode_depuis_texte(&percent_decode(m)))
+            }
+            ["touches-config", nom] => crate::win32::remappage::choisir_config(&percent_decode(nom)),
+            ["touches-creer", nom] => crate::win32::remappage::creer(&percent_decode(nom)),
+            ["touches-dupliquer", nom] => crate::win32::remappage::dupliquer(&percent_decode(nom)),
+            ["touches-renommer", ancien, nouveau] => {
+                crate::win32::remappage::renommer(&percent_decode(ancien), &percent_decode(nouveau))
+            }
+            ["touches-supprimer", nom] => crate::win32::remappage::supprimer(&percent_decode(nom)),
+            ["touches-regle", de, vers] => crate::win32::remappage::ajouter_regle(&percent_decode(de), &percent_decode(vers)),
+            ["touches-retirer", index] => {
+                if let Ok(i) = index.parse::<usize>() {
+                    crate::win32::remappage::retirer_regle(i);
+                }
+            }
+            ["touches-capturer", pour] => crate::win32::remappage::capturer(pour),
+            ["touches-capture-annuler"] => crate::win32::remappage::annuler_capture(),
+            ["touches-capture-lue"] => crate::win32::remappage::capture_lue(),
             // ---- LES CHOIX DE LA LECTURE (voir `win32::lecture_voix`) : ⛔ chaque identifiant venu
             // de la page est VÉRIFIÉ (catalogue, voix installée, sortie connue) avant d'être écrit.
             ["tts-voix", langue, id] => crate::win32::lecture_voix::choisir_voix(&percent_decode(langue), &percent_decode(id)),
@@ -5211,6 +5233,7 @@ fn push_state(refs: &mut SettingsRefs) {
                 "dns": refs.features.dns,
                 "agenda": refs.features.agenda,
                 "lecture_voix": refs.features.lecture_voix,
+                "remappage_touches": refs.features.remappage_touches,
                 "batterie": refs.features.batterie,
                 "display_settings": refs.features.display_settings,
                 "optional_features": refs.features.optional_features,
@@ -5982,6 +6005,8 @@ fn etat_ajoute() -> serde_json::Value {
         "lectureVoix": crate::win32::tts_installation::etat_json(),
         // Les choix de la lecture : voix par langue, repli, sorties audio, essai sonore.
         "lectureVoixChoix": crate::win32::lecture_voix::etat_json(),
+        // Le remappage de touches : configurations, règles, mode, capture (voir `win32::remappage`).
+        "touches": crate::win32::remappage::etat_json(),
         // L'harmonisation des barres d'un thème : la case, les trois valeurs et
         // leurs bornes (la page ne les recopie pas) — voir `win32::harmonie_barres`.
         "harmonieBarres": {
@@ -6596,6 +6621,22 @@ mod tests {
             PAGE.contains("survolFondActif: state.survolFondActif"),
             "la case n'est pas dans `computeStructureKey` : cocher ne ferait pas apparaître ses réglages"
         );
+    }
+
+    /// ⛔ **« INSTALLER » UNE POLICE RECOMMANDÉE DOIT REDESSINER LA PAGE** (2026-12-04 : « rien ne se
+    /// passe quand je clique » — l'installation avait lieu, la page ne bougeait pas). `render`
+    /// construit les boutons et leur état (« en cours », « installée ») ; sans l'état dans
+    /// `computeStructureKey`, la voie rapide ne les touche jamais.
+    ///
+    /// **MUTATION** : retirer `policesRecommandees` de `computeStructureKey` fait échouer ce test.
+    #[test]
+    fn l_etat_des_polices_recommandees_redessine_la_page() {
+        const PAGE: &str = include_str!("../../assets/popups/settings.html");
+        let cle = PAGE.split("function computeStructureKey").nth(1).expect("computeStructureKey introuvable");
+        let cle = cle.split("\n    }\n").next().unwrap_or("");
+        assert!(cle.contains("state.policesRecommandees"), "l'état des polices recommandées n'est pas dans la clé de structure");
+        assert!(cle.contains("state.policeTerminal"), "la police choisie n'est pas dans la clé de structure");
+        assert!(cle.contains("catalog.polices"), "la liste des polices installées n'est pas dans la clé de structure");
     }
 
     /// ⭐ **LA PRESSION SUR LE PROCESSEUR ET LE GPU EST CÂBLÉE DES DEUX CÔTÉS** —

@@ -144,6 +144,8 @@ pub(crate) const AGENDA_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/agen
 pub(crate) const BATTERIE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/batterie.png");
 /// La lecture à voix haute (voir `win32::lecture_voix`) : `message-dots` d'Energy Icons (MIT).
 pub(crate) const LECTURE_VOIX_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/lecture_voix.png");
+/// Le remappage de touches (voir `win32::remappage`) : `keyboard` d'Energy Icons (MIT).
+pub(crate) const REMAPPAGE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/remappage.png");
 /// Icône « minuteur » — comptes à rebours et alarmes (voir `win32::minuteur`).
 /// RASTÉRISÉE depuis Keyline Icons (MIT), comme la capture d'écran (voir
 /// `TopbarIcons/SOURCE.md`).

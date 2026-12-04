@@ -91,6 +91,7 @@ EMOJI = [
     ("agenda", "Tear-off calendar"),
     ("lecture_voix", "Speech balloon"),
     ("batterie", "Battery"),
+    ("remappage", "Computer mouse"),
 ]
 
 

@@ -55,6 +55,10 @@ fn main() {
     // d'onnxruntime (`panic = "abort"`) ne tue jamais les barres.
     win32::tts::executer_si_demande();
 
+    // L'ESSAI DU REMAPPAGE DE TOUCHES, en observation seule (voir `win32::remappage_crochet`) :
+    // n'avale ni n'envoie rien, affiche ce que le moteur ferait, et SORT.
+    win32::remappage_crochet::executer_si_demande();
+
     // L'ANCIEN GARDE DES TOASTS (voir `win32::toast_garde`, doc de module) n'est
     // plus lancé ; un processus qui porte encore son drapeau sort aussitôt — il
     // ne doit JAMAIS atteindre la création de la fenêtre du dock.

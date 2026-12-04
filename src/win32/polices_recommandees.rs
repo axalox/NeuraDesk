@@ -1,5 +1,5 @@
 //! **PROPOSER D'INSTALLER LES POLICES DE TERMINAL RECOMMANDÉES** (Intel One Mono, JetBrains Mono,
-//! Hack, DejaVu Sans Mono, Source Code Pro, Roboto Mono, Fira Mono) quand elles manquent.
+//! Hack, DejaVu Sans Mono, Source Code Pro, Roboto Mono, Fira Mono, OpenMono) quand elles manquent.
 //!
 //! DEMANDE (2026-12-01) : « cette police [Intel One Mono] est intéressante pour les terminaux, propose
 //! à l'utilisateur de l'installer si elle n'est pas présente », puis « peux-tu faire pareil pour les
@@ -127,6 +127,20 @@ const POLICES: &[Police] = &[
         source: Source::Fichiers(&[
             ("https://raw.githubusercontent.com/mozilla/Fira/4.202/ttf/FiraMono-Regular.ttf", "8c86f2963208a353c3435e28ecb38a99ab68f14d7433ba00c1822cef9a9c1b44"),
             ("https://raw.githubusercontent.com/mozilla/Fira/4.202/ttf/FiraMono-Bold.ttf", "2a28efd740e8da1da75d40ac79f0db4f60a0f1aead0b15ca16b4694a11b45fc6"),
+        ]),
+    },
+    // OpenMono (https://github.com/anomalyco/openmono, SIL OFL 1.1, dérivée d'Iosevka), épinglée au tag
+    // v1.001 (pas à la branche `dev`). Empreintes MESURÉES le 2026-12-04. Cellule 0,600 em ; boîtes et
+    // blocs présents, braille et glyphes Powerline absents (DejaVu Sans Mono les prête dans la pile).
+    // Ligatures de code actives par défaut. Famille interne : « OpenMono ».
+    Police {
+        id: "openmono",
+        famille: "OpenMono",
+        source: Source::Fichiers(&[
+            ("https://raw.githubusercontent.com/anomalyco/openmono/v1.001/fonts/OpenMono/ttf/OpenMono-Regular.ttf", "4c3f6c78487ec5c8fce902696f6a3500cf180142288653bf03eeb3cd5d7f23ef"),
+            ("https://raw.githubusercontent.com/anomalyco/openmono/v1.001/fonts/OpenMono/ttf/OpenMono-Bold.ttf", "6435449680d059347ced35a45387fec151f28fbca37c450025cba45ec582bec3"),
+            ("https://raw.githubusercontent.com/anomalyco/openmono/v1.001/fonts/OpenMono/ttf/OpenMono-Italic.ttf", "552585911836b2c8035be74023aff32354c26bc703c401bce0d809ccb94cf80e"),
+            ("https://raw.githubusercontent.com/anomalyco/openmono/v1.001/fonts/OpenMono/ttf/OpenMono-BoldItalic.ttf", "6be1c022a595f25068e0b2eb8aecca5708b1bf2d78ae6480547d1befc807777a"),
         ]),
     },
 ];
@@ -389,7 +403,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(POLICES.len(), 7);
+        assert_eq!(POLICES.len(), 8);
     }
 
     #[test]

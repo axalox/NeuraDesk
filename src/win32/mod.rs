@@ -107,6 +107,12 @@ pub mod agenda_reglages;
 pub mod agenda_sync;
 pub mod ouvrir_agenda;
 pub mod polices_recommandees;
+/// Le REMAPPAGE DE TOUCHES : le moteur pur, les configurations, le crochet clavier/souris bas niveau et
+/// le chef d'orchestre que pilotent l'applet et les Réglages.
+pub mod remappage_touches;
+pub mod remappage_configs;
+pub mod remappage_crochet;
+pub mod remappage;
 pub mod agenda_partage;
 pub mod reseau_filaire;
 /// Les propriétés avancées du pilote d'une carte (voir `cef_dns`).

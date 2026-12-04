@@ -1049,6 +1049,12 @@ impl DockInstance {
         if let Some(instance) = &lecture_voix_instance {
             push_icon_batch(&mut batches, &textures.lecture_voix, instance, clipped_for(lecture_voix_icon_index));
         }
+        // REMAPPAGE DE TOUCHES (voir `win32::remappage`) — même règle, `+ 1`.
+        let remappage_icon_index = lecture_voix_icon_index + 1;
+        let remappage_instance = self.dock.external_glyph_instance(remappage_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &remappage_instance {
+            push_icon_batch(&mut batches, &textures.remappage, instance, clipped_for(remappage_icon_index));
+        }
         let moniteur_instance = self.dock.external_glyph_instance(moniteur_icon_index, &layout, effective_topbar_text_color);
         if let Some(instance) = &moniteur_instance {
             push_icon_batch(&mut batches, &textures.moniteur, instance, clipped_for(moniteur_icon_index));
@@ -1716,6 +1722,7 @@ pub struct DockTextures {
     pub agenda: Texture,
     pub batterie: Texture,
     pub lecture_voix: Texture,
+    pub remappage: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1747,7 +1754,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 54] = [
+    const APPLETS: [&str; 55] = [
         "alimentation",
         "terminal",
         "son",
@@ -1830,6 +1837,8 @@ mod tests {
         "batterie",
         // LECTURE À VOIX HAUTE (2026-12-03) EN FIN.
         "lecture_voix",
+        // REMAPPAGE DE TOUCHES (2026-12-04) EN FIN.
+        "remappage_touches",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1958,6 +1967,7 @@ mod tests {
             agenda: true,
             batterie: true,
             lecture_voix: true,
+            remappage_touches: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

@@ -3718,6 +3718,9 @@ pub const BATTERIE_INTEGRES: &str = "batterie_integres";
 /// **DRAPEAU DE MIGRATION DE LA LECTURE À VOIX HAUTE** (voir `win32::lecture_voix`) : posé une fois
 /// dans la barre de DROITE, après la batterie (la dernière applet d'Intégrés). Le nom porte la ZONE.
 pub const LECTURE_VOIX_INTEGRES: &str = "lecture_voix_integres";
+/// **DRAPEAU DE MIGRATION DU REMAPPAGE DE TOUCHES** (voir `win32::remappage`) : posé une fois dans la barre
+/// de DROITE, après la lecture à voix haute. Le nom porte la ZONE.
+pub const REMAPPAGE_INTEGRES: &str = "remappage_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.

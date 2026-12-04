@@ -186,6 +186,7 @@ macro_rules! jeu_couleur {
         pub const AGENDA: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/agenda.png"));
         pub const BATTERIE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/batterie.png"));
         pub const LECTURE_VOIX: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecture_voix.png"));
+        pub const REMAPPAGE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/remappage.png"));
         }
     };
 }
@@ -266,6 +267,9 @@ const BATTERIE: Icone = Icone { png: texture::BATTERIE_ICON_PNG, fluent: char::f
 /// ⭐ **LECTURE À VOIX HAUTE** — `message-dots` (Energy Icons, MIT) pour les thèmes monochromes, 🗣️ (Fluent
 /// Emoji, MIT) pour les thèmes couleur ; glyphe Segoe Fluent E8D6, distinct de tous les autres.
 const LECTURE_VOIX: Icone = Icone { png: texture::LECTURE_VOIX_ICON_PNG, fluent: char::from_u32(0xE8D6).unwrap(), fluent_couleur: fluent_couleur::LECTURE_VOIX, fluent_3d: fluent_3d::LECTURE_VOIX, energy: energy::LECTURE_VOIX };
+/// ⭐ **REMAPPAGE DE TOUCHES** — `keyboard` (Energy Icons, MIT) pour les thèmes monochromes, 🖱️ (Fluent Emoji, MIT)
+/// pour les thèmes couleur ; glyphe Segoe Fluent E92E (« Keyboard Classic »), distinct des autres.
+const REMAPPAGE: Icone = Icone { png: texture::REMAPPAGE_ICON_PNG, fluent: char::from_u32(0xE92E).unwrap(), fluent_couleur: fluent_couleur::REMAPPAGE, fluent_3d: fluent_3d::REMAPPAGE, energy: energy::REMAPPAGE };
 const PERIPHERIQUES: Icone = Icone { png: texture::DEVICE_MANAGER_ICON_PNG, fluent: '\u{EEA1}', fluent_couleur: fluent_couleur::PERIPHERIQUES, fluent_3d: fluent_3d::PERIPHERIQUES, energy: energy::PERIPHERIQUES };
 const REGLAGES_ECRAN: Icone = Icone { png: texture::DISPLAY_SETTINGS_ICON_PNG, fluent: '\u{E7F4}', fluent_couleur: fluent_couleur::REGLAGES_ECRAN, fluent_3d: fluent_3d::REGLAGES_ECRAN, energy: energy::REGLAGES_ECRAN };
 const CALCULATRICE: Icone = Icone { png: texture::CALCULATRICE_ICON_PNG, fluent: '\u{E8EF}', fluent_couleur: fluent_couleur::CALCULATRICE, fluent_3d: fluent_3d::CALCULATRICE, energy: energy::CALCULATRICE };
@@ -367,7 +371,7 @@ const MONITEUR: Icone = Icone { png: texture::MONITEUR_ICON_PNG, fluent: '\u{E9D
 
 /// Les cinquante-sept icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 58] = [
+const TOUTES: [Icone; 59] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -400,6 +404,7 @@ const TOUTES: [Icone; 58] = [
     AGENDA,
     BATTERIE,
     LECTURE_VOIX,
+    REMAPPAGE,
     REGLAGES_ECRAN,
     CALCULATRICE,
     SSH,
@@ -464,6 +469,7 @@ pub struct JeuIcones {
     pub agenda: Texture,
     pub batterie: Texture,
     pub lecture_voix: Texture,
+    pub remappage: Texture,
     pub display_settings: Texture,
     pub calculatrice: Texture,
     pub ssh: Texture,
@@ -534,6 +540,7 @@ impl JeuIcones {
             agenda: charger(AGENDA)?,
             batterie: charger(BATTERIE)?,
             lecture_voix: charger(LECTURE_VOIX)?,
+            remappage: charger(REMAPPAGE)?,
             display_settings: charger(REGLAGES_ECRAN)?,
             calculatrice: charger(CALCULATRICE)?,
             ssh: charger(SSH)?,

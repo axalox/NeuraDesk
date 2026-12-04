@@ -244,6 +244,8 @@
       that lends Nordwand what it doesn't draw.<br><span class="adresse">dejavu.org</span></li>
       <li><b>Fira Mono</b>, <b>Source Code Pro</b>, <b>Roboto Mono</b> — open-source licenses,
       similar coverage.<br><span class="adresse">fonts.google.com</span></li>
+      <li><b>OpenMono</b> — Iosevka-based, code ligatures, box and block glyphs included (no
+      braille).<br><span class="adresse">github.com/anomalyco/openmono (Releases)</span></li>
       <li><b>Consolas</b> and <b>Courier New</b> — included with Windows, nothing to do.</li>
     </ul>
     <div class="note"><b>Coverage before looks</b> — a terminal font must
@@ -451,6 +453,15 @@
     <div class="note"><b>Uninstalling</b> — "Uninstall" removes one voice; "Uninstall
     all" removes the engine and every voice, and the folder disappears.</div>
 
+    <h2 id="remappage-touches">Key remapping</h2>
+    <p>Makes one key produce another key or a shortcut (CapsLock → Ctrl, F13 → Ctrl+Shift+T), and gives a role to the side mouse buttons (X1, X2, middle). The left and right buttons cannot be remapped. It is <b>off by default</b>.</p>
+    <ul>
+      <li><b>Configurations</b>: several rule sets, each in its own file; create, duplicate, rename, delete, and load the one you need from Settings (“Key remapping”).</li>
+      <li><b>Capture</b>: next to a field, the button waits for the next key or mouse button and writes it for you — even Win, Print Screen or X1.</li>
+      <li><b>Observation</b>: the engine logs what it would do without changing anything; switch to <b>On</b> when you are happy with it.</li>
+      <li><b>Click the applet</b>: turns it on or off. <b>Right-click</b>: Settings.</li>
+    </ul>
+    <div class="note"><b>Emergency</b> — Ctrl + Shift + Alt + Esc turns remapping off, even if a rule moved those keys. Hiding the applet turns it off too. If PowerToys Keyboard Manager is on, turn it off: two remappers would contradict each other.</div>
     <h2>Gestures</h2>
     <ul>
       <li><b>Drag an icon</b> — moves it within its bar, or from one zone to

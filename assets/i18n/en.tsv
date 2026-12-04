@@ -4437,6 +4437,9 @@ Rien de prévu.	Nothing planned.
 Pas de serveur ? Voir l'aide	No server? See help
 Réessayer	Try again
 Polices recommandées pour les terminaux, absentes de ce PC. Installer télécharge la police depuis GitHub (vérifiée), la place dans vos polices sans droits d'administrateur, et la choisit pour les terminaux.	Recommended fonts for the terminals, missing from this PC. Install downloads the font from GitHub (verified), places it in your fonts without administrator rights, and selects it for the terminals.
+Polices recommandées pour les terminaux. Installer télécharge la police depuis GitHub (vérifiée), la place dans vos polices sans droits d'administrateur, et la choisit pour les terminaux.	Recommended fonts for the terminals. Install downloads the font from GitHub (verified), places it in your fonts without administrator rights, and selects it for the terminals.
+Installée	Installed
+Choisir	Select
 Pensée pour la lecture du code, par Intel.	Designed for reading code, by Intel.
 La plus complète des polices libres : boîtes, blocs et glyphes de prompt.	The most complete free font: boxes, blocks and prompt glyphs.
 Sobre et nette, dessinée pour le code.	Clean and crisp, drawn for code.
@@ -4444,6 +4447,7 @@ Couverture quasi totale des symboles, dessin solide.	Near-complete symbol covera
 La police de code d'Adobe.	Adobe's code font.
 La police à chasse fixe de Google.	Google's monospaced font.
 La police à chasse fixe de Mozilla.	Mozilla's monospaced font.
+Dérivée d'Iosevka, avec ligatures de code ; boîtes et blocs inclus.	Iosevka-based, with code ligatures; box and block glyphs included.
 Installation en cours…	Installing…
 Installée et choisie.	Installed and selected.
 Échec	Failed
@@ -4524,3 +4528,27 @@ Enregistrer en MP3	Save as MP3
 Enregistrer la lecture de ce texte dans un fichier MP3	Save the reading of this text to an MP3 file
 Enregistrement en cours…	Saving…
 Enregistrer la lecture en MP3	Save the reading as MP3
+Remappage de touches	Key remapping
+Remappage de touches — aucune règle (clic : ouvrir les réglages)	Key remapping — no rule (click: open settings)
+Remappage de touches — actif (clic : couper, clic droit : réglages)	Key remapping — on (click: turn off, right-click: settings)
+Remappage de touches — observation (clic : couper, clic droit : réglages)	Key remapping — observation (click: turn off, right-click: settings)
+Remappage de touches — éteint (clic : allumer, clic droit : réglages)	Key remapping — off (click: turn on, right-click: settings)
+Fait qu'une touche en produise une autre (ou un raccourci), y compris les boutons latéraux de la souris. Éteint par défaut. Les boutons gauche et droit de la souris ne peuvent pas être remappés. Si une règle vous bloque : Ctrl + Maj + Alt + Échap coupe tout.	Makes one key produce another (or a shortcut), including the side mouse buttons. Off by default. The left and right mouse buttons cannot be remapped. If a rule locks you out: Ctrl + Shift + Alt + Esc turns everything off.
+L'applet « Remappage de touches » est masquée : le remappage reste éteint tant qu'elle l'est (case dans « Modules et applets »).	The “Key remapping” applet is hidden: remapping stays off while it is (checkbox in “Modules and applets”).
+Mode	Mode
+Éteint	Off
+Observation (journal seulement)	Observation (log only)
+Actif	On
+Observation : le moteur lit vos touches et note ce qu'il ferait, sans rien changer. Sans règle, rien ne s'allume. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient.	Observation: the engine reads your keys and logs what it would do, without changing anything. With no rule, nothing turns on. If PowerToys Keyboard Manager is on, turn it off: two remappers would contradict each other.
+Configurations	Configurations
+Aucune configuration : ajoutez une règle pour en créer une.	No configuration: add a rule to create one.
+Renommer l'active	Rename the active one
+Dupliquer l'active	Duplicate the active one
+Supprimer l'active	Delete the active one
+Règles	Rules
+Aucune règle.	No rules.
+Nouvelle règle	New rule
+Appuyez sur une touche… (annuler)	Press a key… (cancel)
+Quand j'appuie sur	When I press
+Produire	Produce
+Ajouter la règle	Add the rule

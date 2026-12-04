@@ -1393,7 +1393,7 @@
         "Captures d'écran et éditeur",
       ],
       systeme: [
-        "Langue", "Modules et applets", "Performances", "Affichage et DPI",
+        "Langue", "Modules et applets", "Remappage de touches", "Performances", "Affichage et DPI",
         "Sauvegarde de la configuration",
       ],
     };
@@ -1925,11 +1925,15 @@
         sourcecode: "La police de code d'Adobe.",
         robotomono: "La police à chasse fixe de Google.",
         firamono: "La police à chasse fixe de Mozilla.",
+        openmono: "Dérivée d'Iosevka, avec ligatures de code ; boîtes et blocs inclus.",
       };
-      const aOffrir = (state.policesRecommandees || []).filter((p) => p.propose || p.etat === "encours" || p.etat === "fait");
+      // TOUTES les recommandées restent listées : celles qui manquent proposent « Installer », celles qui
+      // sont là disent « Installée » et se choisissent d'un clic (la liste ne s'efface plus à l'installation).
+      const aOffrir = state.policesRecommandees || [];
+      const choisie = (state.policeTerminal || "").toLowerCase();
       if (aOffrir.length) {
         const offre = el("div", { id: "polices-recommandees" }, []);
-        offre.appendChild(el("p", { class: "hint" }, ["Polices recommandées pour les terminaux, absentes de ce PC. Installer télécharge la police depuis GitHub (vérifiée), la place dans vos polices sans droits d'administrateur, et la choisit pour les terminaux."]));
+        offre.appendChild(el("p", { class: "hint" }, ["Polices recommandées pour les terminaux. Installer télécharge la police depuis GitHub (vérifiée), la place dans vos polices sans droits d'administrateur, et la choisit pour les terminaux."]));
         for (const p of aOffrir) {
           const ligne = el("div", { id: "police-reco-" + p.id }, []);
           ligne.style.display = "flex";
@@ -1941,8 +1945,17 @@
           ligne.appendChild(el("span", { class: "hint", style: "flex:1" }, [DESCRIPTIONS[p.id] || ""]));
           if (p.etat === "encours") {
             ligne.appendChild(el("span", { class: "hint" }, ["Installation en cours…"]));
-          } else if (p.etat === "fait") {
-            ligne.appendChild(el("span", { class: "hint" }, ["Installée et choisie."]));
+          } else if (!p.propose) {
+            if (choisie === p.famille.toLowerCase()) {
+              ligne.appendChild(el("span", { class: "hint" }, ["Installée et choisie."]));
+            } else {
+              ligne.appendChild(el("span", { class: "hint" }, ["Installée"]));
+              const choisir = el("button", { type: "button", id: "police-choisir-" + p.id, onclick: () => go("police-terminal", p.famille) }, ["Choisir"]);
+              choisir.style.padding = "3px 8px";
+              choisir.style.borderRadius = "var(--nd-rayon-controle)";
+              choisir.style.cursor = "pointer";
+              ligne.appendChild(choisir);
+            }
           } else {
             if (p.etat === "echec") ligne.appendChild(el("span", { class: "hint", title: p.message || "", "data-no-i18n": "" }, ["⚠ " + (p.message || "Échec")]));
             const installer = el("button", { type: "button", id: "police-installer-" + p.id, onclick: () => go("police-installer", p.id) }, [p.etat === "echec" ? "Réessayer" : "Installer"]);
@@ -2137,6 +2150,7 @@
       ["agenda", "Agenda partagé"],
       ["batterie", "Batterie des périphériques"],
       ["lecture_voix", "Lecture à voix haute"],
+      ["remappage_touches", "Remappage de touches"],
       ["minuteur", "Minuteur"],
       ["surveillance", "Surveillance de serveurs"],
       // DEMANDE EXPLICITE (2026-09-26) : « dans la zone réglages ajouter une
@@ -2256,7 +2270,7 @@
     // case restait trompeur, et ils sont désactivés d'office côté Rust (voir
     // `app::SECONDARY_DEFAULT_DISABLED_FEATURES`).
     const SECONDARY_TOPBAR_FEATURES =
-      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix"].includes(name));
+      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches"].includes(name));
     // Noms de `SECONDARY_TOPBAR_FEATURES` dont l'état par défaut (avant tout
     // réglage propre à cet écran) est désactivé, indépendamment du réglage
     // PRIMAIRE — même liste que `app::SECONDARY_DEFAULT_DISABLED_FEATURES`
@@ -3342,6 +3356,7 @@
         if (texte) texte.textContent = ttsPourcent(x) + " %";
       }
     }
+    let touchesBrouillon = { nom: "", de: "", vers: "" };
     function ttsBouton(libelle, id, verbe, desactive) {
       const bouton = el("button", { type: "button", class: "action", id }, [libelle]);
       bouton.addEventListener("click", verbe);
@@ -3471,8 +3486,18 @@
       return JSON.stringify({
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
+        // ⛔ Tout ce qui pilote des boutons : mode, configurations, règles, capture en cours/prise.
+        touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees]) : "",
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
+        // ⛔ Les polices recommandées des terminaux : « Installer » → « en cours » → « installée »
+        // change des BOUTONS et des textes construits dans `render`. Sans cette clé la page prend la
+        // voie rapide et ne se redessine jamais : l'installation a lieu, mais le clic « ne fait rien »
+        // (voir `reglages-structure-key-oubliee`). `policeTerminal` : la police choisie (surbrillance).
+        policesRecommandees: (state.policesRecommandees || []).map((p) => [p.id, p.propose, p.etat, p.message || ""].join(":")),
+        policeTerminal: state.policeTerminal || "",
+        // La liste des polices installées grandit après une installation : la grille doit la montrer.
+        policesInstallees: (catalog.polices || []).length,
         // Les horloges du monde : ajouter, retirer ou déplacer redessine la liste.
         horlogesMonde: JSON.stringify(state.horlogesMonde || []),
         // `blurMaterial` : sans cette clé, `render()` prend la voie rapide
@@ -4489,6 +4514,74 @@
             "Fichiers placés dans ", el("span", { "data-no-i18n": "" }, ["%LOCALAPPDATA%\\NeuraDesk\\tts"]), " — aucun droit d'administrateur n'est nécessaire.",
           ]),
         );
+      });
+
+      // Remappage de touches — DEMANDE (2026-12-04) : une touche → une touche ou un raccourci, et les
+      // boutons X1/X2/milieu de la souris. ⛔ « Capturer » passe par le CROCHET Rust (la page ne voit
+      // ni Win, ni Impr. écran, ni X1/X2). Voir `win32::remappage`.
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Remappage de touches"]));
+        const t = state.touches;
+        if (!t) return;
+        box.appendChild(el("p", { class: "hint" }, ["Fait qu'une touche en produise une autre (ou un raccourci), y compris les boutons latéraux de la souris. Éteint par défaut. Les boutons gauche et droit de la souris ne peuvent pas être remappés. Si une règle vous bloque : Ctrl + Maj + Alt + Échap coupe tout."]));
+        if (t.message) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, ["⚠ " + t.message]));
+        if (t.appletMasquee) box.appendChild(el("p", { class: "hint" }, ["L'applet « Remappage de touches » est masquée : le remappage reste éteint tant qu'elle l'est (case dans « Modules et applets »)."]));
+        const modes = [["eteint", "Éteint"], ["observation", "Observation (journal seulement)"], ["actif", "Actif"]];
+        const rowMode = el("div", { class: "row" }, [el("span", {}, ["Mode"])]);
+        for (const [id, nom] of modes) {
+          const b = el("button", { type: "button", class: "action", id: "touches-mode-" + id, onclick: () => go("touches-mode", id) }, [t.mode === id ? "● " + nom : nom]);
+          rowMode.appendChild(b);
+        }
+        box.appendChild(rowMode);
+        box.appendChild(el("p", { class: "hint" }, ["Observation : le moteur lit vos touches et note ce qu'il ferait, sans rien changer. Sans règle, rien ne s'allume. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient."]));
+
+        box.appendChild(el("h3", {}, ["Configurations"]));
+        const liste = el("div", { class: "row" }, []);
+        for (const nom of t.configurations) {
+          liste.appendChild(el("button", { type: "button", class: "action", "data-no-i18n": "", onclick: () => go("touches-config", nom) }, [nom === t.active ? "● " + nom : nom]));
+        }
+        if (!t.configurations.length) liste.appendChild(el("span", { class: "hint" }, ["Aucune configuration : ajoutez une règle pour en créer une."]));
+        box.appendChild(liste);
+        const champNom = el("input", { type: "text", class: "zone-name", id: "touches-nom", placeholder: "Nom", maxlength: "40", spellcheck: "false" });
+        champNom.value = touchesBrouillon.nom;
+        champNom.addEventListener("input", () => { touchesBrouillon.nom = champNom.value; });
+        const nomSaisi = () => champNom.value.trim();
+        box.appendChild(el("div", { class: "row" }, [
+          champNom,
+          el("button", { type: "button", class: "action", id: "touches-creer", onclick: () => { if (nomSaisi()) { go("touches-creer", nomSaisi()); touchesBrouillon.nom = ""; } } }, ["Créer"]),
+          el("button", { type: "button", class: "action", id: "touches-renommer", disabled: !t.active, onclick: () => { if (nomSaisi() && t.active) { go("touches-renommer", t.active, nomSaisi()); touchesBrouillon.nom = ""; } } }, ["Renommer l'active"]),
+          el("button", { type: "button", class: "action", id: "touches-dupliquer", disabled: !t.active, onclick: () => go("touches-dupliquer", t.active) }, ["Dupliquer l'active"]),
+          el("button", { type: "button", class: "action", id: "touches-supprimer", disabled: !t.active, onclick: () => go("touches-supprimer", t.active) }, ["Supprimer l'active"]),
+        ]));
+
+        box.appendChild(el("h3", {}, ["Règles" + (t.active ? " — " + t.active : "")]));
+        if (!t.regles.length) box.appendChild(el("p", { class: "hint" }, ["Aucune règle."]));
+        t.regles.forEach((r, i) => {
+          box.appendChild(el("div", { class: "row", "data-no-i18n": "" }, [
+            el("span", {}, [r.de + "  →  " + r.vers]),
+            el("button", { type: "button", class: "action", id: "touches-retirer-" + i, onclick: () => go("touches-retirer", String(i)) }, ["Retirer"]),
+          ]));
+        });
+        if (t.ecartees && t.ecartees.length) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, ["Règles écartées au chargement : " + t.ecartees.join(" ; ")]));
+
+        box.appendChild(el("h3", {}, ["Nouvelle règle"]));
+        if (t.prise) {
+          touchesBrouillon[t.prise.pour] = t.prise.touche;
+          go("touches-capture-lue");
+        }
+        const champ = (cle, id, texte) => {
+          const c = el("input", { type: "text", class: "zone-name", id, placeholder: texte, spellcheck: "false" });
+          c.value = touchesBrouillon[cle];
+          c.addEventListener("input", () => { touchesBrouillon[cle] = c.value; });
+          const capture = t.captureEn === cle;
+          const b = el("button", { type: "button", class: "action", id: id + "-capturer", onclick: () => go(capture ? "touches-capture-annuler" : "touches-capturer", ...(capture ? [] : [cle])) }, [capture ? "Appuyez sur une touche… (annuler)" : "Capturer"]);
+          return el("div", { class: "row" }, [el("span", {}, [cle === "de" ? "Quand j'appuie sur" : "Produire"]), c, b]);
+        };
+        box.appendChild(champ("de", "touches-de", "ex. VerrMaj, X1, F13"));
+        box.appendChild(champ("vers", "touches-vers", "ex. Ctrl, ou Ctrl+Maj+T"));
+        box.appendChild(el("div", { class: "row" }, [
+          el("button", { type: "button", class: "action", id: "touches-ajouter", onclick: () => { const d = touchesBrouillon.de.trim(), v = touchesBrouillon.vers.trim(); if (d && v) { go("touches-regle", d, v); touchesBrouillon.de = ""; touchesBrouillon.vers = ""; } } }, ["Ajouter la règle"]),
+        ]));
       });
 
       // Captures d'écran et éditeur — la vignette d'après-capture ET l'hébergeur
