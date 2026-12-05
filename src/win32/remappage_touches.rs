@@ -298,6 +298,48 @@ pub struct Regle {
     /// qu'elle tenait) quand on le lâche.
     pub sequence: Vec<Etape>,
     pub boucle: bool,
+    /// ⭐ **Un DOUBLE RÔLE** (lot 8, 2026-12-04) : tapée, la source produit `vers` (et/ou `texte`) ;
+    /// TENUE, elle produit `double.tenu`. Ex. VerrMaj : Échap au tap, Ctrl en tenant.
+    pub double: Option<DoubleRole>,
+    /// ⭐ **UNE COUCHE** (lot 9, 2026-12-04) : la règle n'existe QUE tant que cette touche est tenue
+    /// (ex. VerrMaj tenue : H devient une flèche). Sans règle propre, la touche de couche est avalée
+    /// et ne fait rien d'autre. Une règle de couche l'emporte sur une règle ordinaire de même source.
+    pub couche: Option<Touche>,
+    /// ⭐ **UNE BASCULE** (lot 12, 2026-12-05) : un appui PRESSE `vers` et la garde tenue (même quand
+    /// on lâche la source), l'appui suivant la RELÂCHE. Ex. X1 → W : marcher sans garder le doigt.
+    /// ⛔ Ce qui est verrouillé se relâche si on coupe le moteur ou par le secours.
+    pub bascule: bool,
+}
+
+/// Une touche de couche ne peut être ni un modificateur ni Échap (les avaler casserait tout le
+/// clavier ou le secours), ni un clic principal. PUR.
+fn touche_de_couche_permise(t: Touche) -> bool {
+    !t.est_clic_principal() && !matches!(t, Touche::Clavier(0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C | 0x1B))
+}
+
+/// Les bornes du délai d'un double rôle (ms) et sa valeur par défaut.
+pub const DOUBLE_DELAI_MIN_MS: u32 = 50;
+pub const DOUBLE_DELAI_MAX_MS: u32 = 2000;
+pub const DOUBLE_DELAI_DEFAUT_MS: u32 = 200;
+
+/// Le côté « tenu » d'une règle à double rôle. La source est avalée à l'appui : on ne sait pas encore
+/// si c'est un tap ou un maintien. Au relâchement AVANT `delai_ms`, c'est un tap (`vers`/`texte` de
+/// la règle, pressés puis relâchés aussitôt). Passé `delai_ms`, `tenu` est pressée et reste tenue
+/// jusqu'au relâchement. Avec `interruption`, une AUTRE touche pressée pendant l'attente vaut
+/// maintien tout de suite (indispensable pour VerrMaj → Ctrl : sans cela, Ctrl+C attendrait
+/// `delai_ms` avant de marcher) ; sans, seule la durée compte (lettres du rang central).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoubleRole {
+    pub tenu: Vec<Touche>,
+    pub delai_ms: u32,
+    pub interruption: bool,
+}
+
+impl DoubleRole {
+    /// Le double rôle par défaut : 200 ms, une autre touche vaut maintien.
+    pub fn nouveau(tenu: Vec<Touche>) -> Self {
+        DoubleRole { tenu, delai_ms: DOUBLE_DELAI_DEFAUT_MS, interruption: true }
+    }
 }
 
 /// La longueur maximale d'un texte (en caractères) : un kaomoji ou une formule, pas un document.
@@ -320,9 +362,46 @@ impl Regle {
     /// pas NeuraDesk). `Partout` et `Sauf` s'appliqueraient presque partout : un clic remappé à tort
     /// couperait la souris. Vaut pour la source, la cible et le maintien. PUR.
     pub fn verifier(&self) -> Result<(), String> {
+        if let Some(c) = self.couche {
+            if c == self.de {
+                return Err("la touche de couche ne peut pas être la touche remappée".to_string());
+            }
+            if !touche_de_couche_permise(c) {
+                return Err("la touche de couche ne peut être ni un modificateur (Ctrl, Maj, Alt, Windows), ni Échap, ni un clic gauche ou droit".to_string());
+            }
+        }
+        if self.bascule {
+            if self.vers.is_empty() {
+                return Err("une bascule tient une touche : indiquez « Produire »".to_string());
+            }
+            if !self.maintenu.is_empty() || !self.sequence.is_empty() || self.boucle || self.double.is_some() {
+                return Err("la bascule ne se combine ni avec « Puis, bouton tenu », ni avec une séquence, ni avec un double rôle".to_string());
+            }
+            if self.repetition != Repetition::default() {
+                return Err("la répétition ne s'applique pas à une bascule".to_string());
+            }
+        }
         valider_texte(&self.texte)?;
         valider_sequence(&self.sequence)?;
-        if self.vers.is_empty() && self.texte.is_empty() && self.sequence.is_empty() {
+        if let Some(d) = &self.double {
+            // Une touche tenue VIDE est permise : tenir n'envoie rien (c'est alors la couche de cette
+            // touche qui agit), mais il faut alors un tap à produire.
+            if d.tenu.is_empty() && self.vers.is_empty() && self.texte.is_empty() {
+                return Err("double rôle : indiquez ce que produit le tap ou la touche tenue".to_string());
+            }
+            if !(DOUBLE_DELAI_MIN_MS..=DOUBLE_DELAI_MAX_MS).contains(&d.delai_ms) {
+                return Err(format!(
+                    "le délai d'un double rôle va de {DOUBLE_DELAI_MIN_MS} à {DOUBLE_DELAI_MAX_MS} ms (reçu {})",
+                    d.delai_ms
+                ));
+            }
+            if !self.maintenu.is_empty() || !self.sequence.is_empty() || self.boucle {
+                return Err("le double rôle ne se combine pas avec « Puis, bouton tenu » ni avec une séquence".to_string());
+            }
+            if self.repetition != Repetition::default() {
+                return Err("la répétition ne s'applique pas à un double rôle".to_string());
+            }
+        } else if self.vers.is_empty() && self.texte.is_empty() && self.sequence.is_empty() {
             return Err("rien à envoyer : indiquez une touche, un texte ou une séquence".to_string());
         }
         if !self.sequence.is_empty() && !(self.vers.is_empty() && self.maintenu.is_empty()) {
@@ -337,6 +416,7 @@ impl Regle {
                 .iter()
                 .chain(&self.maintenu)
                 .chain(self.sequence.iter().flat_map(Etape::touches))
+                .chain(self.double.iter().flat_map(|d| d.tenu.iter()))
                 .any(|t| t.est_clic_principal());
         if !touche_un_clic {
             return Ok(());
@@ -352,7 +432,7 @@ impl Regle {
 
     /// Une règle qui s'applique partout, avec la répétition par défaut et rien de spécial à tenir.
     pub fn partout(de: Touche, vers: Vec<Touche>) -> Self {
-        Regle { de, vers, portee: Portee::Partout, repetition: Repetition::default(), maintenu: Vec::new(), texte: String::new(), sequence: Vec::new(), boucle: false }
+        Regle { de, vers, portee: Portee::Partout, repetition: Repetition::default(), maintenu: Vec::new(), texte: String::new(), sequence: Vec::new(), boucle: false, double: None, couche: None, bascule: false }
     }
 }
 
@@ -373,8 +453,21 @@ struct Tenue {
     /// `maintenu` a-t-elle été pressée ? (alors son relâchement fait partie de celui de la source)
     pose: bool,
     repetition: Repetition,
-    /// Quand émettre la prochaine répétition (ms), `None` = rien à répéter.
+    /// Quand émettre la prochaine répétition (ms), `None` = rien à répéter. Pour un double rôle en
+    /// attente, c'est l'échéance du maintien.
     prochain: Option<u64>,
+    /// Un double rôle dont on ne sait pas encore si c'est un tap ou un maintien.
+    attente: Option<Attente>,
+}
+
+/// Un double rôle en attente de décision (voir `DoubleRole`).
+#[derive(Clone, Debug)]
+struct Attente {
+    echeance: u64,
+    tap: Vec<Touche>,
+    texte: String,
+    tenu: Vec<Touche>,
+    interruption: bool,
 }
 
 impl Tenue {
@@ -435,6 +528,8 @@ pub struct Moteur {
     tenues: HashMap<Touche, Tenue>,
     /// Les séquences en cours, par source (au plus UNE par source), dans l'ordre de départ.
     sequences: Vec<(Touche, Execution)>,
+    /// Les bascules verrouillées : source → les touches pressées et gardées tenues.
+    verrouilles: HashMap<Touche, Vec<Touche>>,
     /// L'heure (ms) du dernier événement ou tic, posée par le crochet. Sert à dater les répétitions.
     maintenant: u64,
     delai_ms: u64,
@@ -484,6 +579,13 @@ impl Moteur {
             if maintenant < prochain {
                 continue;
             }
+            if let Some(a) = tenue.attente.take() {
+                // Le délai est passé sans relâchement : c'est un MAINTIEN.
+                sorties.extend(a.tenu.iter().map(|&touche| Sortie { touche, bas: true }));
+                tenue.cibles = a.tenu;
+                tenue.prochain = None;
+                continue;
+            }
             let cible_de_la_repetition = if tenue.maintenu.is_empty() { &tenue.cibles } else { &tenue.maintenu };
             let Some(&dernier) = cible_de_la_repetition.last() else { continue };
             if !tenue.maintenu.is_empty() && !tenue.pose {
@@ -528,7 +630,7 @@ impl Moteur {
             if r.verifier().is_err() {
                 continue;
             }
-            if !self.regles.iter().any(|x| x.de == r.de && x.portee == r.portee) {
+            if !self.regles.iter().any(|x| x.de == r.de && x.portee == r.portee && x.couche == r.couche) {
                 self.regles.push(r.clone());
             }
         }
@@ -548,11 +650,13 @@ impl Moteur {
 
     /// La règle qui s'applique à `source` ici et maintenant : le plus grand rang, puis l'ordre.
     fn regle_pour(&self, source: Touche) -> Option<&Regle> {
-        let mut meilleure: Option<(u8, &Regle)> = None;
-        for r in self.regles.iter().filter(|r| r.de == source) {
+        let mut meilleure: Option<((bool, u8), &Regle)> = None;
+        let couche_tenue = |r: &Regle| r.couche.is_none_or(|c| self.physiques.contains(&c));
+        for r in self.regles.iter().filter(|r| r.de == source && couche_tenue(r)) {
             if let Some(rang) = r.portee.rang(&self.programme) {
-                if meilleure.is_none_or(|(m, _)| rang > m) {
-                    meilleure = Some((rang, r));
+                let cle = (r.couche.is_some(), rang);
+                if meilleure.is_none_or(|(m, _)| cle > m) {
+                    meilleure = Some((cle, r));
                 }
             }
         }
@@ -577,6 +681,9 @@ impl Moteur {
         for (_, mut execution) in self.sequences.drain(..) {
             sorties.extend(execution.annuler());
         }
+        for (_, cibles) in self.verrouilles.drain() {
+            sorties.extend(cibles.iter().rev().map(|&touche| Sortie { touche, bas: false }));
+        }
         sorties
     }
 
@@ -587,6 +694,8 @@ impl Moteur {
     /// Décide de l'événement `touche` (`bas` = enfoncée). À n'appeler QUE pour les événements
     /// physiques : le crochet laisse passer les siens (voir le lot 2).
     pub fn evenement(&mut self, touche: Touche, bas: bool) -> Decision {
+        // Une touche DÉJÀ enfoncée qui revient (autorépétition) n'est pas une nouvelle pression.
+        let deja_physique = self.physiques.contains(&touche);
         if bas {
             self.physiques.insert(touche);
         } else {
@@ -603,10 +712,66 @@ impl Moteur {
             return Decision::default();
         }
         if bas {
+            // ⭐ Une AUTRE touche pressée pendant l'attente d'un double rôle à `interruption` le
+            // fait passer en maintien : on presse `tenu`, PUIS la touche (avalée et renvoyée par nous
+            // pour garantir l'ordre : jamais la touche avant le modificateur).
+            if !deja_physique && !self.tenues.contains_key(&touche) {
+                let tenues = self.resoudre_en_tenu();
+                if !tenues.is_empty() {
+                    return self.appui_apres_interruption(touche, tenues);
+                }
+            }
             self.appui(touche)
         } else {
             self.relachement(touche)
         }
+    }
+
+    /// Fait passer en maintien les doubles rôles en attente qui l'acceptent (`interruption`). Rend
+    /// les pressions de leur `tenu`, dans l'ordre où leur attente a commencé.
+    fn resoudre_en_tenu(&mut self) -> Vec<Sortie> {
+        let mut en_attente: Vec<(u64, Touche)> = self
+            .tenues
+            .iter()
+            .filter_map(|(&source, t)| t.attente.as_ref().filter(|a| a.interruption).map(|a| (a.echeance, source)))
+            .collect();
+        en_attente.sort_by_key(|&(echeance, _)| echeance);
+        let mut sorties = Vec::new();
+        for (_, source) in en_attente {
+            let Some(tenue) = self.tenues.get_mut(&source) else { continue };
+            let Some(a) = tenue.attente.take() else { continue };
+            sorties.extend(a.tenu.iter().map(|&touche| Sortie { touche, bas: true }));
+            tenue.cibles = a.tenu;
+            tenue.prochain = None;
+        }
+        sorties
+    }
+
+    /// La touche qui a interrompu : on la traite (sa règle, ou — sans règle — un envoi transparent),
+    /// APRÈS les pressions de `tenu`.
+    fn appui_apres_interruption(&mut self, touche: Touche, mut sorties: Vec<Sortie>) -> Decision {
+        let mut d = self.appui(touche);
+        if !d.avaler {
+            d = self.appui_transparent(touche);
+        }
+        sorties.extend(d.sorties);
+        Decision { avaler: true, sorties, ..d }
+    }
+
+    /// Une touche sans règle, avalée puis renvoyée à l'identique (pour passer APRÈS un modificateur
+    /// qu'on vient de presser). Elle se répète comme au clavier, et son relâchement est renvoyé.
+    fn appui_transparent(&mut self, touche: Touche) -> Decision {
+        let prochain = est_repetable(touche).then(|| self.maintenant + self.delai_ms);
+        let tenue = Tenue {
+            cibles: vec![touche],
+            maintenu: Vec::new(),
+            pose: false,
+            repetition: Repetition::Maintien,
+            prochain,
+            attente: None,
+        };
+        self.tenues.insert(touche, tenue);
+        Decision { avaler: true, sorties: vec![Sortie { touche, bas: true }], ..Decision::default() }
     }
 
     fn appui(&mut self, source: Touche) -> Decision {
@@ -615,11 +780,20 @@ impl Moteur {
             // est celle du moteur (`tic`), la même pour un bouton de souris que pour une touche.
             return Decision { avaler: true, ..Decision::default() };
         }
-        let Some((cibles, repetition, maintenu, texte, sequence, boucle)) = self.regle_pour(source).map(|r| {
-            (r.vers.clone(), r.repetition, r.maintenu.clone(), r.texte.clone(), r.sequence.clone(), r.boucle)
+        let Some((cibles, repetition, maintenu, texte, sequence, boucle, double, bascule)) = self.regle_pour(source).map(|r| {
+            (r.vers.clone(), r.repetition, r.maintenu.clone(), r.texte.clone(), r.sequence.clone(), r.boucle, r.double.clone(), r.bascule)
         }) else {
+            if self.regles.iter().any(|r| r.couche == Some(source)) {
+                return self.appui_de_couche(source);
+            }
             return Decision::default();
         };
+        if bascule {
+            return self.appui_bascule(source, cibles, texte);
+        }
+        if let Some(d) = double {
+            return self.appui_double(source, cibles, texte, d);
+        }
         if !sequence.is_empty() {
             return self.appui_sequence(source, sequence, boucle, texte);
         }
@@ -634,15 +808,58 @@ impl Moteur {
                 _ => None,
             }
         };
-        self.tenues.insert(source, Tenue { cibles, maintenu, pose: false, repetition, prochain });
+        self.tenues.insert(source, Tenue { cibles, maintenu, pose: false, repetition, prochain, attente: None });
         Decision { avaler: true, sorties, texte, secours: false }
+    }
+
+    /// L'appui d'une bascule : verrouillée, il la relâche ; sinon il presse `cibles` et les garde.
+    /// La source est suivie (sans cible) pour que son autorépétition et son relâchement soient avalés.
+    fn appui_bascule(&mut self, source: Touche, cibles: Vec<Touche>, texte: String) -> Decision {
+        let tenue = Tenue {
+            cibles: Vec::new(),
+            maintenu: Vec::new(),
+            pose: false,
+            repetition: Repetition::Aucune,
+            prochain: None,
+            attente: None,
+        };
+        self.tenues.insert(source, tenue);
+        if let Some(verrouillees) = self.verrouilles.remove(&source) {
+            let sorties = verrouillees.iter().rev().map(|&touche| Sortie { touche, bas: false }).collect();
+            return Decision { avaler: true, sorties, ..Decision::default() };
+        }
+        let sorties = cibles.iter().map(|&touche| Sortie { touche, bas: true }).collect();
+        self.verrouilles.insert(source, cibles);
+        Decision { avaler: true, sorties, texte, ..Decision::default() }
+    }
+
+    /// La touche d'une couche, sans règle propre : avalée (elle ne fait rien), suivie pour que son
+    /// autorépétition et son relâchement soient avalés aussi.
+    fn appui_de_couche(&mut self, source: Touche) -> Decision {
+        let tenue = Tenue {
+            cibles: Vec::new(),
+            maintenu: Vec::new(),
+            pose: false,
+            repetition: Repetition::Aucune,
+            prochain: None,
+            attente: None,
+        };
+        self.tenues.insert(source, tenue);
+        Decision { avaler: true, ..Decision::default() }
     }
 
     /// L'appui d'une source dont la règle est une séquence. La source est suivie dans `tenues`
     /// (sans cible) pour que son autorépétition et son relâchement soient avalés ; la séquence, elle,
     /// vit dans `sequences`. Un appui pendant qu'elle joue encore est avalé sans la relancer.
     fn appui_sequence(&mut self, source: Touche, etapes: Vec<Etape>, boucle: bool, texte: String) -> Decision {
-        let tenue = Tenue { cibles: Vec::new(), maintenu: Vec::new(), pose: false, repetition: Repetition::Aucune, prochain: None };
+        let tenue = Tenue {
+            cibles: Vec::new(),
+            maintenu: Vec::new(),
+            pose: false,
+            repetition: Repetition::Aucune,
+            prochain: None,
+            attente: None,
+        };
         self.tenues.insert(source, tenue);
         if self.sequences.iter().any(|(s, _)| *s == source) {
             return Decision { avaler: true, ..Decision::default() };
@@ -655,8 +872,31 @@ impl Moteur {
         Decision { avaler: true, sorties, texte, ..Decision::default() }
     }
 
+    /// L'appui d'une source à double rôle : rien ne part encore (tap ou maintien ?), la source est
+    /// avalée avec son autorépétition, et l'échéance du maintien est inscrite (la minuterie tourne).
+    fn appui_double(&mut self, source: Touche, tap: Vec<Touche>, texte: String, double: DoubleRole) -> Decision {
+        let echeance = self.maintenant + u64::from(double.delai_ms);
+        let attente = Attente { echeance, tap, texte, tenu: double.tenu, interruption: double.interruption };
+        let tenue = Tenue {
+            cibles: Vec::new(),
+            maintenu: Vec::new(),
+            pose: false,
+            repetition: Repetition::Aucune,
+            prochain: Some(echeance),
+            attente: Some(attente),
+        };
+        self.tenues.insert(source, tenue);
+        Decision { avaler: true, ..Decision::default() }
+    }
+
     fn relachement(&mut self, source: Touche) -> Decision {
-        let Some(tenue) = self.tenues.remove(&source) else { return Decision::default() };
+        let Some(mut tenue) = self.tenues.remove(&source) else { return Decision::default() };
+        if let Some(a) = tenue.attente.take() {
+            // Relâchée AVANT le délai : c'est un TAP — pressé puis relâché aussitôt (ordre inverse).
+            let mut sorties: Vec<Sortie> = a.tap.iter().map(|&touche| Sortie { touche, bas: true }).collect();
+            sorties.extend(a.tap.iter().rev().map(|&touche| Sortie { touche, bas: false }));
+            return Decision { avaler: true, sorties, texte: a.texte, ..Decision::default() };
+        }
         let mut sorties = tenue.relachements();
         // Une séquence en boucle s'arrête avec le bouton ; une séquence simple va jusqu'au bout.
         if let Some(i) = self.sequences.iter().position(|(s, e)| *s == source && e.est_en_boucle()) {
@@ -1114,6 +1354,301 @@ mod tests {
         // Le moteur ne charge jamais une règle que `verifier` refuse.
         let mut m = moteur(&[avec_texte("F13", "", "a\nb")]);
         assert_eq!(m.evenement(k("F13"), true), Decision::default());
+    }
+
+    fn double(de: &str, tap: &str, tenu: &str, delai: u32, interruption: bool) -> Regle {
+        let vers = if tap.is_empty() { Vec::new() } else { lire_combinaison(tap).unwrap() };
+        let double = Some(DoubleRole { tenu: lire_combinaison(tenu).unwrap(), delai_ms: delai, interruption });
+        Regle { vers, double, ..regle(de, "A") }
+    }
+
+    /// ⭐ Un TAP (relâché avant le délai) produit `vers`, pressé puis relâché ; rien n'est parti avant.
+    #[test]
+    fn un_appui_court_est_un_tap() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        m.definir_temps(0);
+        let d = m.evenement(k("VerrMaj"), true);
+        assert!(d.avaler && d.sorties.is_empty(), "rien ne part avant de savoir : {d:?}");
+        assert!(m.a_des_repetitions(), "la minuterie doit tourner pour l'échéance");
+        m.definir_temps(150);
+        let fin = m.evenement(k("VerrMaj"), false);
+        assert!(fin.avaler);
+        assert_eq!(fin.sorties, vec![bas(k("Échap")), haut(k("Échap"))]);
+        assert!(!m.a_des_repetitions());
+        assert!(m.tic(10_000).is_empty(), "plus rien après le tap");
+    }
+
+    /// ⭐ Tenue jusqu'à l'échéance (sans autre touche) : `tenu` est pressée, rendue au relâchement,
+    /// et le tap n'a JAMAIS lieu.
+    #[test]
+    fn un_appui_long_tient_la_touche_prevue_et_ne_produit_pas_le_tap() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        m.definir_temps(0);
+        m.evenement(k("VerrMaj"), true);
+        assert!(m.tic(199).is_empty());
+        assert_eq!(m.tic(200), vec![bas(k("Ctrl"))]);
+        assert!(m.tic(5000).is_empty(), "tenue, pas répétée");
+        assert!(!m.a_des_repetitions());
+        let fin = m.evenement(k("VerrMaj"), false);
+        assert_eq!(fin.sorties, vec![haut(k("Ctrl"))]);
+    }
+
+    /// ⭐ Une AUTRE touche pressée pendant l'attente = maintien tout de suite, et `tenu` part AVANT
+    /// elle (la touche est avalée puis renvoyée) ; ses relâchements suivent.
+    #[test]
+    fn une_autre_touche_pendant_l_attente_vaut_maintien_et_passe_apres_le_modificateur() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        m.definir_cadence(400, 50);
+        m.definir_temps(0);
+        m.evenement(k("VerrMaj"), true);
+        m.definir_temps(50);
+        let d = m.evenement(k("C"), true);
+        assert!(d.avaler, "C est avalée puis renvoyée par nous, pour l'ordre");
+        assert_eq!(d.sorties, vec![bas(k("Ctrl")), bas(k("C"))]);
+        m.definir_temps(60);
+        assert_eq!(m.evenement(k("C"), false).sorties, vec![haut(k("C"))]);
+        m.definir_temps(100);
+        let fin = m.evenement(k("VerrMaj"), false);
+        assert_eq!(fin.sorties, vec![haut(k("Ctrl"))], "pas de tap après un maintien");
+        assert!(!m.a_des_repetitions());
+    }
+
+    /// La touche qui interrompt garde sa règle si elle en a une, et se répète comme au clavier sinon.
+    #[test]
+    fn la_touche_qui_interrompt_garde_sa_regle_et_se_repete_sinon() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true), regle("A", "B")]);
+        m.definir_cadence(400, 50);
+        m.definir_temps(0);
+        m.evenement(k("VerrMaj"), true);
+        m.definir_temps(10);
+        assert_eq!(m.evenement(k("A"), true).sorties, vec![bas(k("Ctrl")), bas(k("B"))], "la règle de A s'applique");
+        let mut n = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        n.definir_cadence(400, 50);
+        n.definir_temps(0);
+        n.evenement(k("VerrMaj"), true);
+        n.definir_temps(50);
+        n.evenement(k("D"), true);
+        assert!(n.tic(449).is_empty());
+        assert_eq!(n.tic(450), vec![bas(k("D"))], "D se répète après le délai du clavier");
+        assert!(n.evenement(k("D"), true).avaler, "son autorépétition physique est avalée");
+    }
+
+    /// Sans `interruption`, seule la durée compte : une autre touche passe telle quelle.
+    #[test]
+    fn sans_interruption_une_autre_touche_ne_change_rien_au_delai() {
+        let mut m = moteur(&[double("F", "F", "Maj", 200, false)]);
+        m.definir_temps(0);
+        m.evenement(k("F"), true);
+        m.definir_temps(50);
+        assert_eq!(m.evenement(k("J"), true), Decision::default(), "J passe sans être touchée");
+        assert!(m.tic(199).is_empty());
+        assert_eq!(m.tic(200), vec![bas(k("Maj"))]);
+        assert_eq!(m.evenement(k("J"), false), Decision::default());
+        assert_eq!(m.evenement(k("F"), false).sorties, vec![haut(k("Maj"))]);
+    }
+
+    /// L'autorépétition d'une touche tenue AVANT la source n'est pas une interruption ; celle de la
+    /// source est avalée sans rien envoyer.
+    #[test]
+    fn l_autorepetition_ne_declenche_ni_maintien_ni_envoi() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        m.definir_temps(0);
+        assert_eq!(m.evenement(k("A"), true), Decision::default());
+        m.definir_temps(10);
+        m.evenement(k("VerrMaj"), true);
+        m.definir_temps(20);
+        assert_eq!(m.evenement(k("A"), true), Decision::default(), "A déjà enfoncée : pas une interruption");
+        let encore = m.evenement(k("VerrMaj"), true);
+        assert!(encore.avaler && encore.sorties.is_empty(), "l'autorépétition de la source est avalée");
+        m.definir_temps(30);
+        assert_eq!(m.evenement(k("VerrMaj"), false).sorties, vec![bas(k("Échap")), haut(k("Échap"))], "toujours un tap");
+    }
+
+    /// Le tap peut n'écrire qu'un texte, ou rien du tout (la source ne sert alors qu'à son maintien).
+    #[test]
+    fn le_tap_peut_ecrire_un_texte_ou_ne_rien_faire() {
+        let mut m = moteur(&[Regle { texte: "(ツ)".into(), ..double("F13", "", "Ctrl", 200, true) }, double("F14", "", "Alt", 200, true)]);
+        m.definir_temps(0);
+        m.evenement(k("F13"), true);
+        let tap = m.evenement(k("F13"), false);
+        assert!(tap.avaler && tap.sorties.is_empty());
+        assert_eq!(tap.texte, "(ツ)");
+        m.evenement(k("F14"), true);
+        let rien = m.evenement(k("F14"), false);
+        assert!(rien.avaler && rien.sorties.is_empty() && rien.texte.is_empty());
+    }
+
+    /// ⛔ Couper le moteur (ou le secours) en pleine attente n'envoie aucun tap ; en plein maintien,
+    /// il relâche `tenu`.
+    #[test]
+    fn couper_le_moteur_pendant_un_double_role_ne_laisse_rien_enfonce() {
+        let mut m = moteur(&[double("VerrMaj", "Échap", "Ctrl", 200, true)]);
+        m.definir_temps(0);
+        m.evenement(k("VerrMaj"), true);
+        assert!(m.desactiver().is_empty(), "en attente : rien n'a été pressé, rien à rendre");
+        m.activer();
+        m.definir_temps(1000);
+        m.evenement(k("VerrMaj"), true);
+        assert_eq!(m.tic(1200), vec![bas(k("Ctrl"))]);
+        assert_eq!(m.desactiver(), vec![haut(k("Ctrl"))]);
+        assert!(!m.a_des_repetitions());
+    }
+
+    /// Le délai, la combinaison avec le reste d'une règle et les clics sont contrôlés.
+    #[test]
+    fn un_double_role_est_borne_et_ne_se_melange_pas() {
+        assert!(double("VerrMaj", "Échap", "Ctrl", 200, true).verifier().is_ok());
+        assert!(double("VerrMaj", "", "Ctrl", 200, true).verifier().is_ok(), "un tap vide est permis");
+        for delai in [0, 49, 2001, 100_000] {
+            assert!(double("VerrMaj", "Échap", "Ctrl", delai, true).verifier().is_err(), "{delai}");
+        }
+        for delai in [50, 2000] {
+            assert!(double("VerrMaj", "Échap", "Ctrl", delai, true).verifier().is_ok(), "{delai}");
+        }
+        let base = double("VerrMaj", "Échap", "Ctrl", 200, true);
+        assert!(Regle { maintenu: vec![k("B")], ..base.clone() }.verifier().is_err());
+        assert!(Regle { sequence: crate::win32::remappage_sequence::lire_sequence("A").unwrap(), ..base.clone() }.verifier().is_err());
+        assert!(Regle { repetition: Repetition::Rafale(30), ..base.clone() }.verifier().is_err());
+        let vide = Some(DoubleRole { tenu: vec![], ..DoubleRole::nouveau(vec![k("A")]) });
+        assert!(Regle { double: vide.clone(), ..base.clone() }.verifier().is_ok(), "tenir sans rien produire : permis avec un tap");
+        assert!(Regle { double: vide, vers: vec![], ..base.clone() }.verifier().is_err(), "ni tap ni tenu : rien à faire");
+        assert!(double("F13", "A", "ClicGauche", 200, true).verifier().is_err(), "un clic exige un programme choisi");
+        assert!(Regle { portee: Portee::Dans("jeu.exe".into()), ..double("F13", "A", "ClicGauche", 200, true) }
+            .verifier()
+            .is_ok());
+    }
+
+    fn en_couche(de: &str, vers: &str, couche: &str) -> Regle {
+        Regle { couche: Some(k(couche)), ..regle(de, vers) }
+    }
+
+    /// ⭐ Une règle de couche n'agit que tant que la touche de couche est tenue ; celle-ci est avalée.
+    #[test]
+    fn une_couche_ne_vaut_que_tant_que_sa_touche_est_tenue() {
+        let mut m = moteur(&[en_couche("H", "B", "VerrMaj")]);
+        assert_eq!(m.evenement(k("H"), true), Decision::default(), "hors couche, H passe");
+        m.evenement(k("H"), false);
+        let c = m.evenement(k("VerrMaj"), true);
+        assert!(c.avaler && c.sorties.is_empty(), "la touche de couche ne fait rien : {c:?}");
+        assert!(m.evenement(k("VerrMaj"), true).avaler, "son autorépétition est avalée");
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("B"))]);
+        assert_eq!(m.evenement(k("H"), false).sorties, vec![haut(k("B"))]);
+        let fin = m.evenement(k("VerrMaj"), false);
+        assert!(fin.avaler && fin.sorties.is_empty());
+        assert_eq!(m.evenement(k("H"), true), Decision::default(), "couche quittée : H passe de nouveau");
+    }
+
+    /// Lâcher la couche avant la touche remappée relâche quand même ce qui avait été pressé.
+    #[test]
+    fn lacher_la_couche_avant_la_touche_ne_laisse_rien_enfonce() {
+        let mut m = moteur(&[en_couche("H", "B", "VerrMaj")]);
+        m.evenement(k("VerrMaj"), true);
+        m.evenement(k("H"), true);
+        m.evenement(k("VerrMaj"), false);
+        assert_eq!(m.evenement(k("H"), false).sorties, vec![haut(k("B"))]);
+    }
+
+    /// La règle de couche l'emporte sur la règle ordinaire ; sans couche, l'ordinaire reprend.
+    #[test]
+    fn la_regle_de_couche_l_emporte_sur_la_regle_ordinaire() {
+        let mut m = moteur(&[regle("H", "A"), en_couche("H", "B", "VerrMaj")]);
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("A"))]);
+        m.evenement(k("H"), false);
+        m.evenement(k("VerrMaj"), true);
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("B"))]);
+    }
+
+    /// Une touche de couche qui a sa propre règle la garde (pas avalée en plus).
+    #[test]
+    fn la_touche_de_couche_garde_sa_propre_regle() {
+        let mut m = moteur(&[regle("VerrMaj", "F13"), en_couche("H", "B", "VerrMaj")]);
+        assert_eq!(m.evenement(k("VerrMaj"), true).sorties, vec![bas(k("F13"))]);
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("B"))]);
+    }
+
+    /// La touche de couche ne peut pas être n'importe quoi ; deux couches pour une même source cohabitent.
+    #[test]
+    fn la_touche_de_couche_est_controlee() {
+        assert!(en_couche("H", "B", "VerrMaj").verifier().is_ok());
+        assert!(en_couche("H", "B", "H").verifier().is_err(), "couche = source");
+        for t in ["Ctrl", "Maj", "Alt", "Échap"] {
+            assert!(en_couche("H", "B", t).verifier().is_err(), "{t}");
+        }
+        assert!(en_couche("H", "B", "ClicGauche").verifier().is_err());
+        let mut m = moteur(&[en_couche("H", "B", "VerrMaj"), en_couche("H", "C", "F13")]);
+        m.evenement(k("F13"), true);
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("C"))], "la couche tenue choisit la règle");
+    }
+
+    /// ⭐ Tap = Échap, tenir = couche seule (rien n'est envoyé) : H devient B tant qu'on tient VerrMaj,
+    /// sans modificateur ajouté et sans tap à la fin.
+    #[test]
+    fn le_double_role_et_la_couche_partagent_la_meme_touche() {
+        let mut ordre = double("VerrMaj", "Échap", "Ctrl", 200, true);
+        ordre.double = Some(DoubleRole { tenu: vec![], delai_ms: 200, interruption: true });
+        let regles = [ordre, en_couche("H", "B", "VerrMaj")];
+        // 1. Un tap donne Échap.
+        let mut m = moteur(&regles);
+        m.definir_temps(0);
+        m.evenement(k("VerrMaj"), true);
+        assert_eq!(m.evenement(k("VerrMaj"), false).sorties, vec![bas(k("Échap")), haut(k("Échap"))]);
+        // 2. Une autre touche pendant l'attente : la couche agit, aucun modificateur, aucun tap après.
+        m.definir_temps(1000);
+        m.evenement(k("VerrMaj"), true);
+        m.definir_temps(1050);
+        assert_eq!(m.evenement(k("H"), true).sorties, vec![bas(k("B"))], "pas de Ctrl devant B");
+        assert_eq!(m.evenement(k("H"), false).sorties, vec![haut(k("B"))]);
+        m.definir_temps(1100);
+        let fin = m.evenement(k("VerrMaj"), false);
+        assert!(fin.avaler && fin.sorties.is_empty(), "plus de tap après avoir servi de couche : {fin:?}");
+        // 3. Tenue longtemps sans rien d'autre : aucun envoi, aucun tap.
+        m.definir_temps(2000);
+        m.evenement(k("VerrMaj"), true);
+        assert!(m.tic(2300).is_empty());
+        assert!(!m.a_des_repetitions());
+        assert!(m.evenement(k("VerrMaj"), false).sorties.is_empty());
+    }
+
+    fn bascule(de: &str, vers: &str) -> Regle {
+        Regle { bascule: true, ..regle(de, vers) }
+    }
+
+    /// ⭐ Un appui verrouille la cible (elle reste tenue quand on lâche la source), le suivant la relâche.
+    #[test]
+    fn une_bascule_verrouille_puis_relache() {
+        let mut m = moteur(&[bascule("X1", "W")]);
+        let appui = m.evenement(k("X1"), true);
+        assert!(appui.avaler);
+        assert_eq!(appui.sorties, vec![bas(k("W"))]);
+        assert!(m.evenement(k("X1"), true).sorties.is_empty(), "l'autorépétition de la source est avalée");
+        let lache = m.evenement(k("X1"), false);
+        assert!(lache.avaler && lache.sorties.is_empty(), "lâcher la source ne relâche pas W : {lache:?}");
+        assert!(!m.a_des_repetitions(), "rien ne se répète : W reste simplement tenue");
+        let second = m.evenement(k("X1"), true);
+        assert_eq!(second.sorties, vec![haut(k("W"))], "le second appui relâche");
+        assert!(m.evenement(k("X1"), false).sorties.is_empty());
+        assert_eq!(m.evenement(k("X1"), true).sorties, vec![bas(k("W"))], "et le troisième reverrouille");
+    }
+
+    /// ⛔ Couper le moteur (ou le secours) relâche ce qui était verrouillé.
+    #[test]
+    fn couper_le_moteur_relache_ce_qui_est_verrouille() {
+        let mut m = moteur(&[bascule("X1", "Ctrl+W")]);
+        m.evenement(k("X1"), true);
+        m.evenement(k("X1"), false);
+        assert_eq!(m.desactiver(), vec![haut(k("W")), haut(k("Ctrl"))]);
+        m.activer();
+        assert_eq!(m.evenement(k("X1"), true).sorties, vec![bas(k("Ctrl")), bas(k("W"))], "repart de zéro");
+    }
+
+    #[test]
+    fn la_bascule_est_controlee() {
+        assert!(bascule("X1", "W").verifier().is_ok());
+        assert!(Regle { vers: vec![], texte: "x".into(), ..bascule("X1", "W") }.verifier().is_err(), "il faut une touche");
+        assert!(Regle { maintenu: vec![k("B")], ..bascule("X1", "W") }.verifier().is_err());
+        assert!(Regle { repetition: Repetition::Rafale(30), ..bascule("X1", "W") }.verifier().is_err());
+        assert!(Regle { double: Some(DoubleRole::nouveau(vec![k("A")])), ..bascule("X1", "W") }.verifier().is_err());
+        assert!(bascule("X1", "ClicGauche").verifier().is_err(), "un clic exige un programme choisi");
     }
 
     fn avec_sequence(de: &str, sequence: &str, boucle: bool) -> Regle {

@@ -43,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
+use crate::win32::remappage_enregistrement::{Evenement, EVENEMENTS_MAX};
 use crate::win32::remappage_touches::{delai_systeme, intervalle_systeme, Bouton, Decision, Moteur, Regle, Sortie, Touche};
 
 /// Signe de nos envois (`dwExtraInfo`) : « NDRM ».
@@ -128,6 +129,68 @@ pub fn decoder(code: u32) -> Option<Touche> {
         (2, 4) => Some(Touche::Souris(Bouton::Droit)),
         _ => None,
     }
+}
+
+/// L'enregistrement d'une séquence est-il en cours ?
+static ENREG_ARME: AtomicBool = AtomicBool::new(false);
+
+/// Ce que l'enregistrement a noté, et les touches enfoncées PENDANT lui (seules celles-là sont
+/// avalées au relâchement : une touche déjà tenue avant le départ garde son relâchement normal).
+struct Enregistrement {
+    evenements: Vec<Evenement>,
+    enfoncees: Vec<Touche>,
+}
+
+static ENREG: Mutex<Enregistrement> = Mutex::new(Enregistrement { evenements: Vec::new(), enfoncees: Vec::new() });
+
+/// Démarre l'enregistrement : jusqu'à `arreter_enregistrement`, clavier et boutons latéraux/milieu
+/// sont NOTÉS et AVALÉS (ils n'atteignent aucune application). ⛔ Jamais les clics gauche et droit :
+/// ce sont ceux du bouton « Arrêter ».
+pub fn armer_enregistrement() {
+    {
+        let mut e = ENREG.lock().unwrap_or_else(|p| p.into_inner());
+        e.evenements.clear();
+        e.enfoncees.clear();
+    }
+    ENREG_ARME.store(true, Ordering::SeqCst);
+    demarrer();
+}
+
+pub fn enregistrement_arme() -> bool {
+    ENREG_ARME.load(Ordering::SeqCst)
+}
+
+/// Arrête l'enregistrement et rend ce qu'il a noté, avec l'heure de son dernier événement.
+pub fn arreter_enregistrement() -> (Vec<Evenement>, u64) {
+    ENREG_ARME.store(false, Ordering::SeqCst);
+    let mut e = ENREG.lock().unwrap_or_else(|p| p.into_inner());
+    e.enfoncees.clear();
+    let evenements = std::mem::take(&mut e.evenements);
+    let fin = evenements.iter().map(|x| x.ms).max().unwrap_or(0);
+    (evenements, fin)
+}
+
+/// Note l'événement pendant un enregistrement. `true` = l'avaler. Ne bloque jamais le crochet.
+fn enregistrer_evenement(touche: Touche, bas: bool) -> bool {
+    if !ENREG_ARME.load(Ordering::Relaxed) || touche.est_clic_principal() {
+        return false;
+    }
+    let Ok(mut e) = ENREG.try_lock() else { return false };
+    if bas {
+        if !e.enfoncees.contains(&touche) {
+            e.enfoncees.push(touche);
+            if e.evenements.len() < EVENEMENTS_MAX {
+                e.evenements.push(Evenement { ms: maintenant_ms(), touche, bas: true });
+            }
+        }
+        return true;
+    }
+    let Some(i) = e.enfoncees.iter().position(|t| *t == touche) else { return false };
+    e.enfoncees.remove(i);
+    if e.evenements.len() < EVENEMENTS_MAX {
+        e.evenements.push(Evenement { ms: maintenant_ms(), touche, bas: false });
+    }
+    true
 }
 
 /// Arme la capture (lance le fil du crochet au besoin) : la prochaine touche enfoncée est prise.
@@ -534,6 +597,10 @@ fn journaliser(message: &str) {
 /// Le cœur commun aux deux rappels : `true` = avaler l'événement.
 fn traiter(touche: Touche, bas: bool) -> bool {
     lire_les_ordres();
+    // ⭐ L'enregistrement d'une séquence passe avant tout : il note et avale.
+    if enregistrer_evenement(touche, bas) {
+        return true;
+    }
     // ⭐ La capture passe AVANT le moteur : la touche prise n'est ni remappée ni comptée.
     // ⛔ Jamais un clic gauche/droit : ce sont ceux de la page elle-même (« Annuler », un autre champ…).
     if bas && !touche.est_clic_principal() && CAPTURE_ARMEE.swap(false, Ordering::SeqCst) {

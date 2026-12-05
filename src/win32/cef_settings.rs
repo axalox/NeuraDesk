@@ -1850,7 +1850,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::win32::remappage::renommer(&percent_decode(ancien), &percent_decode(nouveau))
             }
             ["touches-supprimer", nom] => crate::win32::remappage::supprimer(&percent_decode(nom)),
-            ["touches-regle", de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle] => crate::win32::remappage::ajouter_regle(
+            ["touches-regle", de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle, double, couche, bascule] => crate::win32::remappage::ajouter_regle(
                 &percent_decode(de),
                 &percent_decode(vers),
                 &percent_decode(portee),
@@ -1860,9 +1860,12 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 &percent_decode(texte),
                 &percent_decode(sequence),
                 &percent_decode(boucle),
+                &percent_decode(double),
+                &percent_decode(couche),
+                &percent_decode(bascule),
             ),
             ["touches-programmes"] => crate::win32::remappage::actualiser_les_programmes(),
-            ["touches-modifier", index, de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle] => {
+            ["touches-modifier", index, de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle, double, couche, bascule] => {
                 if let Ok(i) = index.parse::<usize>() {
                     crate::win32::remappage::modifier_regle(
                         i,
@@ -1875,6 +1878,9 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                         &percent_decode(texte),
                         &percent_decode(sequence),
                         &percent_decode(boucle),
+                        &percent_decode(double),
+                        &percent_decode(couche),
+                        &percent_decode(bascule),
                     );
                 }
             }
@@ -1886,6 +1892,12 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["touches-capturer", pour] => crate::win32::remappage::capturer(pour),
             ["touches-capture-annuler"] => crate::win32::remappage::annuler_capture(),
             ["touches-capture-lue"] => crate::win32::remappage::capture_lue(),
+            ["touches-exporter"] => crate::win32::remappage::exporter_dans_le_presse_papiers(),
+            ["touches-importer"] => crate::win32::remappage::importer_du_presse_papiers(),
+            ["touches-dossier"] => crate::win32::remappage::ouvrir_le_dossier(),
+            ["touches-enregistrer"] => crate::win32::remappage::enregistrer_une_sequence(),
+            ["touches-enregistrer-fin"] => crate::win32::remappage::arreter_l_enregistrement(),
+            ["touches-enregistre-lu"] => crate::win32::remappage::sequence_lue(),
             // ---- LES CHOIX DE LA LECTURE (voir `win32::lecture_voix`) : ⛔ chaque identifiant venu
             // de la page est VÉRIFIÉ (catalogue, voix installée, sortie connue) avant d'être écrit.
             ["tts-voix", langue, id] => crate::win32::lecture_voix::choisir_voix(&percent_decode(langue), &percent_decode(id)),

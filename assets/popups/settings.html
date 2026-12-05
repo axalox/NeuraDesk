@@ -3388,7 +3388,7 @@
         ];
     // L'index de la règle en cours de modification (null = on en ajoute une nouvelle).
     let touchesModification = null;
-    let touchesBrouillon = { nom: "", de: "", vers: "", portee: "partout", programme: "", repetition: "maintien", maintenu: "", texte: "", sequence: "", boucle: false };
+    let touchesBrouillon = { nom: "", de: "", vers: "", portee: "partout", programme: "", repetition: "maintien", maintenu: "", texte: "", sequence: "", boucle: false, double: false, tenu: "", delai: "200", interruption: true, couche: "", bascule: false };
     function ttsBouton(libelle, id, verbe, desactive) {
       const bouton = el("button", { type: "button", class: "action", id }, [libelle]);
       bouton.addEventListener("click", verbe);
@@ -3519,7 +3519,7 @@
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
         // ⛔ Tout ce qui pilote des boutons : mode, configurations, règles, capture en cours/prise.
-        touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence]) : "",
+        touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
         // ⛔ Les polices recommandées des terminaux : « Installer » → « en cours » → « installée »
@@ -4574,6 +4574,12 @@
         }
         if (!t.configurations.length) liste.appendChild(el("span", { class: "hint" }, ["Aucune configuration : ajoutez une règle pour en créer une."]));
         box.appendChild(liste);
+        box.appendChild(el("div", { class: "row" }, [el("button", { type: "button", class: "action", id: "touches-dossier", onclick: () => go("touches-dossier") }, ["Ouvrir le dossier des configurations"]),
+          touchesDesactive(el("button", { type: "button", class: "action", id: "touches-exporter", onclick: () => go("touches-exporter") }, ["Copier l'active"]), !t.active),
+          el("button", { type: "button", class: "action", id: "touches-importer", onclick: () => go("touches-importer") }, ["Importer du presse-papiers"]),
+        ]));
+        box.appendChild(el("p", { class: "hint" }, ["« Copier l'active » met la configuration active dans le presse-papiers sous forme de texte (à envoyer ou à garder) ; « Importer du presse-papiers » en crée une NOUVELLE à partir d'un tel texte (elle ne remplace jamais une configuration existante : son nom reçoit « (importée) » s'il est pris) et l'active. Les règles illisibles sont écartées et comptées."]));
+        box.appendChild(el("p", { class: "hint" }, ["Raccourcis globaux (l'applet doit être visible) : Ctrl + Alt + Maj + T allume ou éteint le remappage, Ctrl + Alt + Maj + C passe à la configuration suivante ; un bip confirme. Ils marchent même quand le remappage est éteint. Le secours Ctrl + Maj + Alt + Échap reste à part."]));
         const champNom = el("input", { type: "text", class: "zone-name", id: "touches-nom", placeholder: "Nom", maxlength: "40", spellcheck: "false" });
         champNom.value = touchesBrouillon.nom;
         champNom.addEventListener("input", () => { touchesBrouillon.nom = champNom.value; });
@@ -4593,10 +4599,11 @@
           box.appendChild(el("div", { class: "row", "data-no-i18n": "" }, [
             // Le texte prend tout l'espace libre : sans cela, `space-between` laissait flotter le bouton
             // du milieu, et « Modifier » ne tombait jamais sous celui de la ligne d'au-dessus.
-            el("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere" }, [r.de + "  →  " + [r.vers, r.texte ? "« " + r.texte + " »" : "", r.sequence ? "séquence : " + r.sequence + (r.boucle ? " (en boucle)" : "") : ""].filter((x) => x).join(" + ") + [r.maintenu ? "tenu : " + r.maintenu : "", r.portee === "partout" ? "" : r.portee, r.repetition === "maintien" ? "" : r.repetition].filter((x) => x).map((x) => "   (" + x + ")").join("")]),
+            el("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere" }, [r.de + "  →  " + [r.vers, r.texte ? "« " + r.texte + " »" : "", r.sequence ? "séquence : " + r.sequence + (r.boucle ? " (en boucle)" : "") : ""].filter((x) => x).join(" + ") + [r.bascule ? "bascule" : "", r.couche ? "couche : " + r.couche : "", r.double ? "tap/tenu : " + r.tenu + " après " + r.delaiDouble + " ms" + (r.interruption ? "" : ", durée seule") : "", r.maintenu ? "tenu : " + r.maintenu : "", r.portee === "partout" ? "" : r.portee, r.repetition === "maintien" ? "" : r.repetition].filter((x) => x).map((x) => "   (" + x + ")").join("")]),
             el("button", { type: "button", class: "action", id: "touches-modifier-" + i, style: "width:13em;flex:none;text-align:center", onclick: () => {
               touchesModification = i;
               touchesBrouillon.de = r.de; touchesBrouillon.vers = r.vers; touchesBrouillon.maintenu = r.maintenu || ""; touchesBrouillon.texte = r.texte || ""; touchesBrouillon.sequence = (r.sequence || "").split("; ").join("\n"); touchesBrouillon.boucle = !!r.boucle;
+              touchesBrouillon.couche = r.couche || ""; touchesBrouillon.bascule = !!r.bascule; touchesBrouillon.double = !!r.double; touchesBrouillon.tenu = r.tenu || ""; touchesBrouillon.delai = String(r.delaiDouble || 200); touchesBrouillon.interruption = r.interruption !== false;
               touchesBrouillon.portee = r.porteeType || "partout"; touchesBrouillon.programme = r.programme || "";
               touchesBrouillon.repetition = r.repetitionTexte || "maintien";
               touchesListeOuverte = false;
@@ -4608,6 +4615,10 @@
         if (t.ecartees && t.ecartees.length) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, ["Règles écartées au chargement : " + t.ecartees.join(" ; ")]));
 
         box.appendChild(el("h3", {}, ["Nouvelle règle"]));
+        if (t.enregistre) {
+          touchesBrouillon.sequence = t.enregistre;
+          go("touches-enregistre-lu");
+        }
         if (t.prise) {
           touchesBrouillon[t.prise.pour] = t.prise.touche;
           go("touches-capture-lue");
@@ -4618,7 +4629,7 @@
           c.addEventListener("input", () => { touchesBrouillon[cle] = c.value; });
           const capture = t.captureEn === cle;
           const b = el("button", { type: "button", class: "action", id: id + "-capturer", onclick: () => go(capture ? "touches-capture-annuler" : "touches-capturer", ...(capture ? [] : [cle])) }, [capture ? "Appuyez sur une touche… (annuler)" : "Capturer"]);
-          return el("div", { class: "row" }, [el("span", {}, [cle === "de" ? "Quand j'appuie sur" : cle === "vers" ? "Produire" : "Puis, bouton tenu"]), c, b]);
+          return el("div", { class: "row" }, [el("span", {}, [cle === "de" ? "Quand j'appuie sur" : cle === "vers" ? "Produire" : cle === "tenu" ? "Si je tiens, produire" : cle === "couche" ? "Seulement si je tiens" : "Puis, bouton tenu"]), c, b]);
         };
         box.appendChild(champ("de", "touches-de", "ex. VerrMaj, X1, F13"));
         box.appendChild(champ("vers", "touches-vers", "ex. Ctrl, ou Ctrl+Maj+T"));
@@ -4637,10 +4648,12 @@
         champSequence.value = touchesBrouillon.sequence;
         champSequence.addEventListener("input", () => { touchesBrouillon.sequence = champSequence.value; });
         box.appendChild(el("div", { class: "row" }, [el("span", {}, ["Séquence"]),
+          el("button", { type: "button", class: "action", id: "touches-enregistrer", onclick: () => go(t.enregistrement ? "touches-enregistrer-fin" : "touches-enregistrer") }, [t.enregistrement ? "■ Arrêter l'enregistrement" : "● Enregistrer"]),
           el("button", { type: "button", class: "action", id: "touches-boucle", onclick: () => { touchesBrouillon.boucle = !touchesBrouillon.boucle; render(); } }, [touchesBrouillon.boucle ? "● Recommencer tant que tenu" : "Recommencer tant que tenu"]),
         ]));
+        if (t.enregistrement) box.appendChild(el("p", { class: "hint", id: "touches-enregistrement-en-cours" }, ["Enregistrement en cours : tapez vos touches (elles ne sont envoyées à aucune application) puis cliquez « Arrêter l'enregistrement » (60 secondes au plus)."]));
         box.appendChild(champSequence);
-        box.appendChild(el("p", { class: "hint" }, ["« Séquence » joue des étapes, une par ligne (ou séparées par « ; ») : une touche ou combinaison tapée (Ctrl+C), tenue un temps donné (A:80 = tenue 80 ms) ou une pause (attendre:200 = 200 ms entre deux touches). De 1 ms à 60 s, 60 étapes au plus ; la précision est d'environ 15 ms. Elle remplace « Produire » et « Puis, bouton tenu ». Sans « Recommencer », elle va jusqu'au bout même si vous lâchez le bouton ; avec, elle recommence tant que vous le tenez et s'arrête dès que vous le lâchez."]));
+        box.appendChild(el("p", { class: "hint" }, ["« Séquence » joue des étapes, une par ligne (ou séparées par « ; ») : une touche ou combinaison tapée (Ctrl+C), tenue un temps donné (A:80 = tenue 80 ms) ou une pause (attendre:200 = 200 ms entre deux touches). De 1 ms à 60 s, 60 étapes au plus ; la précision est d'environ 15 ms. Plutôt que de l'écrire, « Enregistrer » la remplit à partir de vos vraies touches et de vos vraies pauses (elle remplace ce qui est dans la zone). Elle remplace « Produire » et « Puis, bouton tenu ». Sans « Recommencer », elle va jusqu'au bout même si vous lâchez le bouton ; avec, elle recommence tant que vous le tenez et s'arrête dès que vous le lâchez."]));
         const aideSeq = el("button", { type: "button", class: "action", id: "touches-sequence-aide", onclick: () => { touchesAideSequence = !touchesAideSequence; render(); } }, [touchesAideSequence ? "Syntaxe et exemples ▴" : "Syntaxe et exemples ▾"]);
         box.appendChild(el("div", { class: "row" }, [aideSeq]));
         if (touchesAideSequence) {
@@ -4663,6 +4676,28 @@
         // Ce qui s'envoie QUAND ON GARDE le bouton (après le délai du clavier) : vide = la dernière
         // touche ci-dessus se répète. Rempli, « Produire » reste tenu et ceci s'y ajoute.
         box.appendChild(champ("maintenu", "touches-maintenu", "vide = répéter la dernière touche"));
+        // ⭐ DOUBLE RÔLE : appui court (tap) = « Produire » ; appui tenu = ce champ. Ex. VerrMaj : Échap / Ctrl.
+        box.appendChild(el("div", { class: "row" }, [el("span", {}, ["Double rôle"]),
+          el("button", { type: "button", class: "action", id: "touches-double", onclick: () => { touchesBrouillon.double = !touchesBrouillon.double; render(); } }, [touchesBrouillon.double ? "● Appui court / appui tenu" : "Appui court / appui tenu"]),
+        ]));
+        if (touchesBrouillon.double) {
+          box.appendChild(champ("tenu", "touches-tenu", "vide = rien (couche seule) ; ex. Ctrl"));
+          const delai = el("input", { type: "number", class: "zone-name", id: "touches-delai", min: "50", max: "2000", step: "10", "data-no-i18n": "" });
+          delai.value = touchesBrouillon.delai;
+          delai.addEventListener("input", () => { touchesBrouillon.delai = delai.value; });
+          box.appendChild(el("div", { class: "row" }, [el("span", {}, ["Tenu à partir de (ms)"]), delai,
+            el("button", { type: "button", class: "action", id: "touches-interruption", onclick: () => { touchesBrouillon.interruption = !touchesBrouillon.interruption; render(); } }, [touchesBrouillon.interruption ? "● Une autre touche vaut « tenu »" : "Une autre touche vaut « tenu »"]),
+          ]));
+          box.appendChild(el("p", { class: "hint" }, ["Double rôle : si vous lâchez la touche avant le délai, c'est un appui court et « Produire » est tapé (vide = rien, ou le texte). Si vous la gardez, « Si je tiens, produire » est tenu jusqu'au relâchement et « Produire » n'est jamais tapé. Laissez « Si je tiens, produire » VIDE pour que tenir n'envoie rien : seule la couche de cette touche agit (tap = Échap, tenue = couche VerrMaj, sans Ctrl ajouté). Avec « Une autre touche vaut tenu », presser une autre touche pendant l'attente déclenche tout de suite la touche tenue (VerrMaj → Ctrl : Ctrl+C marche sans attendre) ; sans, seule la durée compte. Exemple : VerrMaj, Produire Échap, Si je tiens Ctrl, 200 ms. Ne se combine ni avec « Puis, bouton tenu » ni avec une séquence."]));
+        }
+        // ⭐ BASCULE : un appui tient la cible, le suivant la relâche.
+        box.appendChild(el("div", { class: "row" }, [el("span", {}, ["Bascule"]),
+          el("button", { type: "button", class: "action", id: "touches-bascule", onclick: () => { touchesBrouillon.bascule = !touchesBrouillon.bascule; render(); } }, [touchesBrouillon.bascule ? "● Un appui tient, le suivant relâche" : "Un appui tient, le suivant relâche"]),
+        ]));
+        if (touchesBrouillon.bascule) box.appendChild(el("p", { class: "hint" }, ["Bascule : un appui sur la source PRESSE « Produire » et la garde tenue, même quand vous lâchez le bouton ; l'appui suivant la relâche. Exemple : X1 → W pour marcher sans garder le doigt. Ne se combine ni avec « Puis, bouton tenu », ni avec une séquence, ni avec un double rôle, et n'a pas de répétition. Couper le remappage ou le secours relâche ce qui est tenu."]));
+        // ⭐ COUCHE : la règle n'existe que tant que cette touche est tenue (VerrMaj tenue : H = flèche).
+        box.appendChild(champ("couche", "touches-couche", "vide = toujours ; ex. VerrMaj, F13, X2"));
+        box.appendChild(el("p", { class: "hint" }, ["Couche : la règle ne s'applique que tant que vous TENEZ la touche indiquée (« Seulement si je tiens »). Exemple : VerrMaj tenue, H → Gauche, J → Bas, K → Haut, L → Droite (une règle par touche). La touche de couche ne fait plus rien d'autre (VerrMaj n'active plus les majuscules) ; ni Ctrl, Maj, Alt, Windows, Échap ni un clic gauche ou droit. Hors couche, la touche garde son rôle ; en couche, la règle de couche l'emporte sur la règle ordinaire."]));
         // Où la règle s'applique : partout, seulement dans un programme, ou partout sauf dans un programme.
         const portees = [["partout", "Partout"], ["dans", "Seulement dans…"], ["sauf", "Partout sauf dans…"]];
         const rowPortee = el("div", { class: "row" }, [el("span", {}, ["S'applique"])]);
@@ -4710,22 +4745,24 @@
         box.appendChild(el("div", { class: "row" }, [
           el("button", { type: "button", class: "action", id: "touches-ajouter", onclick: () => {
             const d = touchesBrouillon.de.trim(), v = touchesBrouillon.vers.trim();
-            if (!d || (!v && !touchesBrouillon.texte && !touchesBrouillon.sequence.trim())) return;
+            const dbl = touchesBrouillon.double;
+            if (!d || (!v && !touchesBrouillon.texte && !touchesBrouillon.sequence.trim() && !dbl)) return;
+            const double = dbl ? touchesBrouillon.tenu.trim() + "@" + (parseInt(touchesBrouillon.delai, 10) || 200) + "@" + (touchesBrouillon.interruption ? "1" : "0") : "-";
             const vers = v || "-", texte = "t:" + touchesBrouillon.texte;
             const sequence = touchesBrouillon.sequence.trim() || "-", boucle = touchesBrouillon.boucle ? "1" : "0";
             const programme = touchesBrouillon.portee === "partout" ? "-" : (touchesBrouillon.programme.trim() || "-");
             const maintenu = touchesBrouillon.maintenu.trim() || "-";
             if (touchesModification !== null) {
-              go("touches-modifier", String(touchesModification), d, vers, touchesBrouillon.portee, programme, touchesBrouillon.repetition, maintenu, texte, sequence, boucle);
+              go("touches-modifier", String(touchesModification), d, vers, touchesBrouillon.portee, programme, touchesBrouillon.repetition, maintenu, texte, sequence, boucle, double, touchesBrouillon.couche.trim() || "-", touchesBrouillon.bascule ? "1" : "0");
               touchesModification = null;
             } else {
-              go("touches-regle", d, vers, touchesBrouillon.portee, programme, touchesBrouillon.repetition, maintenu, texte, sequence, boucle);
+              go("touches-regle", d, vers, touchesBrouillon.portee, programme, touchesBrouillon.repetition, maintenu, texte, sequence, boucle, double, touchesBrouillon.couche.trim() || "-", touchesBrouillon.bascule ? "1" : "0");
             }
-            touchesBrouillon.de = ""; touchesBrouillon.vers = ""; touchesBrouillon.maintenu = ""; touchesBrouillon.texte = ""; touchesBrouillon.sequence = ""; touchesBrouillon.boucle = false;
+            touchesBrouillon.de = ""; touchesBrouillon.vers = ""; touchesBrouillon.maintenu = ""; touchesBrouillon.texte = ""; touchesBrouillon.sequence = ""; touchesBrouillon.boucle = false; touchesBrouillon.double = false; touchesBrouillon.couche = ""; touchesBrouillon.bascule = false; touchesBrouillon.tenu = ""; touchesBrouillon.delai = "200"; touchesBrouillon.interruption = true;
           } }, [touchesModification !== null ? "Enregistrer la modification" : "Ajouter la règle"]),
           touchesModification !== null ? el("button", { type: "button", class: "action", id: "touches-modif-annuler", onclick: () => {
             touchesModification = null;
-            touchesBrouillon.de = ""; touchesBrouillon.vers = ""; touchesBrouillon.maintenu = ""; touchesBrouillon.texte = ""; touchesBrouillon.sequence = ""; touchesBrouillon.boucle = false;
+            touchesBrouillon.de = ""; touchesBrouillon.vers = ""; touchesBrouillon.maintenu = ""; touchesBrouillon.texte = ""; touchesBrouillon.sequence = ""; touchesBrouillon.boucle = false; touchesBrouillon.double = false; touchesBrouillon.couche = ""; touchesBrouillon.bascule = false; touchesBrouillon.tenu = ""; touchesBrouillon.delai = "200"; touchesBrouillon.interruption = true;
             render();
           } }, ["Annuler la modification"]) : null,
         ].filter((x) => x)));

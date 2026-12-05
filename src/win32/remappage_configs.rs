@@ -47,7 +47,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::win32::remappage_sequence::{ecrire_sequence, lire_sequence};
-use crate::win32::remappage_touches::{ecrire_combinaison, lire_combinaison, Portee, Regle, Repetition, Touche};
+use crate::win32::remappage_touches::{
+    ecrire_combinaison, lire_combinaison, DoubleRole, Portee, Regle, Repetition, Touche, DOUBLE_DELAI_DEFAUT_MS,
+};
 
 /// Le fichier de la configuration active (dans le dossier de configuration, pas dans `touches\`).
 const FICHIER_ACTIVE: &str = "touches_active.txt";
@@ -92,7 +94,7 @@ pub fn analyser(texte: &str, defaut: &str) -> Result<Configuration, String> {
             continue;
         }
         match lire_regle(ligne) {
-            Ok(r) if config.regles.iter().any(|x| x.de == r.de && x.portee == r.portee) => {
+            Ok(r) if config.regles.iter().any(|x| x.de == r.de && x.portee == r.portee && x.couche == r.couche) => {
                 config.ecartees.push(format!("règle {} : « {} » a déjà une règle ici", i + 1, r.de.nom()));
             }
             Ok(r) => config.regles.push(r),
@@ -117,7 +119,26 @@ fn lire_regle(v: &toml::Value) -> Result<Regle, String> {
         Some(x) => x.as_bool().ok_or("« boucle » doit valoir true ou false")?,
         None => false,
     };
-    if champ("vers").is_none() && texte.is_empty() && sequence.is_empty() {
+    // `tenu = ""` est permis (tenir n'envoie rien, la couche agit) : on teste la PRÉSENCE de la clé.
+    let double = match v.get("tenu").and_then(|x| x.as_str()).map(str::trim) {
+        Some(t) => {
+            let tenu = if t.is_empty() { Vec::new() } else { lire_combinaison(t).ok_or_else(|| format!("tenu inconnu « {t} »"))? };
+            let delai_ms = match v.get("delai") {
+                Some(x) => x
+                    .as_integer()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or("« delai » doit être un nombre de millisecondes")?,
+                None => DOUBLE_DELAI_DEFAUT_MS,
+            };
+            let interruption = match v.get("interruption") {
+                Some(x) => x.as_bool().ok_or("« interruption » doit valoir true ou false")?,
+                None => true,
+            };
+            Some(DoubleRole { tenu, delai_ms, interruption })
+        }
+        None => None,
+    };
+    if champ("vers").is_none() && texte.is_empty() && sequence.is_empty() && double.is_none() {
         return Err("« vers » (ou « texte », ou « sequence ») manque".to_string());
     }
     let de = Touche::depuis_nom(de_texte).ok_or_else(|| format!("touche inconnue « {de_texte} »"))?;
@@ -128,6 +149,14 @@ fn lire_regle(v: &toml::Value) -> Result<Regle, String> {
     if vers == [de] {
         return Err(format!("« {de_texte} » vers elle-même ne fait rien"));
     }
+    let bascule = match v.get("bascule") {
+        Some(x) => x.as_bool().ok_or("« bascule » doit valoir true ou false")?,
+        None => false,
+    };
+    let couche = match champ("couche") {
+        Some(t) => Some(Touche::depuis_nom(t).ok_or_else(|| format!("couche inconnue « {t} »"))?),
+        None => None,
+    };
     let portee = Portee::lire(champ("dans"), champ("sauf"))?;
     let repetition = match (champ("repetition"), v.get("rafale")) {
         (_, Some(ms)) => {
@@ -144,7 +173,7 @@ fn lire_regle(v: &toml::Value) -> Result<Regle, String> {
         Some(texte) => lire_combinaison(texte).ok_or_else(|| format!("maintenu inconnu « {texte} »"))?,
         None => Vec::new(),
     };
-    let regle = Regle { de, vers, portee, repetition, maintenu, texte, sequence, boucle };
+    let regle = Regle { de, vers, portee, repetition, maintenu, texte, sequence, boucle, double, couche, bascule };
     regle.verifier()?;
     Ok(regle)
 }
@@ -165,6 +194,22 @@ pub fn serialiser(config: &Configuration) -> String {
             s.push_str(&format!("sequence = {}\n", toml::Value::String(ecrire_sequence(&r.sequence))));
             if r.boucle {
                 s.push_str("boucle = true\n");
+            }
+        }
+        if r.bascule {
+            s.push_str("bascule = true\n");
+        }
+        if let Some(c) = r.couche {
+            s.push_str(&format!("couche = {}\n", toml::Value::String(c.nom())));
+        }
+        if let Some(d) = &r.double {
+            s.push_str(&format!("tenu = {}
+", toml::Value::String(ecrire_combinaison(&d.tenu))));
+            s.push_str(&format!("delai = {}
+", d.delai_ms));
+            if !d.interruption {
+                s.push_str("interruption = false
+");
             }
         }
         if !r.maintenu.is_empty() {
@@ -274,6 +319,63 @@ mod tests {
 
     fn regle(de: &str, vers: &str) -> Regle {
         Regle::partout(Touche::depuis_nom(de).unwrap(), lire_combinaison(vers).unwrap())
+    }
+
+    /// Un double rôle dont la touche tenue est vide (couche seule) fait l'aller-retour.
+    #[test]
+    fn un_double_role_sans_touche_tenue_fait_l_aller_retour() {
+        let mut r = regle("VerrMaj", "Échap");
+        r.double = Some(DoubleRole { tenu: Vec::new(), delai_ms: 200, interruption: true });
+        let config = Configuration { nom: "T".to_string(), regles: vec![r], ..Default::default() };
+        let texte = serialiser(&config);
+        assert!(texte.contains("tenu = \"\""), "{texte}");
+        assert_eq!(analyser(&texte, "T").unwrap().regles, config.regles);
+    }
+
+    /// Une bascule fait l'aller-retour du fichier ; combinée à un double rôle, la règle est écartée.
+    #[test]
+    fn une_bascule_fait_l_aller_retour_du_fichier() {
+        let mut r = regle("X1", "W");
+        r.bascule = true;
+        let config = Configuration { nom: "T".to_string(), regles: vec![r], ..Default::default() };
+        let texte = serialiser(&config);
+        assert!(texte.contains("bascule = true"), "{texte}");
+        assert_eq!(analyser(&texte, "T").unwrap().regles, config.regles);
+        let melange = format!("{texte}tenu = \"Ctrl\"\n");
+        assert_eq!(analyser(&melange, "T").unwrap().ecartees.len(), 1);
+    }
+
+    /// Une couche fait l'aller-retour du fichier ; deux règles de même source dans deux couches cohabitent.
+    #[test]
+    fn une_couche_fait_l_aller_retour_du_fichier() {
+        let mut a = regle("H", "B");
+        a.couche = Touche::depuis_nom("VerrMaj");
+        let mut b = regle("H", "C");
+        b.couche = Touche::depuis_nom("F13");
+        let config = Configuration { nom: "T".to_string(), regles: vec![a, b, regle("H", "A")], ..Default::default() };
+        let texte = serialiser(&config);
+        assert!(texte.contains("couche = \"VerrMaj\""), "{texte}");
+        let relue = analyser(&texte, "T").unwrap();
+        assert_eq!(relue.regles, config.regles);
+        assert!(relue.ecartees.is_empty(), "{:?}", relue.ecartees);
+        assert!(analyser(&texte.replace("VerrMaj", "Ctrl"), "T").unwrap().ecartees.len() == 1, "un modificateur est refusé");
+    }
+
+    /// Un double rôle fait l'aller-retour du fichier ; un délai hors bornes écarte la règle.
+    #[test]
+    fn un_double_role_fait_l_aller_retour_du_fichier() {
+        let mut r = regle("VerrMaj", "Échap");
+        r.double = Some(DoubleRole { tenu: lire_combinaison("Ctrl").unwrap(), delai_ms: 250, interruption: false });
+        let config = Configuration { nom: "Test".to_string(), regles: vec![r.clone()], ..Default::default() };
+        let texte = serialiser(&config);
+        assert!(texte.contains("tenu = ") && texte.contains("delai = 250") && texte.contains("interruption = false"), "{texte}");
+        assert_eq!(analyser(&texte, "T").unwrap().regles, vec![r]);
+        let trop_court = texte.replace("delai = 250", "delai = 5");
+        let relue = analyser(&trop_court, "T").unwrap();
+        assert!(relue.regles.is_empty() && relue.ecartees.len() == 1, "{:?}", relue.ecartees);
+        let d_office = analyser("nom = \"T\"\n[[regle]]\nde = \"VerrMaj\"\ntenu = \"Ctrl\"\n", "T").unwrap();
+        let double = d_office.regles[0].double.clone().unwrap();
+        assert_eq!((double.delai_ms, double.interruption), (200, true), "valeurs par défaut");
     }
 
     #[test]
