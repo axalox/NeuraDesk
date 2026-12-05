@@ -24,7 +24,7 @@ use crate::gfx::QuadInstance;
 use crate::gfx::texture::Texture;
 use crate::ui::dock::{self, DockLayout};
 use crate::ui::topbar;
-use crate::win32::batterie_peripheriques::{self, Niveau};
+use crate::win32::batterie_peripheriques::{self, Niveau, Presence};
 
 /// Dégagement à droite de la bande, contre la barre de droite.
 const MARGE_DROITE: f32 = 16.0;
@@ -77,6 +77,22 @@ const MARQUES: &[&str] = &[
     "attack", "aula", "ajazz", "akko", "atk", "darmoshark", "vaxee", "finalmouse", "xiaomi", "anker", "soundcore",
 ];
 
+/// Le glyphe quand AUCUN niveau n'est connu (appareils en veille sans dernier niveau, ou qui n'en
+/// donnent pas) : `E897`, le « ? » d'aide de Segoe MDL2 — déjà utilisé et vérifié libre par
+/// `ui::icones`. ⛔ Sans lui, l'indicateur DISPARAÎTRAIT (pas de plus bas = rien à dessiner) et
+/// l'infobulle qui dit « niveau inconnu » ne pourrait plus être atteinte.
+const GLYPHE_INCONNU: &str = "\u{E897}";
+
+/// Le nom d'un appareil dans la bande. Un nom CHOISI par l'utilisateur est seulement borné :
+/// lui retirer une « marque » (« Razer Souris » → « Souris ») serait contredire son choix.
+fn nom_bande(niveau: &Niveau) -> String {
+    if niveau.renomme {
+        niveau.nom.chars().take(NOM_COURT_MAX).collect()
+    } else {
+        nom_court(&niveau.nom)
+    }
+}
+
 /// Le premier mot du nom de l'appareil, borné : « G502 X PLUS » → « G502 ». Une marque en tête est
 /// sautée quand un autre mot suit : « Logitech G502 X PLUS » → « G502 ».
 fn nom_court(nom: &str) -> String {
@@ -92,13 +108,28 @@ fn nom_court(nom: &str) -> String {
     mots.next().unwrap_or("").chars().take(NOM_COURT_MAX).collect()
 }
 
-/// Le texte : un appareil après l'autre, « G502 47 %   Casque 12 % ».
+/// Le texte : un appareil après l'autre, « G502 47 %   Casque 12 %   Enceinte ? ». Un appareil
+/// éteint n'est pas dans la bande (l'infobulle, elle, le dit) ; un niveau inconnu s'écrit « ? ».
 pub fn texte_pour(niveaux: &[Niveau]) -> String {
     niveaux
         .iter()
-        .map(|n| format!("{} {} %", nom_court(&n.nom), n.pourcent))
+        .filter(|n| n.presence != Presence::Eteint)
+        .map(|n| match n.pourcent {
+            Some(pourcent) => format!("{} {pourcent} %", nom_bande(n)),
+            None => format!("{} ?", nom_bande(n)),
+        })
         .collect::<Vec<_>>()
         .join("   ")
+}
+
+/// Le glyphe de la bande : la pile du plus bas niveau connu, sinon le « ? ». Vide s'il n'y a rien
+/// du tout à montrer (aucun appareil, ou tous éteints).
+pub fn glyphe_des(niveaux: &[Niveau]) -> String {
+    match batterie_peripheriques::le_plus_bas(niveaux) {
+        Some(Niveau { pourcent: Some(pourcent), en_charge, .. }) => glyphe_pour(*pourcent, *en_charge),
+        _ if niveaux.iter().any(|n| n.presence != Presence::Eteint) => GLYPHE_INCONNU.to_string(),
+        _ => String::new(),
+    }
 }
 
 /// Police (px) des deux textures, suivant la hauteur d'icône de la barre du bas.
@@ -153,11 +184,10 @@ impl Textes {
     /// `actif` faux (case décochée, ou pas de barre du bas) : les deux textures se
     /// vident et la réserve retombe à zéro.
     pub fn sync(&mut self, device: &ID3D11Device, layout: &DockLayout, actif: bool) -> Result<(), Box<dyn std::error::Error>> {
-        let niveaux = if actif && layout.bottom_thickness > 0.0 { batterie_peripheriques::instantane() } else { Vec::new() };
-        let (glyphe, texte) = match batterie_peripheriques::le_plus_bas(&niveaux) {
-            Some(plus_bas) => (glyphe_pour(plus_bas.pourcent, plus_bas.en_charge), texte_pour(&niveaux)),
-            None => (String::new(), String::new()),
-        };
+        let niveaux = if actif && layout.bottom_thickness > 0.0 { batterie_peripheriques::affichables() } else { Vec::new() };
+        let glyphe = glyphe_des(&niveaux);
+        // Pas de glyphe = rien à montrer : le texte se vide aussi, la réserve retombe à zéro.
+        let texte = if glyphe.is_empty() { String::new() } else { texte_pour(&niveaux) };
         let px = police_px(layout);
         self.glyphe.sync(device, &glyphe, px, topbar::MEDIA_GLYPH_FONT_NAME, false)?;
         self.texte.sync(device, &texte, px, topbar::SYS_MONITOR_FONT_NAME, false)?;
@@ -209,7 +239,41 @@ mod tests {
     }
 
     fn niveau(nom: &str, pourcent: u8, en_charge: bool) -> Niveau {
-        Niveau { nom: nom.into(), pourcent, en_charge }
+        Niveau::lu(nom, nom, pourcent, en_charge)
+    }
+
+    fn etat(nom: &str, pourcent: Option<u8>, presence: Presence) -> Niveau {
+        Niveau { pourcent, presence, ..niveau(nom, 0, false) }
+    }
+
+    /// ⛔ LE PIÈGE : sans glyphe pour « niveau inconnu », un appareil endormi ou muet faisait
+    /// DISPARAÎTRE l'indicateur, donc l'infobulle qui l'explique.
+    #[test]
+    fn un_appareil_sans_niveau_garde_l_indicateur_avec_un_point_d_interrogation() {
+        let muet = [etat("Enceinte", None, Presence::Actif)];
+        assert_eq!(glyphe_des(&muet), GLYPHE_INCONNU);
+        assert_eq!(texte_pour(&muet), "Enceinte ?");
+        // Avec un niveau connu quelque part, c'est la pile du plus bas qui parle.
+        let mixte = [etat("Enceinte", None, Presence::Actif), niveau("Souris", 47, false)];
+        assert_eq!(glyphe_des(&mixte), glyphe_pour(47, false));
+        assert_eq!(texte_pour(&mixte), "Enceinte ?   Souris 47 %");
+        assert_eq!(glyphe_des(&[]), "", "rien du tout : rien à dessiner");
+    }
+
+    #[test]
+    fn un_appareil_eteint_n_est_pas_dans_la_bande_et_ne_fait_pas_baisser_la_pile() {
+        let n = [etat("Casque", Some(3), Presence::Eteint), niveau("Souris", 60, false)];
+        assert_eq!(texte_pour(&n), "Souris 60 %");
+        assert_eq!(glyphe_des(&n), glyphe_pour(60, false), "le casque éteint à 3 % ne compte pas");
+        assert_eq!(glyphe_des(&n[..1]), "", "tout est éteint : l'indicateur s'efface");
+    }
+
+    #[test]
+    fn un_nom_choisi_n_est_pas_raccourci_comme_une_marque() {
+        let mut n = niveau("Razer Souris Pro", 50, false);
+        assert_eq!(texte_pour(&[n.clone()]), "Souris 50 %", "le nom des pilotes : marque sautée");
+        n.renomme = true;
+        assert_eq!(texte_pour(&[n]), "Razer So 50 %", "le nom choisi : seulement borné à 8 caractères");
     }
 
     #[test]

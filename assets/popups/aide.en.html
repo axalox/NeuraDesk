@@ -460,6 +460,17 @@
     <div class="note"><b>Uninstalling</b> — "Uninstall" removes one voice; "Uninstall
     all" removes the engine and every voice, and the folder disappears.</div>
 
+    <h2 id="batterie-peripheriques">Device batteries</h2>
+    <p>The battery of wireless mice, keyboards, headsets, earbuds and gamepads is shown at the right of the bottom bar: one battery icon (the lowest device), then a short name and a level for each device. Hover it: the tooltip lists every device with its state.</p>
+    <ul>
+      <li><b>Low-battery alert</b>: a banner warns you <b>once</b> when a device drops below the threshold, <b>20% by default</b> (slider in Settings, “Device batteries”; at 0 the alert is off). It re-arms when the device charges or rises 5 points above the threshold. A charging or hidden device does not warn. It can repeat after NeuraDesk restarts.</li>
+      <li><b>Devices asleep, off or without a level</b>: a device that does not answer keeps its last level, marked “asleep”; a device that is off is marked “off”; one that answers without a level is marked “level unknown” (“?” in the bar).</li>
+      <li><b>Name and hiding</b>: in Settings, give each device the name you like (24 characters at most; empty field = the drivers' name) or hide it. A device hidden and then switched off stays in the list, so you can show it again.</li>
+      <li><b>Interval between two readings</b>: from 0.5 to 30 minutes (1 minute by default). Clicking the “Battery” applet reads right away.</li>
+      <li><b>Time left</b>: estimated from the discharge rate and shown in the tooltip (“about 3 d left”). It needs a few hours and at least two points lost to appear; charging clears the history. It is an estimate, not a measurement.</li>
+    </ul>
+    <div class="note">If one of your devices does not appear, run <code>neuradesk-batterie.exe</code> in a terminal: it lists what the drivers read.</div>
+
     <h2 id="remappage-touches">Key remapping</h2>
     <p>Makes one key produce another key or a shortcut (CapsLock → Ctrl, F13 → Ctrl+Shift+T), and gives a role to the side mouse buttons (X1, X2, middle). The left and right buttons cannot be remapped. It is <b>off by default</b>.</p>
     <ul>

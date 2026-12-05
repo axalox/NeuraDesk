@@ -2589,6 +2589,31 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     config::save_batterie_bas_scale(crate::ui::batterie_bas::echelle());
                 }
             }
+            // Les réglages de l'applet Batterie (DEMANDE 2026-12-05) : seuil d'alerte, période de
+            // relevé, puis NOM et MASQUE d'un appareil. Les setters BORNENT. ⛔ La clé d'un
+            // appareil (`hub:logi:unit:…`) et son nom voyagent percent-encodés : on les décode.
+            // `f64` puis arrondi : un curseur ou une saisie numérique peut rendre « 30.000000 » ou
+            // une valeur au bruit flottant, qu'un `parse::<i64>` refuserait en silence.
+            ["batterie-seuil", valeur] => {
+                if let Ok(valeur) = valeur.parse::<f64>() {
+                    crate::win32::batterie_reglages::set_seuil(valeur.round() as i64);
+                }
+            }
+            ["batterie-periode", valeur] => {
+                if let Ok(valeur) = valeur.parse::<f64>() {
+                    crate::win32::batterie_reglages::set_periode(valeur.round() as i64);
+                }
+            }
+            ["batterie-nom", cle, nom] => {
+                crate::win32::batterie_reglages::set_nom(&percent_decode(cle), &percent_decode(nom));
+            }
+            // Nom effacé : le segment final VIDE est mangé par le découpage, le verbe arrive sans nom.
+            ["batterie-nom", cle] => {
+                crate::win32::batterie_reglages::set_nom(&percent_decode(cle), "");
+            }
+            ["batterie-masque", cle, etat] => {
+                crate::win32::batterie_reglages::set_masque(&percent_decode(cle), *etat == "1");
+            }
             // « Voir l'aide » — l'`id` d'une section de `aide.html`.
             ["ouvrir-aide", ancre] => {
                 AIDE_DEMANDEE.with(|a| *a.borrow_mut() = Some(ancre.to_string()));
@@ -5805,6 +5830,9 @@ fn push_state(refs: &mut SettingsRefs) {
         // `push_state` est à la limite de récursion de la macro, et y glisser une
         // clé de plus ne compile pas (« recursion limit reached »).
         objet.insert("hoverSwayPercent".into(), json!((crate::ui::dock::hover_sway() * 100.0).round() as i32));
+        // Les réglages de l'applet Batterie : seuil, période, et la liste des appareils (calculée
+        // à chaque envoi — voir `batterie_reglages::etat_json`).
+        objet.insert("batterieReglages".into(), crate::win32::batterie_reglages::etat_json());
         let [r, g, b, opacite] = crate::ui::dock::survol_fond_couleur();
         objet.insert("survolFondActif".into(), json!(crate::ui::dock::survol_fond_actif()));
         objet.insert("survolFondColor".into(), json!(hex([r, g, b])));

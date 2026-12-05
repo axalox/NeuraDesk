@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::batterie_peripheriques::Niveau;
+use super::batterie_peripheriques::{Niveau, Presence};
 
 const NOM_EXE: &str = "neuradesk-batterie.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -30,29 +30,45 @@ fn chemin_exe() -> Option<PathBuf> {
 }
 
 /// Décode la sortie du lecteur. `None` : ce n'est pas un tableau JSON (sortie vide = plantage).
-/// Un appareil de niveau inconnu (`percent` < 0) est ignoré ; la clé garde l'identité stable.
-pub fn decoder_releve(json: &str) -> Option<Vec<(String, Niveau)>> {
+///
+/// ⭐ Un appareil dont le niveau est INCONNU (`percent` < 0) n'est plus jeté : s'il dort ou est
+/// éteint on le dit, et s'il répond sans donner de niveau on le montre « niveau inconnu ». Un
+/// appareil sans clé n'est gardé que s'il a un niveau : sa clé `hub:` serait la même pour tous
+/// les appareils sans clé, et ils se fondraient en un seul.
+pub fn decoder_releve(json: &str) -> Option<Vec<Niveau>> {
     let valeur: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
     let mut niveaux = Vec::new();
     for appareil in valeur.as_array()? {
-        let pourcent = appareil.get("percent").and_then(|p| p.as_i64()).unwrap_or(-1);
-        if !(0..=100).contains(&pourcent) {
+        let texte = |champ: &str| appareil.get(champ).and_then(|t| t.as_str()).unwrap_or("").trim();
+        let booleen = |champ: &str, defaut: bool| appareil.get(champ).and_then(|b| b.as_bool()).unwrap_or(defaut);
+        let pourcent = appareil.get("percent").and_then(|p| p.as_i64()).filter(|p| (0..=100).contains(p));
+        let presence = match (booleen("asleep", false), booleen("connected", true)) {
+            (true, _) => Presence::Veille,
+            (false, false) => Presence::Eteint,
+            (false, true) => Presence::Actif,
+        };
+        if texte("key").is_empty() && pourcent.is_none() {
             continue;
         }
-        let texte = |champ: &str| appareil.get(champ).and_then(|t| t.as_str()).unwrap_or("").trim();
         let nom = match texte("name") {
             "" => "Appareil sans fil",
             nom => nom,
         };
-        let cle = format!("hub:{}", texte("key"));
-        let en_charge = appareil.get("charging").and_then(|c| c.as_bool()).unwrap_or(false);
-        niveaux.push((cle, Niveau { nom: nom.to_string(), pourcent: pourcent as u8, en_charge }));
+        niveaux.push(Niveau {
+            cle: format!("hub:{}", texte("key")),
+            nom: nom.to_string(),
+            renomme: false,
+            pourcent: pourcent.map(|p| p as u8),
+            en_charge: booleen("charging", false),
+            presence,
+            reste_s: None,
+        });
     }
     Some(niveaux)
 }
 
 /// Lance le lecteur et rend ses niveaux. `None` : exécutable absent, plantage, délai dépassé.
-pub fn lire() -> Option<Vec<(String, Niveau)>> {
+pub fn lire() -> Option<Vec<Niveau>> {
     let mut enfant = Command::new(chemin_exe()?)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -93,14 +109,42 @@ mod tests {
     fn un_appareil_lu_donne_son_niveau_et_sa_charge() {
         let niveaux = decoder_releve(UNE_SOURIS).expect("tableau valide");
         assert_eq!(niveaux.len(), 1);
-        assert_eq!(niveaux[0].0, "hub:logi:unit:3B980E70");
-        assert_eq!(niveaux[0].1, Niveau { nom: "Logitech G502 X PLUS".into(), pourcent: 47, en_charge: true });
+        assert_eq!(niveaux[0], Niveau::lu("hub:logi:unit:3B980E70", "Logitech G502 X PLUS", 47, true));
+    }
+
+    /// ⭐ Avant, un appareil au niveau inconnu était JETÉ : un casque éteint ou une souris au repos
+    /// n'apparaissait nulle part. Il garde maintenant sa place, avec son état.
+    #[test]
+    fn un_appareil_au_niveau_inconnu_garde_sa_place_avec_son_etat() {
+        let json = r#"[
+            {"key":"a","name":"Souris","percent":-1,"asleep":true,"connected":true},
+            {"key":"b","name":"Casque","percent":-1,"asleep":false,"connected":false},
+            {"key":"c","name":"Enceinte","percent":-1,"asleep":false,"connected":true},
+            {"key":"d","name":"Clavier","percent":55,"asleep":false,"connected":true}
+        ]"#;
+        let niveaux = decoder_releve(json).expect("valide");
+        let etats: Vec<(&str, Option<u8>, Presence)> =
+            niveaux.iter().map(|n| (n.nom.as_str(), n.pourcent, n.presence)).collect();
+        assert_eq!(
+            etats,
+            vec![
+                ("Souris", None, Presence::Veille),
+                ("Casque", None, Presence::Eteint),
+                ("Enceinte", None, Presence::Actif),
+                ("Clavier", Some(55), Presence::Actif),
+            ]
+        );
     }
 
     #[test]
-    fn un_niveau_inconnu_ou_absurde_est_ignore() {
-        let json = r#"[{"key":"a","name":"X","percent":-1},{"key":"b","name":"Y","percent":101},{"key":"c","name":"Z"}]"#;
-        assert_eq!(decoder_releve(json), Some(Vec::new()));
+    fn un_pourcentage_absurde_est_un_niveau_inconnu_et_un_appareil_sans_cle_ni_niveau_est_ignore() {
+        let json = r#"[{"key":"b","name":"Y","percent":101},{"name":"Sans cle","percent":-1},{"name":"Z"}]"#;
+        let niveaux = decoder_releve(json).expect("valide");
+        assert_eq!(niveaux.len(), 1);
+        assert_eq!((niveaux[0].cle.as_str(), niveaux[0].pourcent), ("hub:b", None));
+        // Sans clé mais avec un niveau : gardé (il se distingue par son niveau).
+        let avec_niveau = decoder_releve(r#"[{"name":"Souris","percent":30}]"#).expect("valide");
+        assert_eq!(avec_niveau[0].pourcent, Some(30));
     }
 
     #[test]
@@ -114,6 +158,6 @@ mod tests {
     #[test]
     fn un_nom_vide_recoit_un_nom_de_repli() {
         let niveaux = decoder_releve(r#"[{"key":"k","name":"  ","percent":10}]"#).expect("valide");
-        assert_eq!(niveaux[0].1.nom, "Appareil sans fil");
+        assert_eq!(niveaux[0].nom, "Appareil sans fil");
     }
 }

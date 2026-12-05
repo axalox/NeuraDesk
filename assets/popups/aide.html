@@ -467,6 +467,17 @@
     « Tout désinstaller » supprime le moteur et toutes les voix, et le dossier
     disparaît.</div>
 
+    <h2 id="batterie-peripheriques">Batterie des périphériques</h2>
+    <p>La batterie des souris, claviers, casques, écouteurs et manettes sans fil s'affiche à droite de la barre du bas : une pile (celle de l'appareil le plus bas), puis un nom court et un niveau par appareil. Passez la souris dessus : l'infobulle liste chaque appareil avec son état.</p>
+    <ul>
+      <li><b>Alerte de batterie faible</b> : un bandeau vous prévient <b>une seule fois</b> quand un appareil passe sous le seuil, <b>20 % par défaut</b> (curseur dans Réglages, « Batterie des périphériques » ; à 0, l'alerte est coupée). Elle se réarme quand l'appareil se recharge ou remonte de 5 points au-dessus du seuil. Un appareil en charge ou masqué ne prévient pas. Elle peut se répéter après un redémarrage de NeuraDesk.</li>
+      <li><b>Appareils en veille, éteints ou sans niveau</b> : un appareil qui ne répond pas garde son dernier niveau, marqué « en veille » ; un appareil éteint est noté « éteint » ; un appareil qui répond sans donner de niveau est noté « niveau inconnu » (« ? » dans la barre).</li>
+      <li><b>Nom et masquage</b> : dans les Réglages, donnez à chaque appareil le nom de votre choix (24 caractères au plus ; champ vide = le nom des pilotes) ou masquez-le. Un appareil masqué puis éteint reste dans la liste, pour pouvoir le réafficher.</li>
+      <li><b>Intervalle entre deux relevés</b> : de 0,5 à 30 minutes (1 minute par défaut). Cliquer l'applet « Batterie » relève tout de suite.</li>
+      <li><b>Temps restant</b> : estimé d'après la vitesse de décharge et affiché dans l'infobulle (« environ 3 j restants »). Il faut quelques heures et au moins deux points perdus pour qu'il apparaisse ; une charge efface l'historique. C'est une estimation, pas une mesure.</li>
+    </ul>
+    <div class="note">Si un de vos appareils n'apparaît pas, lancez <code>neuradesk-batterie.exe</code> dans un terminal : il liste ce que les pilotes lisent.</div>
+
     <h2 id="remappage-touches">Remappage de touches</h2>
     <p>Fait qu'une touche en produise une autre ou un raccourci (VerrMaj → Ctrl, F13 → Ctrl+Maj+T), et donne un rôle aux boutons latéraux de la souris (X1, X2, milieu). Les boutons gauche et droit ne peuvent pas être remappés. C'est <b>éteint par défaut</b>.</p>
     <ul>

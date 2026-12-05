@@ -1393,7 +1393,7 @@
         "Captures d'écran et éditeur",
       ],
       systeme: [
-        "Langue", "Modules et applets", "Remappage de touches", "Performances", "Affichage et DPI",
+        "Langue", "Modules et applets", "Remappage de touches", "Batterie des périphériques", "Performances", "Affichage et DPI",
         "Sauvegarde de la configuration",
       ],
     };
@@ -1533,6 +1533,12 @@
     // Les barres dont l'écartement se règle à part, dans l'ordre de
     // `ui::dock::BARRES_ECARTEMENT` (et de `state.iconGapsBarres`).
     const ICON_GAP_BARRES = [["haut", "Barre du haut"], ["gauche", "Barre de gauche"], ["droite", "Barre de droite"], ["bas", "Barre du bas"]];
+
+    // Les libellés des deux curseurs de la batterie (aussi relus par `updateSlider`, plus bas).
+    function batterieLibelleSeuil(v) { return v === 0 ? "Désactivée" : v + " %"; }
+    // ⛔ UNE SEULE UNITÉ : `slider` déduit l'échelle de sa saisie numérique de l'unité du libellé AU
+    // MAXIMUM. Alterner « 45 s » et « 2 min » ferait valoir « 60 » tantôt 60 s, tantôt 60 min.
+    function batterieLibellePeriode(v) { return String(v / 60).replace(".", ",") + " min"; }
 
     function updateSlider(dataKey, value, valueLabel) {
       const inputEl = document.querySelector(`input[data-key="${dataKey}"]`);
@@ -3519,7 +3525,11 @@
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
         // ⛔ Tout ce qui pilote des boutons : mode, configurations, règles, capture en cours/prise.
-        touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
+        // ⛔ La liste des appareils de la batterie : les noms choisis et « masqué » pilotent des boutons
+      // sélectionnés (voir `reglages-structure-key-oubliee`). PAS le niveau de charge ni les curseurs :
+      // une page reconstruite en pleine saisie d'un nom perdrait le texte.
+      batterie: state.batterieReglages ? JSON.stringify(state.batterieReglages.appareils.map((a) => [a.cle, a.nom, a.nomPerso, a.masque, a.present])) : "",
+      touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
         // ⛔ Les polices recommandées des terminaux : « Installer » → « en cours » → « installée »
@@ -4546,6 +4556,55 @@
             "Fichiers placés dans ", el("span", { "data-no-i18n": "" }, ["%LOCALAPPDATA%\\NeuraDesk\\tts"]), " — aucun droit d'administrateur n'est nécessaire.",
           ]),
         );
+      });
+
+      // Batterie des périphériques — DEMANDE (2026-12-05) : le seuil de l'alerte, l'intervalle entre
+      // deux relevés, et pour CHAQUE appareil un nom choisi et « affiché / masqué ». La liste vient
+      // de Rust à chaque envoi (voir `batterie_reglages::etat_json`) ; un appareil éteint mais réglé y
+      // reste, sinon un appareil masqué puis éteint ne pourrait plus être réaffiché.
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Batterie des périphériques"]));
+        const reglages = state.batterieReglages;
+        if (!reglages) return;
+        box.appendChild(el("p", { class: "hint" }, ["La batterie des souris, claviers, casques et manettes sans fil s'affiche à droite de la barre du bas ; le temps restant se calcule d'après la vitesse de décharge, au bout de quelques heures."]));
+        // Hors de la clé de structure : voie rapide `updateSlider`.
+        slider(box, {
+          label: "Prévenir quand la batterie passe sous",
+          min: 0, max: reglages.seuilMax, step: 5, value: reglages.seuil,
+          valueLabel: batterieLibelleSeuil,
+          dataKey: "batterie-seuil",
+          onInput: (v) => go("batterie-seuil", v),
+        });
+        slider(box, {
+          label: "Intervalle entre deux relevés",
+          min: reglages.periodeMin, max: reglages.periodeMax, step: 30, value: reglages.periode,
+          valueLabel: batterieLibellePeriode,
+          dataKey: "batterie-periode",
+          onInput: (v) => go("batterie-periode", v),
+        });
+        box.appendChild(el("button", { type: "button", class: "action", id: "batterie-aide", onclick: () => go("ouvrir-aide", "batterie-peripheriques") }, ["Comment ça marche (Aide)"]));
+        box.appendChild(el("div", { class: "small-label" }, ["Appareils"]));
+        if (!reglages.appareils.length) {
+          box.appendChild(el("p", { class: "hint" }, ["Aucun appareil sans fil détecté pour l'instant."]));
+          return;
+        }
+        box.appendChild(el("p", { class: "hint" }, ["Le nom choisi remplace celui des pilotes ; un appareil masqué disparaît de la barre du bas et ne prévient plus."]));
+        reglages.appareils.forEach((a) => {
+          const ligne = el("div", { class: "row" });
+          // Le nom des pilotes sert de texte d'aide : champ vide = ce nom-là. Contenu de
+          // l'utilisateur ou des pilotes : jamais traduit.
+          const champ = el("input", { type: "text", class: "zone-name", autocomplete: "off", spellcheck: "false", maxlength: String(reglages.nomMax), placeholder: a.nom, value: a.nomPerso, "data-no-i18n": "" });
+          // Validé en quittant le champ ou par Entrée : pas à chaque frappe (la page serait reconstruite).
+          champ.addEventListener("change", () => go("batterie-nom", a.cle, champ.value.trim()));
+          ligne.appendChild(champ);
+          const choix = el("div", { class: "size-choices" });
+          [[false, "Affiché"], [true, "Masqué"]].forEach(([masque, nom]) => {
+            choix.appendChild(el("button", { type: "button", class: a.masque === masque ? "selected" : "", onclick: () => go("batterie-masque", a.cle, masque ? "1" : "0") }, [nom]));
+          });
+          ligne.appendChild(choix);
+          if (!a.present) ligne.appendChild(el("span", { class: "hint" }, ["éteint ou absent"]));
+          box.appendChild(ligne);
+        });
       });
 
       // Remappage de touches — DEMANDE (2026-12-04) : une touche → une touche ou un raccourci, et les
@@ -7341,6 +7400,10 @@
       updateSlider("top-icon-scale", state.topIconScale, (v) => v + "%");
       updateSlider("bottom-icon-scale", state.bottomIconScale, (v) => v + "%");
       updateSlider("batterie-bas-scale", state.batterieBasScale, (v) => v + "%");
+      if (state.batterieReglages) {
+        updateSlider("batterie-seuil", state.batterieReglages.seuil, batterieLibelleSeuil);
+        updateSlider("batterie-periode", state.batterieReglages.periode, batterieLibellePeriode);
+      }
       updateSlider("left-icon-scale", state.leftIconScale, (v) => v + "%");
       if (state.coinsEcran) updateSlider("coins-ecran-rayon", state.coinsEcranRayon, (v) => v + "px");
       updateSegmented("running-dot-shape", state.runningDotShape);

@@ -4629,3 +4629,22 @@ Bascule : un appui sur la source PRESSE « Produire » et la garde tenue, même 
 Copier l'active	Copy the active one
 Importer du presse-papiers	Import from clipboard
 « Copier l'active » met la configuration active dans le presse-papiers sous forme de texte (à envoyer ou à garder) ; « Importer du presse-papiers » en crée une NOUVELLE à partir d'un tel texte (elle ne remplace jamais une configuration existante : son nom reçoit « (importée) » s'il est pris) et l'active. Les règles illisibles sont écartées et comptées.	“Copy the active one” puts the active configuration on the clipboard as text (to send or keep); “Import from clipboard” creates a NEW one from such a text (it never replaces an existing configuration: its name gets “(importée)” if taken) and activates it. Unreadable rules are discarded and counted.
+Batterie faible	Low battery
+{} : {} %. Pensez à la recharger.	{} is at {} %. Recharge it soon.
+en charge	charging
+en veille	asleep
+éteint	off
+niveau inconnu	level unknown
+environ {} j restants	about {} d left
+environ {} h restants	about {} h left
+moins d'une heure restante	less than an hour left
+Batterie : aucun appareil sans fil détecté	Battery: no wireless device detected
+La batterie des souris, claviers, casques et manettes sans fil s'affiche à droite de la barre du bas ; le temps restant se calcule d'après la vitesse de décharge, au bout de quelques heures.	The battery of wireless mice, keyboards, headsets and gamepads is shown at the right of the bottom bar; the time left is worked out from the discharge rate, after a few hours.
+Prévenir quand la batterie passe sous	Warn when the battery drops below
+Intervalle entre deux relevés	Interval between two readings
+Désactivée	Off
+Aucun appareil sans fil détecté pour l'instant.	No wireless device detected yet.
+Le nom choisi remplace celui des pilotes ; un appareil masqué disparaît de la barre du bas et ne prévient plus.	The name you choose replaces the one from the drivers; a hidden device disappears from the bottom bar and no longer warns you.
+Affiché	Shown
+Masqué	Hidden
+éteint ou absent	off or absent

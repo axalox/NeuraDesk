@@ -7113,6 +7113,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if let Some(n) = std::env::var("NEURADESK_DEBUG_NOTIFS_ANIMEES").ok().and_then(|v| v.parse::<usize>().ok()) {
         crate::win32::bandeau::debug_animer(n);
     }
+    // ⭐ **L'ALERTE DE BATTERIE FAIBLE, SANS ATTENDRE QU'UN APPAREIL SE VIDE** —
+    // `NEURADESK_DEBUG_ALERTE_BATTERIE=<pourcent>` dépose UNE alerte dans la VRAIE file du fil de
+    // relevé (`batterie_alerte::deposer`) : elle traverse donc le même chemin qu'une vraie — la
+    // file, le drainage sur le fil du dessin, la porte « applet allumée », puis `bandeau::montrer`.
+    if let Some(pourcent) = std::env::var("NEURADESK_DEBUG_ALERTE_BATTERIE").ok().and_then(|v| v.parse::<u8>().ok()) {
+        crate::win32::batterie_alerte::deposer(vec![crate::win32::batterie_alerte::Alerte {
+            nom: "Souris de test".into(),
+            pourcent: pourcent.min(100),
+        }]);
+    }
 
     // Nombre de frames laissées au démarrage avant le premier popup préchargé —
     // voir `preload_queue` juste en dessous. À ~60 Hz, trente frames valent une
@@ -13945,6 +13955,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 );
                 [x, haut, largeur, hauteur]
             };
+            // ⭐ LES ALERTES DE BATTERIE FAIBLE (2026-12-05), déposées par le fil de relevé.
+            // ⛔ `bandeau::montrer` écrit dans des `thread_local!` : l'appeler depuis ce fil-là
+            // écrirait dans SA copie et rien ne s'afficherait. On le vide ICI, sur le fil du dessin.
+            // Applet éteinte : le fil de relevé tourne encore (il ne s'arrête jamais) mais on ne
+            // montre rien, et on VIDE quand même la file pour qu'elle ne se déverse pas d'un coup
+            // le jour où on la rallume.
+            let alertes_batterie = crate::win32::batterie_alerte::prendre();
+            if features.batterie {
+                for alerte in alertes_batterie {
+                    crate::win32::bandeau::montrer(
+                        &crate::win32::batterie_alerte::titre(),
+                        &crate::win32::batterie_alerte::texte(&alerte),
+                    );
+                }
+            }
             crate::win32::bandeau::poll(bandeau_popup_rect, &gfx, 1.0);
             crate::win32::bandeau::render_if_visible(dash_tint_rgba, dash_accent.effective_palette(), dark_mode);
             crate::win32::bandeau::dispatch_actions();
@@ -14885,7 +14910,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // (interrupteur, menu affiché), et une icône survolée l'emporte.
             .or_else(|| {
                 batterie_tooltip_due
-                    .then(|| crate::win32::batterie_peripheriques::libelle(&crate::win32::batterie_peripheriques::instantane()))
+                    .then(|| crate::win32::batterie_peripheriques::libelle(&crate::win32::batterie_peripheriques::affichables()))
             })
             // ...sinon l'infobulle d'icône habituelle. Les deux ne peuvent pas
             // se présenter ENSEMBLE (`tooltip_hovered_icon` écarte justement les
@@ -14942,7 +14967,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         // BATTERIE (2026-12-03) : l'infobulle est le DERNIER RELEVÉ, un appareil
                         // par ligne — pas le libellé fixe du panneau des zones.
                         if index == batterie_icon_index {
-                            let niveaux = crate::win32::batterie_peripheriques::instantane();
+                            let niveaux = crate::win32::batterie_peripheriques::affichables();
                             return Some(crate::win32::batterie_peripheriques::libelle(&niveaux));
                         }
                         tooltip_label_for_icon(
