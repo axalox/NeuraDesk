@@ -1,0 +1,106 @@
+# LECTEUR DE BATTERIES — pilotes de BatteryHub (ferloom/Wireless-Device-Battery-Monitor,
+# GPL-3.0-or-later) copiés TELS QUELS dans `src/` (voir `README.md` et `UPSTREAM`).
+#
+# ⛔ Crate INDÉPENDANT, comme `shell-hook` : la table `[workspace]` vide empêche cargo de
+# le rattacher au dépôt. `cargo build` à la racine NE le construit PAS ; on le construit
+# avec `cargo build --release --manifest-path batterie-hub/Cargo.toml`.
+#
+# ⛔ Édition 2024 : l'amont utilise des `if let … && …` (let-chains), refusées en 2021.
+# C'est pour ça que ce n'est PAS un module du crate principal (édition 2021).
+[workspace]
+
+[package]
+name = "neuradesk-batterie"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+description = "Lit la batterie des périphériques sans fil (pilotes BatteryHub) et l'écrit en JSON sur la sortie standard"
+publish = false
+
+[lib]
+name = "batteryhub"
+path = "src/lib.rs"
+
+[[bin]]
+name = "neuradesk-batterie"
+path = "src/bin/neuradesk-batterie.rs"
+
+[dependencies.windows-future]
+version = "0.3.2"
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+  "Data_Json",
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Networking_WinHttp",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Security",
+  "Win32_Devices_HumanInterfaceDevice",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Communication",
+  "Win32_Devices_Properties",
+  "Win32_Devices_Bluetooth",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Time",
+  "Win32_System_Registry",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Performance",
+  "Wdk_Graphics_Direct3D",
+  "Win32_System_WinRT",
+  "Win32_System_SystemInformation",
+  "Win32_System_Power",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_Controls",
+  "Win32_UI_Controls_Dialogs",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_XboxController",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Input_Ime",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Imaging",
+  "Devices_Bluetooth",
+  "Devices_Bluetooth_Advertisement",
+  "Devices_Bluetooth_GenericAttributeProfile",
+  "Devices_Enumeration",
+  "Storage_Streams",
+  "Gaming_Input",
+  "Devices_Power",
+  "System_Power",
+  "Foundation_Collections",
+]
+
+# Si la liste de fonctionnalités de l'amont change (Cargo.toml amont, `[dependencies.windows]`),
+# `tools/batterie_hub_sync.py --check` ne le dit pas : relire à la main après une synchro.
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# ⛔ `abort` : un pilote qui panique tue CE processus, pas NeuraDesk — c'est tout l'intérêt
+# d'en faire un exécutable à part.
+panic = "abort"
+strip = true

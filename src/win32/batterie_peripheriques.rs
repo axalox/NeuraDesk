@@ -204,14 +204,42 @@ fn lire_batterie(interface: &HidDevice, appareil: u8) -> Option<(u8, bool)> {
     decoder_etat_batterie(&interroger(interface, appareil, index, 0, &[])?)
 }
 
-/// Les niveaux de tous les appareils Logitech joignables (un appareil endormi ou
-/// éteint ne répond pas : il est simplement absent de la liste).
+/// Les niveaux de tous les appareils joignables (un appareil endormi ou éteint ne répond
+/// pas : il est simplement absent de la liste).
 pub fn lire_logitech() -> Vec<Niveau> {
-    lire_avec_cles().into_iter().map(|(_, niveau)| niveau).collect()
+    lire_avec_cles().1.into_iter().map(|(_, niveau)| niveau).collect()
 }
 
-/// Comme `lire_logitech`, avec la clé de chaque appareil (récepteur + index).
-fn lire_avec_cles() -> Vec<(String, Niveau)> {
+/// Le relevé de tous les appareils sans fil, avec la clé de chaque appareil.
+///
+/// ⛔ UN SEUL LECTEUR PAR RELEVÉ, jamais les deux : deux lecteurs sur le même récepteur
+/// Logitech entrelaceraient leurs réponses. Les pilotes multi-marques (`batterie_lecteur`,
+/// exécutable à part) d'abord ; s'il manque, plante ou dépasse son délai, la lecture HID++
+/// interne ci-dessous prend le relais — c'est elle qui a été mesurée sur la G502 X PLUS.
+fn lire_avec_cles() -> (SourceReleve, Vec<(String, Niveau)>) {
+    match super::batterie_lecteur::lire() {
+        Some(releve) => (SourceReleve::Pilotes, releve),
+        None => (SourceReleve::Interne, lire_hidpp_avec_cles()),
+    }
+}
+
+/// Qui a répondu à un relevé : les clés des deux lecteurs n'ont PAS le même format
+/// (`hub:logi:unit:…` contre `0:1`), donc la même souris y a deux identités.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SourceReleve {
+    Pilotes,
+    Interne,
+}
+
+/// Ce que `fusionner` doit prendre pour « avant ». ⛔ Quand la source CHANGE (l'exécutable des
+/// pilotes a raté ce relevé-ci, ou revient), on repart de zéro : sinon la même souris resterait
+/// listée sous ses deux identités jusqu'à `MAX_RELEVES_RATES` relevés — deux lignes dans l'infobulle.
+fn avant_pour<'a>(derniere: Option<SourceReleve>, source: SourceReleve, suivis: &'a [Suivi]) -> &'a [Suivi] {
+    if derniere == Some(source) { suivis } else { &[] }
+}
+
+/// La lecture HID++ interne (récepteurs Logitech seulement), clé = récepteur + index.
+fn lire_hidpp_avec_cles() -> Vec<(String, Niveau)> {
     let Ok(api) = HidApi::new() else { return Vec::new() };
     let mut niveaux = Vec::new();
     let interfaces = api.device_list().filter(|i| {
@@ -243,8 +271,11 @@ pub fn demarrer() {
     }
     let _ = std::thread::Builder::new().name("batterie-peripheriques".into()).spawn(|| {
         let mut suivis: Vec<Suivi> = Vec::new();
+        let mut derniere: Option<SourceReleve> = None;
         loop {
-        suivis = fusionner(&suivis, lire_avec_cles());
+        let (source, releve) = lire_avec_cles();
+        suivis = fusionner(avant_pour(derniere, source, &suivis), releve);
+        derniere = Some(source);
         if let Ok(mut partage) = niveaux_partages().lock() {
             *partage = suivis.iter().map(|s| s.niveau.clone()).collect();
         }
@@ -310,6 +341,19 @@ mod tests {
     fn une_reponse_trop_courte_ne_donne_rien() {
         assert_eq!(decoder_batterie_unifiee(&[50]), None);
         assert_eq!(decoder_etat_batterie(&[]), None);
+    }
+
+    #[test]
+    fn un_changement_de_source_ne_liste_pas_la_meme_souris_deux_fois() {
+        let souris = |nom: &str| Niveau { nom: nom.into(), pourcent: 47, en_charge: false };
+        let par_les_pilotes = fusionner(&[], vec![("hub:logi:unit:3B980E70".into(), souris("Logitech G502 X PLUS"))]);
+        // Le relevé suivant vient de la lecture interne : autre clé pour la même souris.
+        let avant = avant_pour(Some(SourceReleve::Pilotes), SourceReleve::Interne, &par_les_pilotes);
+        let ensuite = fusionner(avant, vec![("0:1".into(), souris("G502 X PLUS"))]);
+        assert_eq!(ensuite.len(), 1);
+        // Tant que la source reste la même, un relevé raté est bien toléré.
+        let meme = avant_pour(Some(SourceReleve::Pilotes), SourceReleve::Pilotes, &par_les_pilotes);
+        assert_eq!(fusionner(meme, Vec::new()).len(), 1);
     }
 
     #[test]

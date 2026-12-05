@@ -218,6 +218,19 @@ simplement pas affichée.
 **Offre de source :** le code source des modules est celui de la version
 0.2.11 du dépôt ci-dessus (`AMDFamily17.p`, `IntelMSR.p`).
 
+### Pilotes de batteries (BatteryHub)
+
+`neuradesk-batterie.exe` (batterie des souris, claviers, casques et manettes sans fil,
+applet « Batterie ») est construit à partir du code **non modifié** de **BatteryHub**
+(<https://github.com/ferloom/Wireless-Device-Battery-Monitor>), sous **GPL-3.0-or-later**,
+recodage en Rust de l'original C++ de krisgfx9
+(<https://github.com/krisgfx9/Wireless-Device-Battery-Monitor>, GPL-3.0). Les pilotes
+s'appuient eux-mêmes sur des travaux tiers que chaque fichier cite en tête (OpenRazer,
+HeadsetControl, HaloBattery, BrimDeck, batterywatch…, sous MIT, Apache-2.0 ou GPL-3.0).
+Texte de la licence joint : `batterie-hub/LICENSE`. Le commit exact est dans
+`batterie-hub/UPSTREAM` ; **offre de source :** le code est dans le dossier `batterie-hub/`
+du dépôt de NeuraDesk.
+
 ### Runtime Visual C++
 
 `vcruntime140.dll` est le runtime Microsoft Visual C++, redistribué avec

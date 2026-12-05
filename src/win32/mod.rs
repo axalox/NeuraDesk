@@ -125,6 +125,8 @@ pub mod reseau_avance;
 pub mod bluetooth_appareils;
 /// La batterie des périphériques sans fil (HID++ Logitech) — applet « Batterie ».
 pub mod batterie_peripheriques;
+/// Le lecteur de batteries multi-marques (pilotes BatteryHub, dans un exécutable à part).
+pub mod batterie_lecteur;
 /// Alt + Espace ouvre la recherche (raccourci global).
 pub mod raccourci_recherche;
 /// La recherche unique : calcul, applis, réglages et commandes au-dessus des fichiers.

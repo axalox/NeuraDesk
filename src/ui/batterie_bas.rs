@@ -68,9 +68,28 @@ pub fn glyphe_pour(pourcent: u8, en_charge: bool) -> String {
     char::from_u32(code).map(String::from).unwrap_or_default()
 }
 
-/// Le premier mot du nom de l'appareil, borné : « G502 X PLUS » → « G502 ».
+/// Les marques que les pilotes mettent EN TÊTE du nom (« Logitech G502 X PLUS ») : sans ça,
+/// toutes les souris d'une même marque s'afficheraient « Logitech » dans la bande du bas.
+const MARQUES: &[&str] = &[
+    "logitech", "logi", "razer", "steelseries", "corsair", "hyperx", "asus", "rog", "msi", "lamzu", "pulsar",
+    "glorious", "keychron", "rapoo", "zowie", "roccat", "fnatic", "jabra", "sony", "jbl", "bose", "samsung",
+    "apple", "microsoft", "nintendo", "8bitdo", "turtle", "astro", "audeze", "cherry", "wlmouse", "mchose",
+    "attack", "aula", "ajazz", "akko", "atk", "darmoshark", "vaxee", "finalmouse", "xiaomi", "anker", "soundcore",
+];
+
+/// Le premier mot du nom de l'appareil, borné : « G502 X PLUS » → « G502 ». Une marque en tête est
+/// sautée quand un autre mot suit : « Logitech G502 X PLUS » → « G502 ».
 fn nom_court(nom: &str) -> String {
-    nom.split_whitespace().next().unwrap_or("").chars().take(NOM_COURT_MAX).collect()
+    let mut mots = nom.split_whitespace().peekable();
+    if let Some(premier) = mots.peek() {
+        if MARQUES.contains(&premier.to_lowercase().as_str()) {
+            let marque = mots.next();
+            if mots.peek().is_none() {
+                return marque.unwrap_or("").chars().take(NOM_COURT_MAX).collect();
+            }
+        }
+    }
+    mots.next().unwrap_or("").chars().take(NOM_COURT_MAX).collect()
 }
 
 /// Le texte : un appareil après l'autre, « G502 47 %   Casque 12 % ».
@@ -97,6 +116,18 @@ pub fn rectangles(layout: &DockLayout, glyphe: (f32, f32), texte: (f32, f32)) ->
     let rect_texte = [droite - texte.0, milieu - texte.1 * 0.5, texte.0, texte.1];
     let rect_glyphe = [rect_texte[0] - ECART - glyphe.0, milieu - glyphe.1 * 0.5, glyphe.0, glyphe.1];
     (rect_glyphe, rect_texte)
+}
+
+/// Le plus petit rectangle `[x, y, largeur, hauteur]` qui contient les deux.
+pub fn union_rects(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let (gauche, haut) = (a[0].min(b[0]), a[1].min(b[1]));
+    let (droite, bas) = ((a[0] + a[2]).max(b[0] + b[2]), (a[1] + a[3]).max(b[1] + b[3]));
+    [gauche, haut, droite - gauche, bas - haut]
+}
+
+/// Vrai si le point est dans le rectangle `[x, y, largeur, hauteur]`.
+pub fn contient(rect: [f32; 4], x: f32, y: f32) -> bool {
+    x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
 }
 
 /// La largeur que la rangée des dossiers doit céder (marge comprise) : zéro tant que
@@ -135,6 +166,15 @@ impl Textes {
             self.texte.texture().map(|(_, w, _)| w),
         ));
         Ok(())
+    }
+
+    /// Le rectangle SURVOLABLE (glyphe + texte, coordonnées fenêtre), pour l'infobulle : ces
+    /// indicateurs ne sont pas des icônes, `icon_at` ne les rend donc jamais.
+    pub fn rect_survol(&self, layout: &DockLayout) -> Option<[f32; 4]> {
+        let (_, wg, hg) = self.glyphe.texture()?;
+        let (_, wt, ht) = self.texte.texture()?;
+        let (rg, rt) = rectangles(layout, (wg, hg), (wt, ht));
+        Some(union_rects(rg, rt))
     }
 
     /// Les deux quads (glyphe, texte) avec leur texture, ou `None` s'il n'y a rien à montrer.
@@ -189,6 +229,29 @@ mod tests {
         assert_eq!(texte_pour(&n), "G502 47 %   Casque 12 %");
         assert_eq!(texte_pour(&[]), "");
         assert_eq!(texte_pour(&[niveau("UnNomBeaucoupTropLong", 5, false)]), "UnNomBea 5 %");
+    }
+
+    #[test]
+    fn la_zone_survolable_couvre_le_glyphe_et_le_texte_et_rien_d_autre() {
+        let glyphe = [100.0, 10.0, 20.0, 20.0];
+        let texte = [128.0, 12.0, 60.0, 16.0];
+        let zone = union_rects(glyphe, texte);
+        assert_eq!(zone, [100.0, 10.0, 88.0, 20.0]);
+        assert!(contient(zone, 110.0, 20.0), "sur le glyphe");
+        assert!(contient(zone, 150.0, 20.0), "sur le texte");
+        assert!(!contient(zone, 99.0, 20.0), "à gauche");
+        assert!(!contient(zone, 188.0, 20.0), "à droite : le bord est exclu");
+        assert!(!contient(zone, 150.0, 31.0), "dessous");
+    }
+
+    #[test]
+    fn la_marque_en_tete_du_nom_des_pilotes_est_sautee() {
+        // Le nom RÉEL rendu par les pilotes pour la souris mesurée (2026-12-05).
+        assert_eq!(nom_court("Logitech G502 X PLUS"), "G502");
+        assert_eq!(nom_court("Razer Basilisk V3 Pro"), "Basilisk");
+        // Une marque seule reste affichée : mieux que rien.
+        assert_eq!(nom_court("Logitech"), "Logitech");
+        assert_eq!(nom_court("Casque"), "Casque");
     }
 
     /// Le texte est collé au bord droit de la bande (avant la barre de droite), le

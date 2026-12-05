@@ -3600,6 +3600,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // infobulles à l'écran.
     let mut tooltip_hovered_widget: Option<TopbarWidget> = None;
     let mut tooltip_widget_start: Option<Instant> = None;
+    // Le curseur sur les indicateurs de batterie de la barre du bas (`ui::batterie_bas`) : ce ne
+    // sont pas des icônes, `icon_at` ne les rend pas, d'où un suivi à part (début du survol).
+    let mut tooltip_batterie_start: Option<Instant> = None;
     let mut tooltip_text = String::new();
     let mut tooltip_texture: Option<(Texture, f32, f32)> = None;
     // Infobulle `title` de la page CEF survolée (voir `cef_popup::
@@ -14297,6 +14300,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             tooltip_hovered_widget = hovered_widget.map(|(widget, _)| widget);
             tooltip_widget_start = hovered_widget.map(|_| Instant::now());
         }
+        // LES INDICATEURS DE BATTERIE DE LA BARRE DU BAS (DEMANDE, 2026-12-05 : « rien ne
+        // s'affiche quand je passe la souris dessus ») : le texte de l'infobulle d'icône ne
+        // s'attachait qu'à l'icône masquée de la barre de droite, jamais à ces indicateurs.
+        let batterie_rect = batterie_bas_textes.rect_survol(&layout);
+        let batterie_survolee = batterie_rect
+            .zip(dock.mouse_pos())
+            .is_some_and(|(rect, (mx, my))| crate::ui::batterie_bas::contient(rect, mx as f32, my as f32));
+        if !batterie_survolee {
+            tooltip_batterie_start = None;
+        } else if tooltip_batterie_start.is_none() {
+            tooltip_batterie_start = Some(Instant::now());
+        }
 
         // Boîte de DÉBORDEMENT à composer à la région du dock (voir
         // `Window::set_overflow`, et le bloc de région en tête de boucle qui la
@@ -14839,6 +14854,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // sur les dashs ». En rendu hors écran, CEF ne les affiche pas lui-même
         // (voir `NeuraDeskDisplayHandler::on_tooltip`) ; même délai et même
         // interrupteur que les autres infobulles.
+        let batterie_tooltip_due = batterie_survolee
+            && tooltips_on
+            && !menu_visible
+            && tooltip_hovered_icon.is_none()
+            && tooltip_batterie_start.is_some_and(|start| start.elapsed() >= hover_delay);
         let page_tooltip = crate::win32::cef_popup::infobulle_de_page();
         match (&page_tooltip, &page_tooltip_seen) {
             (Some((texte, _)), Some((vu, _))) if texte == vu => {}
@@ -14861,6 +14881,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // même délai, même infobulle (DEMANDE EXPLICITE pour les quatre
             // familles — voir `topbar_widget_label`).
             .or_else(|| widget_tooltip_due.map(topbar_widget_label))
+            // ...les indicateurs de batterie de la barre du bas : même délai, mêmes gardes
+            // (interrupteur, menu affiché), et une icône survolée l'emporte.
+            .or_else(|| {
+                batterie_tooltip_due
+                    .then(|| crate::win32::batterie_peripheriques::libelle(&crate::win32::batterie_peripheriques::instantane()))
+            })
             // ...sinon l'infobulle d'icône habituelle. Les deux ne peuvent pas
             // se présenter ENSEMBLE (`tooltip_hovered_icon` écarte justement les
             // espaces, voir son calcul plus haut), mais l'ordre est écrit ici
@@ -18403,6 +18429,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .zip(tooltip_texture.as_ref())
                     .zip(window.screen_origin().ok())
                     .map(|((rect, entry), origin)| (rect, entry, origin, None::<dock::Side>))
+            } else if batterie_tooltip_due {
+                // Les indicateurs de la barre du BAS : l'infobulle se pose AU-DESSUS.
+                batterie_rect
+                    .zip(tooltip_texture.as_ref())
+                    .zip(window.screen_origin().ok())
+                    .map(|((rect, entry), origin)| (rect, entry, origin, Some(dock::Side::Bottom)))
             } else {
                 tooltip_hovered_icon
                     .zip(tooltip_texture.as_ref())
