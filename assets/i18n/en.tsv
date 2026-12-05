@@ -4477,11 +4477,12 @@ Place utilisée :	Space used:
 Tout désinstaller	Uninstall all
 Désinstaller	Uninstall
 Voix	Voices
-Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune).	Each voice is installed and uninstalled separately (about 20 MB each).
+Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune ; les voix Kitten, environ 30 Mo pour la première d'une langue, 18 Mo ensuite ; l'anglais en demande environ 57 Mo pour la première).	Each voice is installed and uninstalled separately (about 20 MB each; Kitten voices, about 30 MB for the first one of a language, 18 MB after that; English takes about 57 MB for the first one).
 Fichiers placés dans	Files are placed in
 — aucun droit d'administrateur n'est nécessaire.	— no administrator rights are needed.
 Espagnol	Spanish
 Allemand	German
+Hindi	Hindi
 Italien	Italian
 Portugais	Portuguese
 Néerlandais	Dutch
@@ -4648,3 +4649,8 @@ Le nom choisi remplace celui des pilotes ; un appareil masqué disparaît de la 
 Affiché	Shown
 Masqué	Hidden
 éteint ou absent	off or absent
+Écouter les mots d'exemple	Listen to the example words
+Installer la voix {} ({} Mo) pour écouter	Install the {} voice ({} MB) to listen
+Réessayer : installer la voix {} ({} Mo) pour écouter	Retry: install the {} voice ({} MB) to listen
+Installation… {} %	Installing… {} %
+Télécharge la voix : elle sert aussi à la lecture à voix haute	Downloads the voice: it is also used for reading aloud

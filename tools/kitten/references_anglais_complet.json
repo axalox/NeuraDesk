@@ -1,0 +1,1432 @@
+{
+"cas": [
+{
+"texte": "Dr. Smith paid $5.50 for 3 books on May 5th, 2026.",
+"morceaux": [
+"dˈɑktəɹ smˈɪθ pˈAd fˈIv dˈɑləɹz ænd fˈɪfti sˈɛnts fɔɹ θɹˈi bˈʊks ˌɔn mˈA fˈɪfθ, twˈɛnti twˈɛntisˌɪks."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It costs £3 and €20.",
+"morceaux": [
+"ˌɪt kˈɔsts pˈWndz θɹˈi ænd jˈʊɹOz twˈɛnti."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The 1990s were 2nd to none; he ran 1,234 miles.",
+"morceaux": [
+"ðə nˌIntˈin nˈIndiz wɜɹ sˈɛkənd tə nˈʌn; hi ɹˈæn wˈʌn θˈWzᵊnd, tˈu hˈʌndɹəd ænd θˈɜɹTifˌɔɹ mˈIlz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Call 555-0123 now!",
+"morceaux": [
+"kˈɔl fˈIv fˈIv fˈIv, zˈɪɹO wˈʌn tˈu, θɹˈi nˈW!"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "She said, \"Hello (world)\" -- and left.",
+"morceaux": [
+"ʃˌi sˈɛd, “həlˈO (wˈɜɹld)”  ænd lˈɛft."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "NASA's U.S. team met at 3:45pm.",
+"morceaux": [
+"nˈæsəz jˈu ˈɛs tˈim mˈɛt æt θɹˈi fˌɔɹTifˈIv pˌiˈɛm."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Well-known co-operation isn't state-of-the-art.",
+"morceaux": [
+"wˌɛlnˈOn kˌOˌɑpəɹˈAʃən ˈɪzᵊnt stˈAtʌvðiˈɑɹt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "He's 6'2\" tall, weighs 180lbs, and earned 50% more.",
+"morceaux": [
+"hˌiz sˈɪkstwˌO” tˈɔl, wˈAz wˈʌn hˈʌndɹəd ænd ˈATi pˈWndz, ænd ˈɜɹnd fˈɪfti pəɹsˈɛnt mˈɔɹ."
+],
+"repli": [
+[
+"six'two",
+"sˈɪkstwˌO"
+]
+],
+"ignores": []
+},
+{
+"texte": "Mr. O'Neil’s café serves naïve résumé fans.",
+"morceaux": [
+"mˈɪstəɹ Onˈilz kəfˈA sˈɜɹvz nˌIˈiv ɹəzˈum fˈænz."
+],
+"repli": [
+[
+"résumé",
+"ɹəzˈum"
+],
+[
+"naïve",
+"nˌIˈiv"
+],
+[
+"café",
+"kəfˈA"
+],
+[
+"O'Neil's",
+"Onˈilz"
+]
+],
+"ignores": []
+},
+{
+"texte": "I'd like to use 2 of the 3 tools; they're ready.",
+"morceaux": [
+"ˌId lˈIk tə jˈuz tˈu ʌv ðə θɹˈi tˈulz; ðɛɹ ɹˈɛdi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Kevin, Paul and Diego met Xiaomi in Reykjavik.",
+"morceaux": [
+"kˈɛvən, pˈɔl ænd diˈAɡO mˈɛt ʃiˈOmi ɪn ɹˈAkjəvˌɪk."
+],
+"repli": [
+[
+"Xiaomi",
+"ʃiˈOmi"
+],
+[
+"Diego",
+"diˈAɡO"
+],
+[
+"Paul",
+"pˈɔl"
+],
+[
+"Kevin",
+"kˈɛvən"
+]
+],
+"ignores": []
+},
+{
+"texte": "The year 2000 and 1066, plus 12th, 21st, 3rd.",
+"morceaux": [
+"ðə jˈɪɹ tˈu θˈWzᵊnd ænd wˈʌn θˈWzᵊnd ænd sˈɪkstisˌɪks, plˈʌs twˈɛlfθ, twˈɛntifˌɜɹst, θˈɜɹd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Rock 'n' roll: yes/no, a+b & c @ home.",
+"morceaux": [
+"ɹˈɑk ən ɹˈOl, jˈɛs nˈO, ɐ plˈʌs bˈi ænd sˈi æt hˈOm."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Conversion failures are reported on stderr together with the offending input; processing continues with the remaining domains and the tool exits with a non-zero status if any conversion failed.",
+"morceaux": [
+"kənvˈɜɹʒən fˈAljəɹz ɑɹ ɹəpˈɔɹTᵻd ˌɔn stˈɜɹ təɡˈɛðəɹ wɪð ði əfˈɛndɪŋ ˈɪnpˌʊt; pɹˈɑsɛsɪŋ kəntˈɪnjuz wɪð ðə ɹəmˈAnɪŋ dOmˈAnz ænd ðə tˈul ˈɛɡzəts wɪð ɐ nˌɑnzˈɪɹO stˈATəs ɪf ˈɛni kənvˈɜɹʒən fˈAld."
+],
+"repli": [
+[
+"stderr",
+"stˈɜɹ"
+]
+],
+"ignores": []
+},
+{
+"texte": "The previous v2.14.2 release published GraalPy 3.11 wheels, which were not working due to a PyO3 version bump.",
+"morceaux": [
+"ðə pɹˈiviəs vˈi tˈu. fˌɔɹtˈin pˈYnt tˈu ɹəlˈis pˈʌblɪʃt ɡɹˈɑlpi θɹˈi pˈYnt wˈʌn wˈʌn wˈilz, wˌɪʧ wɜɹ nˌɑt wˈɜɹkɪŋ dˈu tʊ ɐ pˈIO θɹˈi vˈɜɹʒən bˈʌmp."
+],
+"repli": [
+[
+"PyO3",
+"pˈIO θɹˈi"
+],
+[
+"GraalPy",
+"ɡɹˈɑlpi"
+]
+],
+"ignores": []
+},
+{
+"texte": "Metadata-Version: 2.4 Name: Jinja2 Version: 3.1.6 Summary: A very fast and expressive template engine.",
+"morceaux": [
+"mˈɛTədˌATəvˌɜɹʒən, tˈu pˈYnt fˈɔɹ nˈAm, ʤˈɪnjə tˈu vˈɜɹʒən, θɹˈi pˈYnt wˈʌn pˈYnt sˈɪks sˈʌməɹi, ɐ vˈɛɹi fˈæst ænd ɪkspɹˈɛsɪv tˈɛmplət ˈɛnʤən."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This allows concrete transports to support both sync and async implementations on the same class.",
+"morceaux": [
+"ðˌɪs əlˈWz kˈɑnkɹˌit tɹˈænspˌɔɹts tə səpˈɔɹt bˈOθ sˈɪŋk ænd əsˈɪŋk ˌɪmpləməntˈAʃənz ˌɔn ðə sˈAm klˈæs."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Previously, requests remained serialized one at a time against servers that omit this setting, such as Node.js defaults.",
+"morceaux": [
+"pɹˈiviəsli, ɹəkwˈɛsts ɹəmˈAnd sˈɪɹiəlˌIzd wˈʌn æt ɐ tˈIm əɡˈɛnst sˈɜɹvəɹz ðæt Omˈɪt ðɪs sˈɛTɪŋ, sˈʌʧ æz nˈOd. ʤˈAz dəfˈɔlts."
+],
+"repli": [
+[
+"js",
+"ʤˈAz"
+]
+],
+"ignores": []
+},
+{
+"texte": "We encourage libraries to carefully document which interpretation they implement.",
+"morceaux": [
+"wˌi ɪnkˈɜɹɪʤ lˈIbɹˌɛɹiz tə kˈɛɹfᵊli dˈɑkjəmˌɛnt wˌɪʧ ɪntˌɜɹpɹətˈAʃən ðA ˈɪmpləmˌɛnt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Use with the GNU Affero General Public License.",
+"morceaux": [
+"jˈuz wɪð ðə ɡənˈu əfˈɛɹO ʤˈɛnəɹəl pˈʌblɪk lˈIsᵊns."
+],
+"repli": [
+[
+"Affero",
+"əfˈɛɹO"
+]
+],
+"ignores": []
+},
+{
+"texte": "If \"auto\", widths will be calculated automatically based on the largest value.",
+"morceaux": [
+"ˌɪf “ˈɔTO”, wˈɪdθs wɪl bi kˈælkjəlˌATᵻd ˌɔTəmˈæTəkᵊli bˈAst ˌɔn ðə lˈɑɹʤᵻst vˈælju."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The values are in native byte order, which is little-endian on every platform preshed publishes wheels for.",
+"morceaux": [
+"ðə vˈæljuz ɑɹ ɪn nˈATɪv bˈIt ˈɔɹdəɹ, wˌɪʧ ɪz lˌɪTᵊlˈɛndiən ˌɔn ˈɛvəɹi plˈætfˌɔɹm pɹɪʃˈɛd pˈʌblɪʃᵻz wˈilz fɔɹ."
+],
+"repli": [
+[
+"preshed",
+"pɹɪʃˈɛd"
+]
+],
+"ignores": []
+},
+{
+"texte": "Let's say one user, Jo, develops a better tagging model using new machine learning research.",
+"morceaux": [
+"lˈɛts sˈA wˈʌn jˈuzəɹ, ʤˈO, dəvˈɛləps ɐ bˈɛTəɹ tˈæɡɪŋ mˈɑdᵊl jˈuzɪŋ nˈu məʃˈin lˈɜɹnɪŋ ɹˈisˌɜɹʧ."
+],
+"repli": [
+[
+"Jo",
+"ʤˈO"
+]
+],
+"ignores": []
+},
+{
+"texte": "Can be printed or raised by custom exception.",
+"morceaux": [
+"kˌæn bi pɹˈɪntᵻd ɔɹ ɹˈAzd bI kˈʌstəm ɪksˈɛpʃən."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Otherwise, return the default value.",
+"morceaux": [
+"ˈʌðəɹwˌIz, ɹətˈɜɹn ðə dəfˈɔlt vˈælju."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Subscripting match objects for groups ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  A match object accepts access to the groups via subscripting and slicing:  ..",
+"morceaux": [
+"sˈʌbskɹɪptɪŋ mˈæʧ ˈɑbʤəkts fɔɹ ɡɹˈups ɐ mˈæʧ ˈɑbʤəkt əksˈɛpts ˈæksˌɛs tə ðə ɡɹˈups vˈIə sˈʌbskɹɪptɪŋ ænd slˈIsɪŋ,.."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The list of contributors is in the CONTRIBUTORS file in the source distribution.",
+"morceaux": [
+"ðə lˈɪst ʌv kəntɹˈɪbjuTəɹz ɪz ɪn ðə kəntɹˈɪbjuTəɹz fˈIl ɪn ðə sˈɔɹs dˌɪstɹəbjˈuʃən."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Small improvements or fixes are always appreciated.",
+"morceaux": [
+"smˈɔl ɪmpɹˈuvmənts ɔɹ fˈɪksᵻz ɑɹ ˈɔlwˌAz əpɹˈiʃiˌATᵻd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "In addition, if this is well-designed, then additional functionality, such as a key-value store or FUSE mounting of the file-system implementation may be available for all implementations \"for free\".",
+"morceaux": [
+"ɪn ədˈɪʃən, ɪf ðɪs ɪz wˌɛldəzˈInd, ðˈɛn ədˈɪʃənᵊl fˌʌŋkʃənˈæləTi, sˈʌʧ æz ɐ kˌivˈælju stˈɔɹ ɔɹ fjˈuz mˈWntɪŋ ʌv ðə fˌIlsˈɪstəm ˌɪmpləməntˈAʃən mˈA bi əvˈAləbᵊl fɔɹ ˈɔl ˌɪmpləməntˈAʃənz “fɔɹ fɹˈi”."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Don't add keys while iterating: adding can resize the table, which moves keys between slots, so the iteration could skip or repeat keys.",
+"morceaux": [
+"dˈOnt ˈæd kˈiz wˌIl ˈɪTəɹˌATɪŋ, ˈædɪŋ kæn ɹisˈIz ðə tˈAbᵊl, wˌɪʧ mˈuvz kˈiz bətwˈin slˈɑts, sˌO ði ˌɪTəɹˈAʃən kʊd skˈɪp ɔɹ ɹəpˈit kˈiz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It is recommended to wait for the final 314.0 release (and for Pydantic to publish a new wheel in a future 2.14 release).",
+"morceaux": [
+"ˌɪt ɪz ɹˌɛkəmˈɛndᵻd tə wˈAt fɔɹ ðə fˈInᵊl θɹˈi hˈʌndɹəd ænd fˌɔɹtˈin pˈYnt zˈɪɹO ɹəlˈis (ænd fɔɹ pIdˈæntɪk tə pˈʌblɪʃ ɐ nˈu wˈil ɪn ɐ fjˈuʧəɹ tˈu pˈYnt wˈʌn fˈɔɹ ɹəlˈis)."
+],
+"repli": [
+[
+"Pydantic",
+"pIdˈæntɪk"
+]
+],
+"ignores": []
+},
+{
+"texte": "You can \"stack\" several of one-letter   options, e.g.",
+"morceaux": [
+"jˌu kæn “stˈæk” sˈɛvəɹəl ʌv wˌʌnlˈɛTəɹ ˈɑpʃənz, fɔɹ ɪɡzˈæmpəl,"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Pyinstaller) as the module are   immediately discoverable (i.e.",
+"morceaux": [
+"pˌInstˈɔləɹ) æz ðə mˈɑʤul ɑɹ ɪmˈidiətli dəskˈʌvəɹəbəl (ðˈæt ɪz,"
+],
+"repli": [
+[
+"Pyinstaller",
+"pˌInstˈɔləɹ"
+]
+],
+"ignores": []
+},
+{
+"texte": "Currently it supports Python 3 (testing on 3.8-3.12) and PyPy 3.",
+"morceaux": [
+"kˈɜɹəntli ɪt səpˈɔɹts pˈIθˌɑn θɹˈi (tˈɛstɪŋ ˌɔn θɹˈi. ˈAt tə θɹˈi. twˈɛlv) ænd pˈIpi θɹˈi."
+],
+"repli": [
+[
+"PyPy",
+"pˈIpi"
+]
+],
+"ignores": []
+},
+{
+"texte": "In determining whether a product is a consumer product,         doubtful cases shall be resolved in favor of coverage.",
+"morceaux": [
+"ɪn dətˈɜɹmənɪŋ wˈɛðəɹ ɐ pɹˈɑdˌʌkt ɪz ɐ kənsˈuməɹ pɹˈɑdˌʌkt, dˈWtfᵊl kˈAsᵻz ʃˌæl bi ɹəzˈɔlvd ɪn fˈAvəɹ ʌv kˈʌvəɹɪʤ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "You can also provide both the description and epilog in the docstring by splitting it into two sections with 4 or more - characters.",
+"morceaux": [
+"jˌu kæn ˈɔlsO pɹəvˈId bˈOθ ðə dəskɹˈɪpʃən ænd ˈɛpəlˌɔɡ ɪn ðə dˈɑkstɹɪŋ bI splˈɪTɪŋ ɪt ˈɪntu tˈu sˈɛkʃənz wɪð fˈɔɹ ɔɹ mˈɔɹ  kˈɛɹəktəɹz."
+],
+"repli": [
+[
+"docstring",
+"dˈɑkstɹɪŋ"
+]
+],
+"ignores": [
+"-"
+]
+},
+{
+"texte": "It expects that all codepoints are the same width, so it won't behave properly with PyPy outside U+0000..U+007F because PyPy stores strings as UTF-8.",
+"morceaux": [
+"ˌɪt ɪkspˈɛkts ðæt ˈɔl kˈOdpˌYnts ɑɹ ðə sˈAm wˈɪdθ, sˌO ɪt wOnt bəhˈAv pɹˈɑpəɹli wɪð pˈIpi ˌWtsˈId jˈu plˈʌs zˈɪɹO.. jˈu plˈʌs sˈɛvən ˈɛf bəkˈʌz pˈIpi stˈɔɹz stɹˈɪŋz æz jˌutˌiˈɛfˌAt."
+],
+"repli": [
+[
+"PyPy",
+"pˈIpi"
+],
+[
+"PyPy",
+"pˈIpi"
+],
+[
+"codepoints",
+"kˈOdpˌYnts"
+]
+],
+"ignores": []
+},
+{
+"texte": "This is now fixed: starting in v2.14.3, we no longer publish GraalPy 3.11   wheels, and GraalPy 3.13 wheels are now published together with the existing 3.12 one.",
+"morceaux": [
+"ðˌɪs ɪz nˈW fˈɪkst, stˈɑɹTɪŋ ɪn vˈi tˈu. fˌɔɹtˈin pˈYnt θɹˈi, wi nˈO lˈɔŋɡəɹ pˈʌblɪʃ ɡɹˈɑlpi θɹˈi pˈYnt wˈʌn wˈʌn wˈilz, ænd ɡɹˈɑlpi θɹˈi pˈYnt wˈʌn θɹˈi wˈilz ɑɹ nˈW pˈʌblɪʃt təɡˈɛðəɹ wɪð ði ɪɡzˈɪstɪŋ θɹˈi pˈYnt wˈʌn tˈu wˈʌn."
+],
+"repli": [
+[
+"GraalPy",
+"ɡɹˈɑlpi"
+],
+[
+"GraalPy",
+"ɡɹˈɑlpi"
+]
+],
+"ignores": []
+},
+{
+"texte": "Removed keys can still be counted until the next resize when their slot is in the middle of a run of used slots (other keys' probes may need to pass over it).",
+"morceaux": [
+"ɹəmˈuvd kˈiz kæn stˈɪl bi kˈWntᵻd ˌʌntˈɪl ðə nˈɛkst ɹisˈIz wˌɛn ðɛɹ slˈɑt ɪz ɪn ðə mˈɪdᵊl ʌv ɐ ɹˈʌn ʌv jˈuzd slˈɑts (ˈʌðəɹ kˈiz pɹˈObz mˈA nˈid tə pˈæs ˈOvəɹ ɪt)."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The information must         suffice to ensure that the continued functioning of the modified object         code is in no case prevented or interfered with solely because         modification has been made.",
+"morceaux": [
+"ði ˌɪnfəɹmˈAʃən mˈʌst səfˈIs tʊ ɪnʃˈʊɹ ðæt ðə kəntˈɪnjud fˈʌŋkʃənɪŋ ʌv ðə mˈɑdəfˌId ˈɑbʤəkt kˈOd ɪz ɪn nˈO kˈAs pɹivˈɛntᵻd ɔɹ ˌɪntəɹfˈɪɹd wɪð sˈOlli bəkˈʌz mˌɑdəfəkˈAʃən hæz bɪn mˌAd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Mere interaction with a user through         a computer network, with no transfer of a copy, is not conveying.",
+"morceaux": [
+"mˈɪɹ ˌɪntəɹˈækʃən wɪð ɐ jˈuzəɹ θɹu ɐ kəmpjˈuTəɹ nˈɛtwˌɜɹk, wɪð nˈO tɹˈænsfəɹ ʌv ɐ kˈɑpi, ɪz nˌɑt kənvˈAɪŋ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "You're still recommended to use Unicode instead.",
+"morceaux": [
+"jˌʊɹ stˈɪl ɹˌɛkəmˈɛndᵻd tə jˈuz jˈunəkˌOd ɪnstˈɛd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It is an occasional request to support emoji domains in   this library.",
+"morceaux": [
+"ˌɪt ɪz ɐn əkˈAʒənᵊl ɹəkwˈɛst tə səpˈɔɹt ɪmˈOʤi dOmˈAnz ɪn ðɪs lˈIbɹˌɛɹi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Notes on named groups ---------------------  All groups have a group number, starting from 1.",
+"morceaux": [
+"nˈOts ˌɔn nˈAmd ɡɹˈups  ˈɔl ɡɹˈups hæv ɐ ɡɹˈup nˈʌmbəɹ, stˈɑɹTɪŋ fɹʌm wˈʌn."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "If you use these features, you must comply with applicable law, including providing appropriate notices to users of your applications together with a copy of Microsoft's privacy statement.",
+"morceaux": [
+"ˌɪf ju jˈuz ðiz fˈiʧəɹz, ju mˈʌst kəmplˈI wɪð ˈæpləkəbᵊl lˈɔ, ɪnklˈudɪŋ pɹəvˈIdɪŋ əpɹˈOpɹiət nˈOTəsᵻz tə jˈuzəɹz ʌv jʊɹ ˌæpləkˈAʃənz təɡˈɛðəɹ wɪð ɐ kˈɑpi ʌv mˈIkɹˌOsˈɔfts pɹˈIvəsi stˈAtmənt."
+],
+"repli": [
+[
+"Microsoft's",
+"mˈIkɹˌOsˈɔfts"
+]
+],
+"ignores": []
+},
+{
+"texte": "Please submit pull requests if the library is missing some functions you require.",
+"morceaux": [
+"plˈiz səbmˈɪt pˈʊl ɹəkwˈɛsts ɪf ðə lˈIbɹˌɛɹi ɪz mˈɪsɪŋ sˌʌm fˈʌŋkʃənz ju ɹəkwˈIəɹ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Tidelift will coordinate the fix and disclosure.",
+"morceaux": [
+"tˈIdlˌɪft wɪl kOˈɔɹdənˌAt ðə fˈɪks ænd dəsklˈOʒəɹ."
+],
+"repli": [
+[
+"Tidelift",
+"tˈIdlˌɪft"
+]
+],
+"ignores": []
+},
+{
+"texte": "Additional features -------------------  The issue numbers relate to the Python bug tracker, except where listed otherwise.",
+"morceaux": [
+"ədˈɪʃənᵊl fˈiʧəɹz  ði ˈɪʃu nˈʌmbəɹz ɹəlˈAt tə ðə pˈIθˌɑn bˈʌɡ tɹˈækəɹ, ɪksˈɛpt wˌɛɹ lˈɪstᵻd ˈʌðəɹwˌIz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "BSD 3-Clause License  Copyright (c) 2013-2026, Kim Davies and contributors.",
+"morceaux": [
+"bˌiˌɛsdˈi θɹˌiklˈɔz lˈIsᵊns kˈɑpiɹˌIt (sˈi) tˈu θˈWzᵊnd ænd θˌɜɹtˈin tə tˈu θˈWzᵊnd ænd twˈɛntisˌɪks, kˈɪm dˈAviz ænd kəntɹˈɪbjuTəɹz."
+],
+"repli": [
+[
+"Kim",
+"kˈɪm"
+]
+],
+"ignores": []
+},
+{
+"texte": "Finally, every program is threatened constantly by software patents.",
+"morceaux": [
+"fˈInᵊli, ˈɛvəɹi pɹˈOɡɹˌæm ɪz θɹˈɛtnd kˈɑnstᵊntli bI sˈɔftwˌɛɹ pˈætnts."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "In 0.12.0, we changed the load order of the libsndfile library.",
+"morceaux": [
+"ɪn zˈɪɹO pˈYnt twˈɛlv pˈYnt zˈɪɹO, wi ʧˈAnʤd ðə lˈOd ˈɔɹdəɹ ʌv ðə lˈɪbzndfˌIl lˈIbɹˌɛɹi."
+],
+"repli": [
+[
+"libsndfile",
+"lˈɪbzndfˌIl"
+]
+],
+"ignores": []
+},
+{
+"texte": "You are very welcome to join.",
+"morceaux": [
+"jˌu ɑɹ vˈɛɹi wˈɛlkəm tə ʤˈYn."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It supports transparent, on-the-fly (de-)compression for a variety of different formats.",
+"morceaux": [
+"ˌɪt səpˈɔɹts tɹænspˈɛɹənt, ˌɔnðəflˈI (dˈi kəmpɹˈɛʃən fɔɹ ɐ vəɹˈIəTi ʌv dˈɪfəɹənt fˈɔɹmˌæts."
+],
+"repli": [
+[
+"de-)compression",
+"dˈi kəmpɹˈɛʃən"
+]
+],
+"ignores": [
+")"
+]
+},
+{
+"texte": "Then the template is passed data to render the final document.",
+"morceaux": [
+"ðˈɛn ðə tˈɛmplət ɪz pˈæst dˈATə tə ɹˈɛndəɹ ðə fˈInᵊl dˈɑkjəmənt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The Cython extensions also speed up language ranking   and checks for suspicious transitions between Unicode blocks.",
+"morceaux": [
+"ðə sˈIθˌɑn ɪkstˈɛnʃᵊnz ˈɔlsO spˈid ˌʌp lˈæŋɡwɪʤ ɹˈæŋkɪŋ ænd ʧˈɛks fɔɹ səspˈɪʃəs tɹænzˈɪʃənz bətwˈin jˈunəkˌOd blˈɑks."
+],
+"repli": [
+[
+"Cython",
+"sˈIθˌɑn"
+]
+],
+"ignores": []
+},
+{
+"texte": "The next release will include     an opt-in option to percent-encode components of the URL.",
+"morceaux": [
+"ðə nˈɛkst ɹəlˈis wɪl ɪnklˈud ɐn ˈɑptˌɪn ˈɑpʃən tə pəɹsˈɛntɪnkˌOd kəmpˈOnənts ʌv ðə jˌuˌɑɹˈɛl."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This logger captures the following information, all of which is visible in the ClearML web UI:  - The full spaCy config file contents.",
+"morceaux": [
+"ðˌɪs lˈɔɡəɹ kˈæpʧəɹz ðə fˈɑlOɪŋ ˌɪnfəɹmˈAʃən, ˈɔl ʌv wˌɪʧ ɪz vˈɪzəbᵊl ɪn ðə klˌɪɹˌɛmˈɛl wˈɛb jˌuˈI, — ðə fˈʊl spˈAsi kˈɑnfˌɪɡ fˈIl kˈɑntɛnts."
+],
+"repli": [
+[
+"config",
+"kˈɑnfˌɪɡ"
+],
+[
+"spaCy",
+"spˈAsi"
+]
+],
+"ignores": []
+},
+{
+"texte": "By default matplotlib still uses numpy.ma, but there is an rcParams setting that you can use to select maskedarray instead.",
+"morceaux": [
+"bˌI dəfˈɔlt mˈætplˌɑtlɪb stˈɪl jˈuzᵻz nˈʌmpi. mˈɑ, bˌʌt ðɛɹ ɪz ɐn ˈɑɹkəməɹz sˈɛTɪŋ ðæt ju kæn jˈuz tə səlˈɛkt mˌæskədˈɛɹˌA ɪnstˈɛd."
+],
+"repli": [
+[
+"maskedarray",
+"mˌæskədˈɛɹˌA"
+],
+[
+"rcParams",
+"ˈɑɹkəməɹz"
+],
+[
+"numpy",
+"nˈʌmpi"
+],
+[
+"matplotlib",
+"mˈætplˌɑtlɪb"
+]
+],
+"ignores": []
+},
+{
+"texte": "This is done instead of implementing a \"mini installer\" (to reduce    duplication); pip already knows how to install a Python package, and is far    more battle-tested than any \"mini installer\" could ever possibly be.",
+"morceaux": [
+"ðˌɪs ɪz dˈʌn ɪnstˈɛd ʌv ˈɪmpləmˌɛntɪŋ ɐ “mˈɪni ɪnstˈɔləɹ” (tə ɹədˈus dˌupləkˈAʃən); pˈɪp ˌɔlɹˈɛdi nˈOz hˌW tʊ ɪnstˈɔl ɐ pˈIθˌɑn pˈækɪʤ, ænd ɪz fˈɑɹ mˈɔɹ bˌæTᵊltˈɛstᵻd ðən ˈɛni “mˈɪni ɪnstˈɔləɹ” kʊd ˈɛvəɹ pˈɑsəbli bˈi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It's pure Python, and has no dependencies outside of the standard library.",
+"morceaux": [
+"ˌɪts pjˈʊɹ pˈIθˌɑn, ænd hæz nˈO dəpˈɛndᵊnsiz ˌWtsˈId ʌv ðə stˈændəɹd lˈIbɹˌɛɹi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It's the \"Command Line Interface Creation Kit\".",
+"morceaux": [
+"ˌɪts ðə “kəmˈænd lˈIn ˈɪntəɹfˌAs kɹiˈAʃən kˈɪt”."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Streamlined, production-ready, predictable and maintainable.",
+"morceaux": [
+"stɹˈimlˌInd, pɹədˈʌkʃənɹˌɛdi, pɹidˈɪktəbᵊl ænd mAntˈAnəbəl."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "You should have received a copy of the GNU General Public License             along with this program.",
+"morceaux": [
+"jˌu ʃˌʊd hæv ɹəsˈivd ɐ kˈɑpi ʌv ðə ɡənˈu ʤˈɛnəɹəl pˈʌblɪk lˈIsᵊns əlˈɔŋ wɪð ðɪs pɹˈOɡɹˌæm."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Each internal steps have an arbitrary cap that can't be configured.",
+"morceaux": [
+"ˈiʧ ɪntˈɜɹnəl stˈɛps hæv ɐn ˈɑɹbətɹˌɛɹi kˈæp ðæt kˈænt bi kənfˈɪɡjəɹd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This may be a different cell from the one where it is used.",
+"morceaux": [
+"ðˌɪs mˈA bi ɐ dˈɪfəɹənt sˈɛl fɹʌm ðə wˈʌn wˌɛɹ ɪt ɪz jˈuzd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Desktop builds disable the SDK's native device-ID collection and instead supply a hash of ORT's locally generated persistent identifier.",
+"morceaux": [
+"dˈɛsktˌɑp bˈɪldz dəsˈAbᵊl ði ˌɛsdˌikˈAz nˈATɪv dəvˈIsIdˌi kəlˈɛkʃən ænd ɪnstˈɛd səplˈI ɐ hˈæʃ ʌv ˈɔɹts lˈOkəli ʤˈɛnəɹˌATᵻd pəɹsˈɪstənt IdˈɛntəfˌIəɹ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "More details on used files, see GHA workflows.",
+"morceaux": [
+"mˈɔɹ dətˈAlz ˌɔn jˈuzd fˈIlz, sˈi ʤˌiˌAʧˈA wˈɜɹkflˌOz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "A few examples in the file should give you an idea of what can be done.",
+"morceaux": [
+"ɐ fjˈu ɪɡzˈæmpəlz ɪn ðə fˈIl ʃˌʊd ɡˈɪv ju ɐn Idˈiə ʌv wˌʌt kæn bi dˈʌn."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Review the existing patch against the source, and modify the patch    to reflect the new version of the source.",
+"morceaux": [
+"ɹəvjˈu ði ɪɡzˈɪstɪŋ pˈæʧ əɡˈɛnst ðə sˈɔɹs, ænd mˈɑdəfˌI ðə pˈæʧ tə ɹəflˈɛkt ðə nˈu vˈɜɹʒən ʌv ðə sˈɔɹs."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "In the following example OGG is converted to WAV entirely in memory (without writing files to the disk):  ..",
+"morceaux": [
+"ɪn ðə fˈɑlOɪŋ ɪɡzˈæmpəl ˌOʤˌiʤˈi ɪz kənvˈɜɹTᵻd tə dˌʌbᵊljuˌAvˈi əntˈIəɹli ɪn mˈɛməɹi (wɪðˈWt ɹˈITɪŋ fˈIlz tə ðə dˈɪsk),.."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "What grammar does pycparser follow?",
+"morceaux": [
+"wˌʌt ɡɹˈæməɹ dˈʌz pˈɪkpˌɑɹsəɹ fˈɑlO?"
+],
+"repli": [
+[
+"pycparser",
+"pˈɪkpˌɑɹsəɹ"
+]
+],
+"ignores": []
+},
+{
+"texte": "Metadata-Version: 2.4 Name: certifi Version: 2026.11.20 Summary: Python package for providing Mozilla's CA Bundle.",
+"morceaux": [
+"mˈɛTədˌATəvˌɜɹʒən, tˈu pˈYnt fˈɔɹ nˈAm, sˈɜɹTəfˌI vˈɜɹʒən, tˈu θˈWzᵊnd ænd twˈɛntisˌɪks pˈYnt əlˈɛvᵊn pˈYnt twˈɛnti sˈʌməɹi, pˈIθˌɑn pˈækɪʤ fɔɹ pɹəvˈIdɪŋ mˈOzijˌælz sˌiˈA bˈʌndᵊl."
+],
+"repli": [
+[
+"Mozilla's",
+"mˈOzijˌælz"
+],
+[
+"certifi",
+"sˈɜɹTəfˌI"
+]
+],
+"ignores": []
+},
+{
+"texte": "Note that to install the necessary cloud service SDK dependency, you should include the appropriate suffix in the package name.",
+"morceaux": [
+"nˈOt ðæt tʊ ɪnstˈɔl ðə nˈɛsəsˌɛɹi klˈWd sˈɜɹvəs ˌɛsdˌikˈA dəpˈɛndᵊnsi, ju ʃˌʊd ɪnklˈud ði əpɹˈOpɹiət sˈʌfɪks ɪn ðə pˈækɪʤ nˈAm."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "You don't have to learn a new syntax, the methods or classes of a specific library, etc.",
+"morceaux": [
+"jˌu dˈOnt hæv tə lˈɜɹn ɐ nˈu sˈɪntˌæks, ðə mˈɛθədz ɔɹ klˈæsᵻz ʌv ɐ spəsˈɪfɪk lˈIbɹˌɛɹi, ˈɛtsˈɛTəɹə"
+],
+"repli": [
+[
+"etcetera",
+"ˈɛtsˈɛTəɹə"
+]
+],
+"ignores": []
+},
+{
+"texte": "The resulting work is called a \"modified version\" of the         earlier work or a work \"based on\" the earlier work.",
+"morceaux": [
+"ðə ɹəzˈʌltɪŋ wˈɜɹk ɪz kˈɔld ɐ “mˈɑdəfˌId vˈɜɹʒən” ʌv ði ˈɜɹliəɹ wˈɜɹk ɔɹ ɐ wˈɜɹk “bˈAst ˌɔn” ði ˈɜɹliəɹ wˈɜɹk."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "If conditions are imposed on you (whether by court order, agreement or         otherwise) that contradict the conditions of this License, they do not         excuse you from the conditions of this License.",
+"morceaux": [
+"ˌɪf kəndˈɪʃənz ɑɹ ɪmpˈOzd ˌɔn ju (wˈɛðəɹ bI kˈɔɹt ˈɔɹdəɹ, əɡɹˈimᵊnt ɔɹ ˈʌðəɹwˌIz) ðæt kˌɑntɹədˈɪkt ðə kəndˈɪʃənz ʌv ðɪs lˈIsᵊns, ðA dˈu nˌɑt ɪkskjˈuz ju fɹʌm ðə kəndˈɪʃənz ʌv ðɪs lˈIsᵊns."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "If you'd like more constraints for your types - follow our lead, by defining them and documenting them downstream!",
+"morceaux": [
+"ˌɪf jud lˈIk mˈɔɹ kənstɹˈAnts fɔɹ jʊɹ tˈIps  fˈɑlO ˌWəɹ lˈid, bI dᵻfˈInɪŋ ðˌɛm ænd dˈɑkjəmˌɛntɪŋ ðˌɛm dˌWnstɹˈim!"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Make your changes in a branch of your clone, push them to your github account, test them locally, and when you are happy with them, send a pull request to the main repository.",
+"morceaux": [
+"mˌAk jʊɹ ʧˈAnʤᵻz ɪn ɐ bɹˈænʧ ʌv jʊɹ klˈOn, pˈʊʃ ðˌɛm tə jʊɹ ɡˈɪthəb əkˈWnt, tˈɛst ðˌɛm lˈOkəli, ænd wˌɛn ju ɑɹ hˈæpi wɪð ðˌɛm, sˈɛnd ɐ pˈʊl ɹəkwˈɛst tə ðə mˈAn ɹəpˈɑzətˌɔɹi."
+],
+"repli": [
+[
+"github",
+"ɡˈɪthəb"
+]
+],
+"ignores": []
+},
+{
+"texte": "These apps are used by the end user to emulate Linux environment.",
+"morceaux": [
+"ðˌiz ˈæps ɑɹ jˈuzd bI ði ˈɛnd jˈuzəɹ tʊ ˈɛmjəlˌAt lˈɪnəks ənvˈIɹənmᵊnt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "For the developers' and authors' protection, the GPL clearly explains         that there is no warranty for this free software.",
+"morceaux": [
+"fˌɔɹ ðə dəvˈɛləpəɹz ænd ˈɔθəɹz pɹətˈɛkʃən, ðə ʤˌipˌiˈɛl klˈɪɹli ɪksplˈAnz ðæt ðɛɹ ɪz nˈO wˈɔɹənti fɔɹ ðɪs fɹˈi sˈɔftwˌɛɹ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "I started to implement such a class, but then quickly realized that any additional information disappeared when processing these subarrays (for example, adding a constant value to a subarray would erase its dates).",
+"morceaux": [
+"ˌI stˈɑɹTᵻd tʊ ˈɪmpləmˌɛnt sˈʌʧ ɐ klˈæs, bˌʌt ðˈɛn kwˈɪkli ɹˈiəlˌIzd ðæt ˈɛni ədˈɪʃənᵊl ˌɪnfəɹmˈAʃən dˌɪsəpˈɪɹd wˌɛn pɹˈɑsɛsɪŋ ðiz sˈʌbəɹˌAz (fɔɹ ɪɡzˈæmpəl, ˈædɪŋ ɐ kˈɑnstᵊnt vˈælju tə ɐ sˈʌbəɹˌA wʊd əɹˈAs ɪts dˈAts)."
+],
+"repli": [
+[
+"subarray",
+"sˈʌbəɹˌA"
+],
+[
+"subarrays",
+"sˈʌbəɹˌAz"
+]
+],
+"ignores": []
+},
+{
+"texte": "In practice it does a lot more and is more flexible.",
+"morceaux": [
+"ɪn pɹˈæktəs ɪt dˈʌz ɐ lˈɑt mˈɔɹ ænd ɪz mˈɔɹ flˈɛksəbᵊl."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This saves you from walking back over your nested data structures to free them, eliminating a common class of errors.",
+"morceaux": [
+"ðˌɪs sˈAvz ju fɹʌm wˈɔkɪŋ bˈæk ˈOvəɹ jʊɹ nˈɛstᵻd dˈATə stɹˈʌkʧəɹz tə fɹˈi ðˌɛm, əlˈɪmənˌATɪŋ ɐ kˈɑmən klˈæs ʌv ˈɛɹəɹz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Its phonemizer backend currently supports only     American English.",
+"morceaux": [
+"ˌɪts fˈOnmIzəɹ bˈækənd kˈɜɹəntli səpˈɔɹts ˈOnli əmˈɛɹəkᵊn ˈɪŋɡlɪʃ."
+],
+"repli": [
+[
+"phonemizer",
+"fˈOnmIzəɹ"
+]
+],
+"ignores": []
+},
+{
+"texte": "You can also explicitly refer to legacy functions in your config, to indicate that a newer version is available.",
+"morceaux": [
+"jˌu kæn ˈɔlsO ɪksplˈɪsətli ɹəfˈɜɹ tə lˈɛɡəsi fˈʌŋkʃənz ɪn jʊɹ kˈɑnfˌɪɡ, tʊ ˈɪndəkˌAt ðæt ɐ nˈuəɹ vˈɜɹʒən ɪz əvˈAləbᵊl."
+],
+"repli": [
+[
+"config",
+"kˈɑnfˌɪɡ"
+]
+],
+"ignores": []
+},
+{
+"texte": "This is useful for user interface display where a domain is in use, the A-label form can be presented when it is not a valid IDN.",
+"morceaux": [
+"ðˌɪs ɪz jˈusfᵊl fɔɹ jˈuzəɹ ˈɪntəɹfˌAs dəsplˈA wˌɛɹ ɐ dOmˈAn ɪz ɪn jˈus, ðə ɐlˌAbəl fˈɔɹm kæn bi pɹizˈɛntᵻd wˌɛn ɪt ɪz nˌɑt ɐ vˈælɪd ˌIdˌiˈɛn."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Here's everything you need to know!",
+"morceaux": [
+"hˈɪɹz ˈɛvəɹiθˌɪŋ ju nˈid tə nˈO!"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "So I use those records against decoded text to check if I can detect intelligent design.",
+"morceaux": [
+"sˌO ˌI jˈuz ðOz ɹˈɛkəɹdz əɡˈɛnst dˌikˈOdᵻd tˈɛkst tə ʧˈɛk ɪf ˌI kæn dətˈɛkt ɪntˈɛləʤᵊnt dəzˈIn."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The conclusion was that this was better done as an external effort, in a third-party library.",
+"morceaux": [
+"ðə kənklˈuʒən wʌz ðæt ðɪs wʌz bˈɛTəɹ dˈʌn æz ɐn ɪkstˈɜɹnᵊl ˈɛfəɹt, ɪn ɐ θˌɜɹdpˈɑɹTi lˈIbɹˌɛɹi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Whenever a logging checkpoint is reached, it queries statistics from the PyTorch backend and stores them in the dictionary passed to it.",
+"morceaux": [
+"wənˈɛvəɹ ɐ lˈɔɡɪŋ ʧˈɛkpˌYnt ɪz ɹˈiʧt, ɪt kwˈɪɹiz stətˈɪstɪks fɹʌm ðə pˈITəɹk bˈækənd ænd stˈɔɹz ðˌɛm ɪn ðə dˈɪkʃənˌɛɹi pˈæst tʊ ɪt."
+],
+"repli": [
+[
+"PyTorch",
+"pˈITəɹk"
+]
+],
+"ignores": []
+},
+{
+"texte": "Metadata-Version: 2.1 Name: num2words Version: 0.5.14 Summary: Modules to convert numbers to words.",
+"morceaux": [
+"mˈɛTədˌATəvˌɜɹʒən, tˈu pˈYnt wˈʌn nˈAm, nˈʌmtəwˈɜɹdz vˈɜɹʒən, zˈɪɹO pˈYnt fˈIv pˈYnt fˌɔɹtˈin sˈʌməɹi, mˈɑʤulz tə kənvˈɜɹt nˈʌmbəɹz tə wˈɜɹdz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "At the beginning of each model training operation, the logger will initialize a new MLflow run and set it as the active run under which metrics and parameters wil be logged.",
+"morceaux": [
+"ˌæt ðə bəɡˈɪnɪŋ ʌv ˈiʧ mˈɑdᵊl tɹˈAnɪŋ ˌɑpəɹˈAʃən, ðə lˈɔɡəɹ wɪl ɪnˈɪʃəlˌIz ɐ nˈu ˈɛmflˌO ɹˈʌn ænd sˈɛt ɪt æz ði ˈæktɪv ɹˈʌn ˈʌndəɹ wˌɪʧ mˈɛtɹɪks ænd pəɹˈæməTəɹz wˈɪl bi lˈɔɡd."
+],
+"repli": [
+[
+"wil",
+"wˈɪl"
+],
+[
+"MLflow",
+"ˈɛmflˌO"
+]
+],
+"ignores": []
+},
+{
+"texte": "No spaces exist in the sequence; they have been inserted here simply to read more easily.",
+"morceaux": [
+"nˈO spˈAsᵻz ɪɡzˈɪst ɪn ðə sˈikwəns; ðA hæv bɪn ɪnsˈɜɹTᵻd hˈɪɹ sˈɪmpli tə ɹˈid mˈɔɹ ˈizᵊli."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "No Surrender of Others' Freedom.",
+"morceaux": [
+"nˈO səɹˈɛndəɹ ʌv ˈʌðəɹz fɹˈidəm."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "You could use the metadata for runtime type checking, for generating schemas or to generate example data, amongst other use cases.",
+"morceaux": [
+"jˌu kʊd jˈuz ðə mˈɛTədˌATə fɔɹ ɹˈʌntIm tˈIp ʧˈɛkɪŋ, fɔɹ ʤˈɛnəɹˌATɪŋ skˈiməz ɔɹ tə ʤˈɛnəɹˌAt ɪɡzˈæmpəl dˈATə, əmˈʌŋst ˈʌðəɹ jˈus kˈAsᵻz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Long versions of options are given priority.",
+"morceaux": [
+"lˈɔŋ vˈɜɹʒənz ʌv ˈɑpʃənz ɑɹ ɡˈɪvən pɹIˈɔɹəTi."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Here's a simple implementation to provide a default shell  ..",
+"morceaux": [
+"hˈɪɹz ɐ sˈɪmpəl ˌɪmpləməntˈAʃən tə pɹəvˈId ɐ dəfˈɔlt ʃˈɛl.."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "If empty, only the line is printed.",
+"morceaux": [
+"ˌɪf ˈɛmpti, ˈOnli ðə lˈIn ɪz pɹˈɪntᵻd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF         ALL NECESSARY SERVICING, REPAIR OR CORRECTION.",
+"morceaux": [
+"ˌɛsˌAʧˌOjˌuˌɛldˈi ðə pɹˈOɡɹˌæm pɹˈuv dəfˈɛktɪv, jˈu əsˈum ðə kˈɔst ˈʌv ˈɔl nˈɛsəsˌɛɹi sˈɜɹvɪsɪŋ, ɹəpˈɛɹ ˈɔɹ kəɹˈɛkʃən."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "If specified,     dynamically resizes the progress bar to stay within this bound.",
+"morceaux": [
+"ˌɪf spˈɛsəfˌId, dInˈæməkᵊli ɹisˈIzᵻz ðə pɹˈɑɡɹəs bˈɑɹ tə stˈA wɪðˈɪn ðɪs bˈWnd."
+],
+"repli": [
+[
+"specified",
+"spˈɛsəfˌId"
+]
+],
+"ignores": []
+},
+{
+"texte": "You can add a test to perform on a character that's substituted or inserted.",
+"morceaux": [
+"jˌu kæn ˈæd ɐ tˈɛst tə pəɹfˈɔɹm ˌɔn ɐ kˈɛɹəktəɹ ðæts sˈʌbstətˌuTᵻd ɔɹ ɪnsˈɜɹTᵻd."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "We are only using the libFLAC component, which is BSD-3-Clause.",
+"morceaux": [
+"wˌi ɑɹ ˈOnli jˈuzɪŋ ðə lˌɪbˌɛfˌɛlˌAsˈi kəmpˈOnənt, wˌɪʧ ɪz bˌiˌɛsdˈiθɹˌiklˈɔz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "It is not safe to concurrently write to the same file or share reader or writer handles.",
+"morceaux": [
+"ˌɪt ɪz nˌɑt sˈAf tə kənkˈɜɹəntli ɹˈIt tə ðə sˈAm fˈIl ɔɹ ʃˈɛɹ ɹˈidəɹ ɔɹ ɹˈITəɹ hˈændəlz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Conveying under any other circumstances is permitted solely under         the conditions stated below.",
+"morceaux": [
+"kənvˈAɪŋ ˈʌndəɹ ˈɛni ˈʌðəɹ sˈɜɹkəmstˌænsᵻz ɪz pəɹmˈɪTᵻd sˈOlli ˈʌndəɹ ðə kəndˈɪʃənz stˈATᵻd bəlˈO."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Leave blank to manually manage the updates.",
+"morceaux": [
+"lˈiv blˈæŋk tə mˈænjəwəli mˈænɪʤ ði ˈʌpdˌAts."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Metadata-Version: 2.1 Name: addict Version: 2.4.0 Summary: Addict is a dictionary whose items can be set using both attribute and item syntax.",
+"morceaux": [
+"mˈɛTədˌATəvˌɜɹʒən, tˈu pˈYnt wˈʌn nˈAm, ˈædɪkt vˈɜɹʒən, tˈu pˈYnt fˈɔɹ pˈYnt zˈɪɹO sˈʌməɹi, ˈædɪkt ɪz ɐ dˈɪkʃənˌɛɹi hˌuz ˈITəmz kæn bi sˈɛt jˈuzɪŋ bˈOθ ˈætɹəbjˌut ænd ˈITəm sˈɪntˌæks."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The simple rules of how to write such a   help message are given in next sections.",
+"morceaux": [
+"ðə sˈɪmpəl ɹˈulz ʌv hˌW tə ɹˈIt sˈʌʧ ɐ hˈɛlp mˈɛsɪʤ ɑɹ ɡˈɪvən ɪn nˈɛkst sˈɛkʃənz."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "The Corresponding Source for a work in source code form is that         same work.",
+"morceaux": [
+"ðə kˌɔɹəspˈɑndɪŋ sˈɔɹs fɔɹ ɐ wˈɜɹk ɪn sˈɔɹs kˈOd fˈɔɹm ɪz ðˈæt sˈAm wˈɜɹk."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "At least 2x faster than Chardet.",
+"morceaux": [
+"ˌæt lˈist tˈu ˈɛks fˈæstəɹ ðən ʧˈɑɹdɪt."
+],
+"repli": [
+[
+"Chardet",
+"ʧˈɑɹdɪt"
+]
+],
+"ignores": []
+},
+{
+"texte": "When you convey a copy of a covered work, you may at your option         remove any additional permissions from that copy, or from any part of         it.",
+"morceaux": [
+"wˌɛn ju kənvˈA ɐ kˈɑpi ʌv ɐ kˈʌvəɹd wˈɜɹk, ju mˈA æt jʊɹ ˈɑpʃən ɹəmˈuv ˈɛni ədˈɪʃənᵊl pəɹmˈɪʃənz fɹʌm ðˈæt kˈɑpi, ɔɹ fɹʌm ˈɛni pˈɑɹt ʌv ɪt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "GUIs such as notebook or plotting packages).",
+"morceaux": [
+"ɡˈuiz sˈʌʧ æz nˈOtbˌʊk ɔɹ plˈɑTɪŋ pˈækɪʤᵻz)."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Keys are provided in dot notation, e.g.",
+"morceaux": [
+"kˈiz ɑɹ pɹəvˈIdᵻd ɪn dˈɑt nOtˈAʃən, fɔɹ ɪɡzˈæmpəl,"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Now let's see one a bit more complex.",
+"morceaux": [
+"nˈW lˈɛts sˈi wˈʌn ɐ bˈɪt mˈɔɹ kˈɑmplˌɛks."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "When spaCy resolves your config and a function is not available in the core library, e.g.",
+"morceaux": [
+"wˌɛn spˈAsi ɹəzˈɔlvz jʊɹ kˈɑnfˌɪɡ ænd ɐ fˈʌŋkʃən ɪz nˌɑt əvˈAləbᵊl ɪn ðə kˈɔɹ lˈIbɹˌɛɹi, fɔɹ ɪɡzˈæmpəl,"
+],
+"repli": [
+[
+"config",
+"kˈɑnfˌɪɡ"
+],
+[
+"spaCy",
+"spˈAsi"
+]
+],
+"ignores": []
+},
+{
+"texte": "Built-in columns include percentage complete, file size, file speed, and time remaining.",
+"morceaux": [
+"bˌɪltˈɪn kˈɑləmz ɪnklˈud pəɹsˈɛntɪʤ kəmplˈit, fˈIl sˈIz, fˈIl spˈid, ænd tˈIm ɹəmˈAnɪŋ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "We're partnering with cool open source ML libraries to provide free model hosting and versioning.",
+"morceaux": [
+"wˌɪɹ pˈɑɹtnəɹɪŋ wɪð kˈul ˈOpᵊn sˈɔɹs ˌɛmˈɛl lˈIbɹˌɛɹiz tə pɹəvˈId fɹˈi mˈɑdᵊl hˈOstɪŋ ænd vˈɜɹʒənɪŋ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "For example, this calculates the signal level for each block of a long file:  ..",
+"morceaux": [
+"fˌɔɹ ɪɡzˈæmpəl, ðɪs kˈælkjəlˌAts ðə sˈɪɡnᵊl lˈɛvᵊl fɔɹ ˈiʧ blˈɑk ʌv ɐ lˈɔŋ fˈIl,.."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Preamble                    The GNU General Public License is a free, copyleft license for         software and other kinds of works.",
+"morceaux": [
+"pɹˈiˌæmbᵊl ðə ɡənˈu ʤˈɛnəɹəl pˈʌblɪk lˈIsᵊns ɪz ɐ fɹˈi, kˈɑpilˌɛft lˈIsᵊns fɔɹ sˈɔftwˌɛɹ ænd ˈʌðəɹ kˈIndz ʌv wˈɜɹks."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This makes the object easy to serialize, because the name is a simple string.",
+"morceaux": [
+"ðˌɪs mˌAks ði ˈɑbʤəkt ˈizi tə sˈɪɹiəlˌIz, bəkˈʌz ðə nˈAm ɪz ɐ sˈɪmpəl stɹˈɪŋ."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This is automatic: the model is reliable on short inputs but truncates or drifts into repetition when asked for a whole script in one pass.",
+"morceaux": [
+"ðˌɪs ɪz ˌɔTəmˈæTɪk, ðə mˈɑdᵊl ɪz ɹəlˈIəbᵊl ˌɔn ʃˈɔɹt ˈɪnpˌʊts bˌʌt tɹˈʌŋkˌAts ɔɹ dɹˈɪfts ˈɪntu ɹˌɛpətˈɪʃən wˌɛn ˈæskt fɔɹ ɐ hˈOl skɹˈɪpt ɪn wˈʌn pˈæs."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Kevin, Paul and Diego met Søren in Zürich; Xochitl said hello.",
+"morceaux": [
+"kˈɛvən, pˈɔl ænd diˈAɡO mˈɛt sˈɔɹən ɪn zˈʊɹɪk; zˈɑkɪtᵊl sˈɛd həlˈO."
+],
+"repli": [
+[
+"Xochitl",
+"zˈɑkɪtᵊl"
+],
+[
+"Zürich",
+"zˈʊɹɪk"
+],
+[
+"Søren",
+"sˈɔɹən"
+],
+[
+"Diego",
+"diˈAɡO"
+],
+[
+"Paul",
+"pˈɔl"
+],
+[
+"Kevin",
+"kˈɛvən"
+]
+],
+"ignores": []
+},
+{
+"texte": "Call 555-0199 or 42 now!",
+"morceaux": [
+"kˈɔl fˈIv fˈIv fˈIv, zˈɪɹO wˈʌn nˈIn, nˈIn ɔɹ fˈɔɹTitˌu nˈW!"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "A well-known gobbledygook-ish flibbertigibbet.",
+"morceaux": [
+"ɐ wˌɛlnˈOn ɡˈɑbəldiɡˌukˌɪʃ flˌɪbəɹTiʤˈɪbət."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Zxqv blorptastic wugglefrazz, quonkle-snerp.",
+"morceaux": [
+"ˈɛkskwˌAv blˌɔɹptˈæstɪk wˈʌɡᵊlfɹˌæz, kwˈɑŋkᵊl snˈɜɹp."
+],
+"repli": [
+[
+"quonkle-snerp",
+"kwˈɑŋkᵊl snˈɜɹp"
+],
+[
+"wugglefrazz",
+"wˈʌɡᵊlfɹˌæz"
+],
+[
+"blorptastic",
+"blˌɔɹptˈæstɪk"
+],
+[
+"Zxqv",
+"ˈɛkskwˌAv"
+]
+],
+"ignores": []
+},
+{
+"texte": "It's Kevin's car, and Diego's too.",
+"morceaux": [
+"ˌɪts kˈɛvɪnz kˈɑɹ, ænd dˌiˈAɡˌOz tˈu."
+],
+"repli": [
+[
+"Diego's",
+"dˌiˈAɡˌOz"
+],
+[
+"Kevin's",
+"kˈɛvɪnz"
+]
+],
+"ignores": []
+},
+{
+"texte": "Привет мир 😀 and 你好 mixed in.",
+"morceaux": [
+"ænd  mˈɪkst ˈɪn."
+],
+"repli": [],
+"ignores": [
+"你",
+"好",
+"你好",
+"😀",
+"м",
+"и",
+"р",
+"мир",
+"П",
+"в",
+"е",
+"т",
+"Привет"
+]
+},
+{
+"texte": "The café's naïve résumé: Ångström, Łódź, Æsop.",
+"morceaux": [
+"ðə kəfˈAz nˌIˈiv ɹəzˈum, ˈæŋstɹəm, lˈɑdz, ˈisˌɑp."
+],
+"repli": [
+[
+"Æsop",
+"ˈisˌɑp"
+],
+[
+"Łódź",
+"lˈɑdz"
+],
+[
+"Ångström",
+"ˈæŋstɹəm"
+],
+[
+"résumé",
+"ɹəzˈum"
+],
+[
+"naïve",
+"nˌIˈiv"
+],
+[
+"café's",
+"kəfˈAz"
+]
+],
+"ignores": []
+},
+{
+"texte": "Dr. Smith's 3rd place at 5:30pm on 12/25/2024 cost $1,234.56.",
+"morceaux": [
+"dˈɑktəɹ smˈɪθs θˈɜɹd plˈAs æt fˈIv θˈɜɹTi pˌiˈɛm ˌɔn disˈɛmbəɹ twˈɛntifˌɪfθ, twˈɛnti twˈɛntifˌɔɹ kˈɔst wˈʌn θˈWzᵊnd, tˈu hˈʌndɹəd ænd θˈɜɹTifˌɔɹ dˈɑləɹz ænd fˈɪftisˌɪks sˈɛnts."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit. This is a fairly long sentence that keeps going to cross the phoneme limit.",
+"morceaux": [
+"ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət.",
+"ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət.",
+"ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət. ðˌɪs ɪz ɐ fˈɛɹli lˈɔŋ sˈɛntᵊns ðæt kˈips ɡˈOɪŋ tə kɹˈɔs ðə fˈOnˌim lˈɪmət."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "Short.",
+"morceaux": [
+"ʃˈɔɹt."
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "",
+"morceaux": [],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "   ",
+"morceaux": [],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "!!!",
+"morceaux": [
+"!!!"
+],
+"repli": [],
+"ignores": []
+},
+{
+"texte": "☃ ☃",
+"morceaux": [],
+"repli": [],
+"ignores": [
+"☃"
+]
+},
+{
+"texte": "Hello [world](/wˈɜːld/) and [again](+2).",
+"morceaux": [
+"həlˈO wˈɜɹld ( dˈʌbᵊlju ˈɛld ) ænd əɡˈɛn ( plˈʌs tˈu)."
+],
+"repli": [
+[
+"wˈɜːld",
+"dˈʌbᵊlju ˈɛld"
+]
+],
+"ignores": [
+"ˈ",
+"ɜ",
+"ː"
+]
+}
+]
+}

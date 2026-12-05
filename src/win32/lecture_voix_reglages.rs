@@ -115,7 +115,7 @@ impl Reglages {
         if let Some(id) = self.repli.as_ref().filter(|id| est_installee(id)) {
             return Some(id.clone());
         }
-        catalogue::VOIX.iter().find(|v| est_installee(v.id)).map(|v| v.id.to_string())
+        catalogue::toutes().find(|v| est_installee(v.id)).map(|v| v.id.to_string())
     }
 
     /// La voix de repli EFFECTIVE : le choix s'il est installé, sinon la première installée.
@@ -125,7 +125,7 @@ impl Reglages {
             .as_ref()
             .filter(|id| est_installee(id))
             .cloned()
-            .or_else(|| catalogue::VOIX.iter().find(|v| est_installee(v.id)).map(|v| v.id.to_string()))
+            .or_else(|| catalogue::toutes().find(|v| est_installee(v.id)).map(|v| v.id.to_string()))
     }
 
     /// Choisit la voix d'une langue. Refuse (`false`) un identifiant inconnu ou d'une AUTRE langue.
@@ -189,6 +189,7 @@ pub fn phrase_d_essai(langue: &str) -> &'static str {
         "ru" => "Здравствуйте, это проверка чтения вслух.",
         "ar" => "مرحبا، هذه تجربة للقراءة بصوت عال.",
         "zh" => "你好，这是朗读功能的测试。",
+        "hi" => "नमस्ते, यह पढ़कर सुनाने की सुविधा का परीक्षण है।",
         _ => "Hello, this is a test of the read aloud feature.",
     }
 }

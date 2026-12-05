@@ -16,7 +16,7 @@ pub const MIN_CARACTERES_LETTRES: usize = 12;
 const LETTRES_TEXTE_LONG: usize = 30;
 const CONFIANCE_TEXTE_LONG: f64 = 0.1;
 
-const LANGUES: [(Lang, &str); 10] = [
+const LANGUES: [(Lang, &str); 11] = [
     (Lang::Fra, "fr"),
     (Lang::Eng, "en"),
     (Lang::Spa, "es"),
@@ -27,6 +27,7 @@ const LANGUES: [(Lang, &str); 10] = [
     (Lang::Rus, "ru"),
     (Lang::Ara, "ar"),
     (Lang::Cmn, "zh"),
+    (Lang::Hin, "hi"),
 ];
 
 fn nombre_de_lettres(texte: &str) -> usize {

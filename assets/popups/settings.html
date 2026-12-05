@@ -4529,7 +4529,7 @@
         box.appendChild(entete);
         if (state.lectureVoixChoix && t.voix.some((v) => v.etat === "installe")) ttsChoix(box, t, state.lectureVoixChoix);
         box.appendChild(el("h3", {}, ["Voix disponibles"]));
-        box.appendChild(el("p", { class: "hint" }, ["Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune)."]));
+        box.appendChild(el("p", { class: "hint" }, ["Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune ; les voix Kitten, environ 30 Mo pour la première d'une langue, 18 Mo ensuite ; l'anglais en demande environ 57 Mo pour la première)."]));
         for (const langue of t.langues) {
           const voix = t.voix.filter((v) => v.langue === langue.code);
           if (!voix.length) continue;

@@ -128,10 +128,10 @@ pub(crate) fn rendre_rgba(text: &str, font_px: i32, font_name: &str, bold: bool)
         let font = create_font(font_px, &font_name_wide, bold);
         let old_font = SelectObject(mem_dc, font.into());
 
-        let mut extent = Default::default();
-        let _ = GetTextExtentPoint32W(mem_dc, &wide, &mut extent);
-        let width = extent.cx.max(1) as u32;
-        let height = extent.cy.max(1) as u32;
+        let lignes: Vec<Vec<u16>> = lignes_de(&text).map(|l| l.encode_utf16().collect()).collect();
+        let (largeur_px, hauteur_px, pas) = mesurer_lignes(mem_dc, &lignes, font_px);
+        let width = largeur_px;
+        let height = hauteur_px;
 
         let (bitmap, bits) = create_dib(mem_dc, width, height)?;
         let old_bitmap = SelectObject(mem_dc, bitmap.into());
@@ -143,7 +143,9 @@ pub(crate) fn rendre_rgba(text: &str, font_px: i32, font_name: &str, bold: bool)
 
         SetBkMode(mem_dc, TRANSPARENT);
         SetTextColor(mem_dc, COLORREF(0x00FFFFFF));
-        let _ = TextOutW(mem_dc, 0, 0, &wide);
+        for (i, ligne) in lignes.iter().enumerate() {
+            let _ = TextOutW(mem_dc, 0, i as i32 * pas, ligne);
+        }
 
         // DIB 32bpp GDI = octets (B, G, R, réservé) par pixel ; texte blanc
         // sur fond noir => B = G = R = couverture. On relit cette couverture
@@ -225,16 +227,54 @@ pub fn measure_text(text: &str, font_px: i32, font_name: &str, bold: bool) -> (u
         let font = create_font(font_px, &font_name_wide, bold);
         let old_font = SelectObject(mem_dc, font.into());
 
-        let mut extent = Default::default();
-        let _ = GetTextExtentPoint32W(mem_dc, &wide, &mut extent);
+        let lignes: Vec<Vec<u16>> = lignes_de(&text).map(|l| l.encode_utf16().collect()).collect();
+        let (largeur, hauteur, _) = mesurer_lignes(mem_dc, &lignes, font_px);
 
         SelectObject(mem_dc, old_font);
         let _ = DeleteObject(font.into());
         let _ = DeleteDC(mem_dc);
         ReleaseDC(None, screen_dc);
 
-        (extent.cx.max(1) as u32, extent.cy.max(1) as u32)
+        (largeur, hauteur)
     }
+}
+
+/// Les lignes d'un texte. ⛔ **`TextOutW` NE CONNAÎT PAS le saut de ligne** : il n'en fait rien, donc
+/// une infobulle de plusieurs appareils (« Souris : 47 % » / « Casque : 80 % ») sortait en une seule
+/// ligne, les textes collés. On coupe nous-mêmes et on dessine ligne par ligne. Un retour chariot de
+/// fin (texte venu d'un fichier Windows) est ôté. Il y a toujours au moins une ligne. PUR.
+pub(crate) fn lignes_de(texte: &str) -> impl Iterator<Item = &str> {
+    texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
+}
+
+/// L'espace ENTRE deux lignes, en pixels : un quart de la taille de police (au moins 2) — sans lui,
+/// les jambages d'une ligne touchent les capitales de la suivante. PUR.
+pub(crate) fn interligne(font_px: i32) -> i32 {
+    (font_px.abs() / 4).max(2)
+}
+
+/// La boîte d'un texte à plusieurs lignes : `(largeur, hauteur, pas)` où `pas` est la distance entre
+/// les hautes de deux lignes consécutives. La largeur est celle de la plus large ; la hauteur est
+/// `n` lignes plus `n - 1` interlignes. Jamais nulle. PUR.
+pub(crate) fn boite_multiligne(largeurs: &[i32], hauteur_ligne: i32, font_px: i32) -> (u32, u32, i32) {
+    let n = largeurs.len().max(1) as i32;
+    let hauteur_ligne = hauteur_ligne.max(1);
+    let pas = hauteur_ligne + interligne(font_px);
+    let largeur = largeurs.iter().copied().max().unwrap_or(1).max(1);
+    (largeur as u32, ((n - 1) * pas + hauteur_ligne) as u32, pas)
+}
+
+/// Mesure les lignes avec la police SÉLECTIONNÉE dans `dc` (même appel GDI que le dessin).
+unsafe fn mesurer_lignes(dc: HDC, lignes: &[Vec<u16>], font_px: i32) -> (u32, u32, i32) {
+    let mut largeurs = Vec::with_capacity(lignes.len());
+    let mut hauteur_ligne = 0;
+    for ligne in lignes {
+        let mut extent = Default::default();
+        let _ = unsafe { GetTextExtentPoint32W(dc, ligne, &mut extent) };
+        largeurs.push(extent.cx);
+        hauteur_ligne = hauteur_ligne.max(extent.cy);
+    }
+    boite_multiligne(&largeurs, hauteur_ligne, font_px)
 }
 
 /// Crée un DIB section 32bpp top-down (origine en haut à gauche, comme les
@@ -265,6 +305,41 @@ unsafe fn create_dib(
 
 #[cfg(test)]
 mod tests {
+    /// ⭐ **UN SAUT DE LIGNE FAIT DEUX LIGNES** : sans cela, les appareils d'une infobulle batterie
+    /// sortaient collés sur une seule ligne.
+    #[test]
+    fn un_saut_de_ligne_coupe_le_texte() {
+        assert_eq!(lignes_de("a\nb").collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(lignes_de("seule").collect::<Vec<_>>(), ["seule"]);
+        assert_eq!(lignes_de("").collect::<Vec<_>>(), [""], "toujours une ligne");
+        assert_eq!(lignes_de("a\r\nb").collect::<Vec<_>>(), ["a", "b"], "le retour chariot de Windows est ôté");
+    }
+
+    #[test]
+    fn la_boite_compte_les_lignes_et_les_interlignes() {
+        // Une ligne : exactement la boîte d'avant (aucun interligne ajouté).
+        assert_eq!(boite_multiligne(&[100], 20, 16), (100, 20, 24));
+        // Trois lignes de 20 : 3 × 20 + 2 × 4 de blanc ; largeur = la plus large.
+        assert_eq!(boite_multiligne(&[100, 140, 90], 20, 16), (140, 68, 24));
+        assert_eq!(boite_multiligne(&[], 0, 0), (1, 1, 3), "jamais nulle");
+    }
+
+    #[test]
+    fn l_interligne_a_un_plancher() {
+        assert_eq!(interligne(16), 4);
+        assert_eq!(interligne(4), 2);
+        assert_eq!(interligne(-16), 4, "GDI donne parfois une hauteur négative");
+    }
+
+    /// ⭐ SUR LE VRAI GDI : deux lignes font plus de deux fois la hauteur d'une, et la largeur reste
+    /// celle de la plus large — pas la somme (ce que donnait un texte sur UNE ligne).
+    #[test]
+    fn deux_lignes_sont_plus_hautes_et_pas_plus_larges() {
+        let (l1, h1) = measure_text("Souris : 47 %", 16, "Segoe UI", false);
+        let (l2, h2) = measure_text("Souris : 47 %\nCasque : 80 %", 16, "Segoe UI", false);
+        assert!(h2 >= 2 * h1 + 4, "{h2} contre {h1}");
+        assert!(l2 < 2 * l1, "{l2} contre {l1} : les lignes seraient restées sur une");
+    }
     use super::*;
 
     /// SONDE — **OÙ EST L'ENCRE D'UN GLYPHE DE `Segoe Fluent Icons` ?**

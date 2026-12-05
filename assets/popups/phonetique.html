@@ -169,12 +169,66 @@
     line-height: 10px;
     opacity: calc(.6 * max(1, var(--popup-alpha, 1)));
   }
+  /* ⛔ L'ÉCOUTE : un <span>, PAS un <button> (un bouton dans un bouton est invalide), posé en
+     absolu en HAUT À GAUCHE — le coin droit est à `.note` (UK / US) — donc `.case` ne change
+     pas de taille. Son clic ne doit JAMAIS atteindre la case : elle INSÈRE le symbole. */
+  .ecoute {
+    position: absolute;
+    top: 1px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border-radius: 5px;
+    font-size: 12px;
+    cursor: pointer;
+    opacity: calc(.6 * max(1, var(--popup-alpha, 1)));
+    transition: background-color .12s, box-shadow .12s, opacity .12s, transform .12s;
+  }
+  /* ⭐ LA SURBRILLANCE : un fond d'accent PLEIN DERRIÈRE l'icône + un liseré clair, et l'icône
+     grossit un peu. ⛔ Le fond va sur le CONTENEUR, pas sur l'icône : celle-ci est un masque qui
+     se peint en `currentColor`, et un fond d'accent la rendait de la couleur de la case (invisible). */
+  .ecoute:hover {
+    opacity: 1;
+    background-color: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.95 * var(--popup-fond-alpha, 1)));
+    box-shadow: 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .85);
+    transform: scale(1.18);
+  }
+  /* Pendant qu'on vise le haut-parleur, la case ne s'allume pas : un clic ici n'insère PAS le symbole. */
+  .case:has(.ecoute:hover) { background: none; }
+  /* 22 de haut en tout (3 + 14 + 5) : `cef_phonetique::SOURCE`. Le bouton d'installation tient
+     dans les 14 de ligne. */
   #source {
     flex: 0 0 auto;
+    box-sizing: border-box;
+    height: 22px;
     padding: 3px 10px 5px 10px;
     font-size: 10px;
-    opacity: calc(.55 * max(1, var(--popup-alpha, 1)));
+    line-height: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    overflow: hidden;
   }
+  #source-texte { opacity: calc(.55 * max(1, var(--popup-alpha, 1))); overflow: hidden; text-overflow: ellipsis; }
+  #installer {
+    all: unset;
+    flex: none;
+    height: 14px;
+    line-height: 14px;
+    padding: 0 8px;
+    font-size: 10px;
+    border-radius: var(--nd-rayon-petit);
+    background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.40 * var(--popup-fond-alpha, 1)));
+    cursor: pointer;
+  }
+  #installer[hidden] { display: none; }
+  #installer:hover { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.65 * var(--popup-fond-alpha, 1))); }
+  #installer[aria-disabled="true"] { opacity: .6; cursor: default; }
 </style>
 </head>
 <body>
@@ -186,10 +240,27 @@
   </div>
   <div id="onglets"></div>
   <div id="liste"></div>
-  <div id="source"></div>
+  <div id="source"><span id="source-texte"></span><button id="installer" type="button" hidden></button></div>
 <script>
+  // Tout passe par ici : l'essai (`window.__essai`) relève les adresses au lieu de naviguer.
+  function aller(url) {
+    if (window.__essai) { window.__essai.push(url); return; }
+    location.href = url;
+  }
   function go(action) {
-    location.href = "neuradesk://phonetique/" + action;
+    aller("neuradesk://phonetique/" + action);
+  }
+
+  // ⛔ **LE CLIC SUR LE HAUT-PARLEUR EST DÉCIDÉ ICI, SUR LA CASE — pas par `stopPropagation`** : le
+  // haut-parleur est petit, et un clic qui tombe sur la case voisine de lui (la cible n'est pas
+  // toujours le <span>) INSÉRAIT le symbole. Est « sur le haut-parleur » : la cible est dedans, OU le
+  // point est dans son carré (marge comprise) en haut à gauche de la case.
+  const MARGE_ECOUTE = 22;
+  function surLEcoute(ev, bouton) {
+    if (ev.target.closest && ev.target.closest(".ecoute")) return true;
+    if (!bouton.querySelector(".ecoute")) return false;
+    const r = bouton.getBoundingClientRect();
+    return ev.clientX - r.left < MARGE_ECOUTE && ev.clientY - r.top < MARGE_ECOUTE;
   }
 
   // ⛔ La bande de titre DÉPLACE la fenêtre — jamais depuis un bouton.
@@ -260,6 +331,16 @@
         exemple.textContent = e.ex;
         bouton.appendChild(symbole);
         bouton.appendChild(exemple);
+        // L'écoute : seulement si une voix DE CETTE LANGUE est installée et qu'il y a un mot à dire.
+        if (e.lire && langue.voix && langue.voix.dispo) {
+          const ecoute = document.createElement("span");
+          ecoute.className = "ecoute";
+          ecoute.title = "Écouter les mots d'exemple";
+          const icone = document.createElement("span");
+          icone.className = "ico ico-speaker-high";
+          ecoute.appendChild(icone);
+          bouton.appendChild(ecoute);
+        }
         if (e.note) {
           const note = document.createElement("span");
           note.className = "note";
@@ -269,10 +350,15 @@
         }
         bouton.title = "[" + e.s + "]  " + e.ex + (e.note ? "  (" + e.note + ")" : "") +
           "\nclic : insérer — clic droit : copier";
-        bouton.onclick = function () { location.href = "neuradesk://phonetique/frapper/" + ici; };
+        bouton.onclick = function (ev) {
+          if (surLEcoute(ev, bouton)) { ev.stopPropagation(); aller("neuradesk://phonetique/ecouter/" + ici); return; }
+          aller("neuradesk://phonetique/frapper/" + ici);
+        };
         bouton.oncontextmenu = function (ev) {
           ev.preventDefault();
-          location.href = "neuradesk://phonetique/copier/" + ici;
+          // Un clic droit sur le haut-parleur n'est pas une copie.
+          if (surLEcoute(ev, bouton)) return false;
+          aller("neuradesk://phonetique/copier/" + ici);
           return false;
         };
         grille.appendChild(bouton);
@@ -280,7 +366,36 @@
       bloc.appendChild(grille);
       liste.appendChild(bloc);
     }
-    document.getElementById("source").textContent = langue.source;
+    document.getElementById("source-texte").textContent = langue.source;
+    dessinerOffre(langue);
+  }
+
+  // **« SI LE TTS EST DISPONIBLE, SINON PROPOSER L'INSTALLATION »** — jamais d'installation d'office :
+  // le bouton PROPOSE, l'utilisateur décide. L'état d'avancement revient de Rust (`voix.installation`).
+  function megaoctets(octets) {
+    return (octets / 1048576).toFixed(0);
+  }
+  function dessinerOffre(langue) {
+    const bouton = document.getElementById("installer");
+    const voix = langue.voix || {};
+    if (voix.dispo || !voix.offre) {
+      bouton.hidden = true;
+      return;
+    }
+    const etat = (voix.installation || {}).etat;
+    bouton.hidden = false;
+    if (etat === "encours") {
+      const pourcent = voix.installation.pourcent;
+      bouton.textContent = "Installation…" + (pourcent == null ? "" : " " + pourcent + " %");
+      bouton.setAttribute("aria-disabled", "true");
+      bouton.title = "";
+      bouton.onclick = null;
+      return;
+    }
+    bouton.setAttribute("aria-disabled", "false");
+    bouton.textContent = (etat === "echec" ? "Réessayer : installer la voix " : "Installer la voix ") + voix.offre.nom + " (" + megaoctets(voix.offre.octets) + " Mo) pour écouter";
+    bouton.title = etat === "echec" ? (voix.installation.message || "") : "Télécharge la voix : elle sert aussi à la lecture à voix haute";
+    bouton.onclick = function () { aller("neuradesk://phonetique/installer/" + langue.code); };
   }
 
   window.setState = function (state) {

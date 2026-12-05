@@ -29,6 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::gfx::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec, PART_ECRAN};
 use crate::win32::phonetique::{self, LANGUES};
+use crate::win32::{lecture_voix, tts_catalogue as catalogue, tts_installation as installation};
 
 thread_local! {
     static SLOT: PopupSlot = PopupSlot::new();
@@ -36,6 +37,10 @@ thread_local! {
     static PAYLOAD: RefCell<Option<String>> = const { RefCell::new(None) };
     /// La rafale de poussée — la page n'a pas fini de charger à l'ouverture.
     static RAFALE: Cell<u32> = const { Cell::new(0) };
+    /// La génération de l'installation des voix que la page a reçue : quand elle bouge (un
+    /// téléchargement avance, finit, échoue), l'état est repoussé — sinon la page ne saurait jamais
+    /// qu'une voix vient d'arriver, `push_state` ne partant que pendant `RAFALE`.
+    static GENERATION_VUE: Cell<u64> = const { Cell::new(u64::MAX) };
 }
 
 const SPEC: PopupSpec = PopupSpec {
@@ -161,15 +166,43 @@ fn etat_json() -> String {
                     let symboles: Vec<serde_json::Value> = g
                         .symboles
                         .iter()
-                        .map(|e| serde_json::json!({ "s": e.symbole, "ex": e.exemple, "note": e.note }))
+                        .map(|e| serde_json::json!({ "s": e.symbole, "ex": e.exemple, "note": e.note, "lire": phonetique::texte_a_lire(e).is_some() }))
                         .collect();
                     serde_json::json!({ "nom": g.nom, "symboles": symboles })
                 })
                 .collect();
-            serde_json::json!({ "nom": l.nom, "source": l.source, "groupes": groupes })
+            serde_json::json!({ "nom": l.nom, "code": l.code, "source": l.source, "groupes": groupes, "voix": voix_json(l.code) })
         })
         .collect();
     serde_json::json!({ "langues": langues, "epingle": crate::config::load_phonetique_premier_plan() }).to_string()
+}
+
+/// **L'ÉCOUTE D'UNE LANGUE** pour la page : une voix de CETTE langue est-elle installée ? Sinon,
+/// laquelle proposer (la voix par défaut de la langue, sa taille de téléchargement, le moteur
+/// compris s'il manque) et où en est son installation. ⚠️ Jamais installé d'office : c'est la
+/// décision de l'utilisateur pour la lecture à voix haute, et la page ne fait que PROPOSER.
+fn voix_json(code: &str) -> serde_json::Value {
+    if lecture_voix::voix_disponible(code) {
+        return serde_json::json!({ "dispo": true });
+    }
+    let offre = installation::voix_par_defaut_pour(code);
+    if offre.langue != code {
+        return serde_json::json!({ "dispo": false, "offre": null });
+    }
+    let moteur_manque = installation::etat(installation::CLE_MOTEUR) != installation::Etat::Installe;
+    let octets = offre.octets + if moteur_manque { catalogue::OCTETS_MOTEUR } else { 0 };
+    let progression = match (installation::etat(installation::CLE_MOTEUR), installation::etat(offre.id)) {
+        (installation::Etat::Echec(m), _) | (_, installation::Etat::Echec(m)) => serde_json::json!({ "etat": "echec", "message": m }),
+        _ if installation::une_installation_est_en_cours() => {
+            let pourcent = match installation::etat(offre.id) {
+                installation::Etat::Telechargement { recu, total: Some(total) } if total > 0 => Some(recu * 100 / total),
+                _ => None,
+            };
+            serde_json::json!({ "etat": "encours", "pourcent": pourcent })
+        }
+        _ => serde_json::json!({ "etat": "absent" }),
+    };
+    serde_json::json!({ "dispo": false, "offre": { "nom": offre.nom, "octets": octets }, "installation": progression })
 }
 
 /// Repousse l'état si la page ne l'a pas encore reçu (voir `RAFALE`).
@@ -195,6 +228,10 @@ pub fn refresh_if_visible() {
         return;
     }
     appliquer_le_premier_plan();
+    let generation = installation::generation();
+    if GENERATION_VUE.with(|g| g.replace(generation)) != generation {
+        push_state();
+    }
     let restante = RAFALE.with(|r| r.get());
     if restante > 0 {
         RAFALE.with(|r| r.set(restante - 1));
@@ -235,6 +272,31 @@ pub fn dispatch_actions() {
                 appliquer_le_premier_plan();
                 push_state();
             }
+            "ecouter" => {
+                let Some(index) = index.and_then(|i| i.parse::<usize>().ok()) else {
+                    crate::diag!("[phonetique] index illisible");
+                    continue;
+                };
+                let Some((code, texte)) = texte_a_lire_par_index(index) else {
+                    crate::diag!("[phonetique] rien à lire à l'index {index}");
+                    continue;
+                };
+                if !lecture_voix::dire_un_mot(&texte, code) {
+                    crate::diag!("[phonetique] écoute impossible ({code}) : pas de voix, ou synthèse refusée");
+                }
+            }
+            "installer" => {
+                // ⛔ Le code vient de la page : il ne sert qu'à CHERCHER dans nos deux onglets.
+                let Some(langue) = LANGUES.iter().find(|l| Some(l.code) == index) else {
+                    crate::diag!("[phonetique] installation d'une langue inconnue : {index:?}");
+                    continue;
+                };
+                let voix = installation::voix_par_defaut_pour(langue.code);
+                if voix.langue == langue.code && installation::lancer_voix(voix.id) {
+                    crate::diag!("[phonetique] installation de la voix {} demandée", voix.id);
+                    push_state();
+                }
+            }
             "frapper" | "copier" => {
                 // ⚠️ **L'INDEX, PAS LE SYMBOLE** — même raison que les kaomojis : `ˈ`,
                 // `.` ou `'` dans une URL demanderaient un échappement, et une erreur
@@ -257,6 +319,20 @@ pub fn dispatch_actions() {
             autre => crate::diag!("[phonetique] verbe inconnu : {autre:?}"),
         }
     }
+}
+
+/// **LE MOT À DIRE D'UN INDEX GLOBAL**, avec la langue de SON onglet (pas celle de la détection).
+fn texte_a_lire_par_index(index: usize) -> Option<(&'static str, String)> {
+    let mut reste = index;
+    for langue in LANGUES {
+        let n: usize = langue.groupes.iter().map(|g| g.symboles.len()).sum();
+        if reste < n {
+            let e = langue.groupes.iter().flat_map(|g| g.symboles.iter()).nth(reste)?;
+            return phonetique::texte_a_lire(e).map(|texte| (langue.code, texte));
+        }
+        reste -= n;
+    }
+    None
 }
 
 /// **LE SYMBOLE D'UN INDEX GLOBAL** — onglets, puis groupes, dans l'ordre de la page.
@@ -308,8 +384,8 @@ fn code_pour_point(rect: [i32; 4], (x, y): (i32, i32)) -> i32 {
 mod tests {
     use super::*;
 
-    fn verbes_connus() -> [&'static str; 5] {
-        ["frapper", "copier", "deplacer", "epingler", "fermer"]
+    fn verbes_connus() -> [&'static str; 7] {
+        ["frapper", "copier", "deplacer", "epingler", "fermer", "ecouter", "installer"]
     }
 
     /// ⭐ **LA PAGE ET RUST PARLENT LE MÊME LANGAGE** — même contrat que
@@ -409,6 +485,32 @@ mod tests {
         let style = include_str!("../../assets/popups/style.css");
         assert!(page.contains(r#"href="style.css""#));
         assert!(style.contains(&format!("\n::-webkit-scrollbar {{ width: {DEFILEMENT}px")));
+    }
+
+    /// ⭐ **L'INDEX D'ÉCOUTE DÉSIGNE LE BON MOT, DANS LA BONNE LANGUE** : « épi » en `fr`, « sheep » en
+    /// `en` — jamais l'inverse, sinon un mot anglais serait lu par une voix française.
+    #[test]
+    fn l_index_d_ecoute_porte_la_langue_de_son_onglet() {
+        assert_eq!(texte_a_lire_par_index(0), Some(("fr", "épi, il, lyre, midi".to_string())));
+        let premier_anglais = LANGUES[0].groupes.iter().map(|g| g.symboles.len()).sum::<usize>();
+        assert_eq!(texte_a_lire_par_index(premier_anglais), Some(("en", "sheep, see, team, green".to_string())));
+        assert_eq!(texte_a_lire_par_index(105), None, "au-delà de la table");
+        let ar = phonetique::entrees().position(|e| e.symbole == "ʀ").unwrap();
+        assert_eq!(texte_a_lire_par_index(ar), None, "pas de mot à dire pour ʀ");
+    }
+
+    /// Une langue sans voix propose la voix PAR DÉFAUT de cette langue, avec sa taille.
+    #[test]
+    fn l_etat_porte_l_offre_ou_la_disponibilite_de_chaque_langue() {
+        let json: serde_json::Value = serde_json::from_str(&etat_json()).expect("un JSON valide");
+        for langue in json["langues"].as_array().unwrap() {
+            let voix = &langue["voix"];
+            assert!(voix["dispo"].is_boolean(), "{langue}");
+            if voix["dispo"] == false {
+                assert!(voix["offre"]["octets"].as_u64().unwrap() > 1_000_000, "l'offre dit sa taille : {voix}");
+                assert!(["absent", "encours", "echec"].contains(&voix["installation"]["etat"].as_str().unwrap()));
+            }
+        }
     }
 
     #[test]

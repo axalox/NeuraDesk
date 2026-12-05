@@ -58,12 +58,25 @@ pub mod gst;
 pub mod lecture_voix;
 pub mod lecture_voix_reglages;
 pub mod lecture_voix_langue;
+pub mod lecture_voix_pauses;
 pub mod tts_mp3;
 pub mod raccourci_lecture;
 pub mod tts;
 /// Le moteur de synthèse (sherpa-onnx chargé à la demande) — sous-processus seulement.
 pub mod tts_moteur;
 /// Le catalogue des voix et du moteur (URL, tailles, empreintes épinglées).
+pub mod kitten_anglais;
+pub mod kitten_bart;
+pub mod kitten_donnees;
+pub mod kitten_espeak;
+pub mod kitten_frontend;
+pub mod kitten_lexique;
+pub mod kitten_misaki;
+pub mod kitten_moteur;
+pub mod kitten_msgpack;
+pub mod kitten_norm;
+pub mod kitten_nombres;
+pub mod kitten_spacy;
 pub mod tts_catalogue;
 /// L'INSTALLATION à la demande de la lecture à voix haute (téléchargement vérifié).
 pub mod tts_installation;

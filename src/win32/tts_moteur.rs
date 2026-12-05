@@ -255,12 +255,21 @@ impl Moteur {
     }
 }
 
-impl Drop for Moteur {
-    fn drop(&mut self) {
+impl Moteur {
+    /// Décharge toutes les voix : la suivante se rechargera et réinstallera espeak (langue, données).
+    /// ⛔ espeak est un état GLOBAL du processus : Kitten y met sa langue et ses données, et une voix
+    /// Piper déjà chargée ne les réinstalle pas (elle parlerait alors avec la mauvaise langue).
+    pub fn oublier_les_voix(&mut self) {
         for v in self.voix.drain(..) {
             // SAFETY : chaque `tts` vient de `creer` et n'est détruit qu'ici.
             unsafe { (self.detruire)(v.tts) };
         }
+    }
+}
+
+impl Drop for Moteur {
+    fn drop(&mut self) {
+        self.oublier_les_voix();
     }
 }
 

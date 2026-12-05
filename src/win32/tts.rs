@@ -32,6 +32,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{json, Value};
 
+use super::kitten_moteur::MoteurKitten;
+use super::tts_catalogue::{self as catalogue, Famille};
 use super::tts_moteur::{Audio, Moteur, DLL_MOTEUR};
 
 /// Le drapeau du sous-processus de synthèse : `neuradesk.exe --tts-worker <moteur>`.
@@ -69,6 +71,17 @@ pub fn dossier_voix(base: &Path, id: &str) -> Option<PathBuf> {
     valide.then(|| base.join("voix").join(id))
 }
 
+/// Le dossier d'un paquet de langue Kitten (`kitten\<langue>\`).
+pub fn dossier_kitten(base: &Path, langue: &str) -> Option<PathBuf> {
+    let valide = !langue.is_empty() && langue.chars().all(|c| c.is_ascii_lowercase());
+    valide.then(|| base.join("kitten").join(langue))
+}
+
+/// Les données d'espeak-ng des paquets Kitten (`espeak-ng-data\` dans le dossier tts).
+pub fn dossier_espeak(base: &Path) -> PathBuf {
+    base.join("espeak-ng-data")
+}
+
 /// Le moteur est-il installé ? (la DLL de l'API C est là)
 pub fn moteur_installe(base: &Path) -> bool {
     dossier_moteur(base).join(DLL_MOTEUR).is_file()
@@ -85,6 +98,17 @@ pub struct Requete {
     pub sid: i32,
     /// Le fichier où le sous-processus écrit les échantillons (f32 petit-boutiste).
     pub sortie: PathBuf,
+    /// Présent pour une voix Kitten : `voix` est alors le dossier du paquet de langue.
+    pub kitten: Option<DemandeKitten>,
+}
+
+/// Ce qu'il faut de plus pour dire un texte avec Kitten.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct DemandeKitten {
+    pub langue: String,
+    pub locuteur: String,
+    /// Les données d'espeak-ng (`<tts>\espeak-ng-data`).
+    pub espeak: PathBuf,
 }
 
 pub fn ligne_requete(r: &Requete) -> String {
@@ -95,6 +119,11 @@ pub fn ligne_requete(r: &Requete) -> String {
         "vitesse": r.vitesse,
         "sid": r.sid,
         "sortie": r.sortie.to_string_lossy(),
+        "kitten": r.kitten.as_ref().map(|k| json!({
+            "langue": k.langue,
+            "locuteur": k.locuteur,
+            "espeak": k.espeak.to_string_lossy(),
+        })),
     })
     .to_string()
 }
@@ -112,10 +141,20 @@ pub fn analyser_requete(ligne: &str) -> Result<Option<Requete>, String> {
                 vitesse: v.get("vitesse").and_then(Value::as_f64).unwrap_or(1.0) as f32,
                 sid: v.get("sid").and_then(Value::as_i64).unwrap_or(0) as i32,
                 sortie: texte("sortie").ok_or("requête sans sortie")?.into(),
+                kitten: v.get("kitten").filter(|k| !k.is_null()).map(demande_kitten).transpose()?,
             }))
         }
         _ => Err("commande inconnue".into()),
     }
+}
+
+fn demande_kitten(k: &Value) -> Result<DemandeKitten, String> {
+    let texte = |cle: &str| k.get(cle).and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_owned);
+    Ok(DemandeKitten {
+        langue: texte("langue").ok_or("requête Kitten sans langue")?,
+        locuteur: texte("locuteur").ok_or("requête Kitten sans locuteur")?,
+        espeak: texte("espeak").ok_or("requête Kitten sans données espeak")?.into(),
+    })
 }
 
 pub fn ligne_reponse_ok(hz: u32, echantillons: usize) -> String {
@@ -228,6 +267,10 @@ fn servir(dossier_moteur: &Path) -> i32 {
             return 1;
         }
     };
+    // Kitten ne se charge qu'à la première demande Kitten (onnxruntime + espeak : ~100 ms).
+    let mut kitten: Option<MoteurKitten> = None;
+    // Kitten a touché à l'état d'espeak depuis le dernier passage de Piper ?
+    let mut espeak_touche_par_kitten = false;
     for ligne in std::io::stdin().lock().lines() {
         let Ok(ligne) = ligne else { break };
         if ligne.trim().is_empty() {
@@ -241,19 +284,37 @@ fn servir(dossier_moteur: &Path) -> i32 {
                 continue;
             }
         };
-        let resultat = moteur
-            .synthetiser(&requete.voix, &requete.texte, requete.vitesse, requete.sid)
-            .and_then(|audio| {
+        let audio = match &requete.kitten {
+            None => {
+                if std::mem::take(&mut espeak_touche_par_kitten) {
+                    moteur.oublier_les_voix();
+                }
+                moteur.synthetiser(&requete.voix, &requete.texte, requete.vitesse, requete.sid)
+            }
+            Some(k) => {
+                espeak_touche_par_kitten = true;
+                dire_avec_kitten(&mut kitten, dossier_moteur, &requete, k)
+            }
+        };
+        let resultat = audio.and_then(|audio| {
                 ecrire_echantillons(&requete.sortie, &audio.echantillons)
                     .map(|()| (audio.hz, audio.echantillons.len()))
                     .map_err(|e| format!("écriture de l'audio : {e}"))
-            });
+        });
         repondre(&match resultat {
             Ok((hz, n)) => ligne_reponse_ok(hz, n),
             Err(e) => ligne_reponse_erreur(&e),
         });
     }
     0
+}
+
+fn dire_avec_kitten(kitten: &mut Option<MoteurKitten>, dossier_moteur: &Path, requete: &Requete, k: &DemandeKitten) -> Result<Audio, String> {
+    if kitten.is_none() {
+        *kitten = Some(MoteurKitten::charger(dossier_moteur, &k.espeak)?);
+    }
+    let moteur = kitten.as_mut().ok_or("moteur Kitten indisponible")?;
+    moteur.synthetiser(&requete.voix, &k.langue, &k.locuteur, &requete.texte, requete.vitesse)
 }
 
 // ─── L'HÔTE ──────────────────────────────────────────────────────────────────
@@ -292,10 +353,12 @@ impl Synthetiseur {
 
     /// Synthétise `texte` avec la voix `id_voix` (une entrée du catalogue).
     pub fn synthetiser(&mut self, id_voix: &str, texte: &str, vitesse: f32, sid: i32) -> Result<Audio, String> {
-        let voix = dossier_voix(&self.base, id_voix).ok_or("identifiant de voix invalide")?;
+        let (voix, kitten) = self.emplacement_de(id_voix)?;
+        // Une voix Piper à plusieurs locuteurs (Jessica / Pierre) porte son numéro dans le catalogue.
+        let sid = catalogue::voix_par_id(id_voix).filter(|v| v.famille == Famille::Piper && !v.locuteur.is_empty()).map_or(sid, catalogue::Voix::sid);
         self.compteur = self.compteur.wrapping_add(1);
         let fichier = self.base.join("tmp").join(format!("sortie-{}-{}.f32", std::process::id(), self.compteur));
-        let requete = Requete { voix, texte: texte.to_owned(), vitesse, sid, sortie: fichier.clone() };
+        let requete = Requete { voix, texte: texte.to_owned(), vitesse, sid, sortie: fichier.clone(), kitten };
         writeln!(self.entree, "{}", ligne_requete(&requete))
             .and_then(|()| self.entree.flush())
             .map_err(|e| format!("le moteur ne répond plus : {e}"))?;
@@ -307,6 +370,21 @@ impl Synthetiseur {
             return Err(format!("audio tronqué : {} échantillons sur {n}", echantillons.len()));
         }
         Ok(Audio { echantillons, hz })
+    }
+
+    /// Où est la voix, et ce qu'il faut en plus si c'est une voix Kitten.
+    fn emplacement_de(&self, id_voix: &str) -> Result<(PathBuf, Option<DemandeKitten>), String> {
+        match catalogue::voix_par_id(id_voix).filter(|v| v.famille == Famille::Kitten) {
+            Some(v) => {
+                let dossier = dossier_kitten(&self.base, v.langue).ok_or("langue invalide")?;
+                let kitten = DemandeKitten { langue: v.langue.to_string(), locuteur: v.locuteur.to_string(), espeak: dossier_espeak(&self.base) };
+                Ok((dossier, Some(kitten)))
+            }
+            None => {
+                let archive = catalogue::voix_par_id(id_voix).map_or_else(|| id_voix.to_string(), |v| v.cle_paquet());
+                Ok((dossier_voix(&self.base, &archive).ok_or("identifiant de voix invalide")?, None))
+            }
+        }
     }
 
     fn lire_reponse(&mut self) -> Result<(u32, usize), String> {
@@ -346,10 +424,38 @@ mod tests {
             vitesse: 1.25,
             sid: 3,
             sortie: PathBuf::from(r"C:\tts\tmp\sortie.f32"),
+            kitten: None,
         };
         let ligne = ligne_requete(&r);
         assert!(!ligne.contains('\n'), "une requête doit tenir sur UNE ligne : {ligne}");
         assert_eq!(analyser_requete(&ligne).unwrap(), Some(r));
+    }
+
+    #[test]
+    fn la_requete_kitten_fait_l_aller_retour_et_refuse_une_demande_incomplete() {
+        let r = Requete {
+            voix: PathBuf::from(r"C:\tts\kitten\fr"),
+            texte: "épi, il, lyre, midi".into(),
+            vitesse: 1.0,
+            sid: 0,
+            sortie: PathBuf::from(r"C:\tts\tmp\sortie.f32"),
+            kitten: Some(DemandeKitten { langue: "fr".into(), locuteur: "juliette".into(), espeak: PathBuf::from(r"C:\tts\espeak-ng-data") }),
+        };
+        let ligne = ligne_requete(&r);
+        assert_eq!(analyser_requete(&ligne).unwrap(), Some(r));
+        let sans_locuteur = ligne.replace("juliette", "");
+        assert!(analyser_requete(&sans_locuteur).unwrap_err().contains("locuteur"));
+    }
+
+    #[test]
+    fn une_voix_kitten_se_trouve_dans_son_paquet_de_langue_et_une_voix_piper_dans_voix() {
+        let hote_base = PathBuf::from(r"C:\tts");
+        let piper = dossier_voix(&hote_base, "fr_FR-siwis-medium").unwrap();
+        assert!(piper.ends_with("voix\\fr_FR-siwis-medium") || piper.ends_with("voix/fr_FR-siwis-medium"));
+        let v = catalogue::voix_par_id("kitten-fr-juliette").expect("voix Kitten du catalogue");
+        assert_eq!((v.famille, v.locuteur, v.langue), (Famille::Kitten, "juliette", "fr"));
+        assert!(dossier_kitten(&hote_base, "fr").unwrap().ends_with("kitten\\fr") || dossier_kitten(&hote_base, "fr").unwrap().ends_with("kitten/fr"));
+        assert!(dossier_kitten(&hote_base, "../x").is_none(), "un nom de langue ne sort jamais du dossier");
     }
 
     #[test]

@@ -168,7 +168,22 @@ static EN_COURS: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = 
 /// Nettoie un texte avant de le lire : espaces compactés, longueur bornée (à la frontière d'un
 /// caractère). Rend `None` s'il ne reste rien à dire. PUR.
 pub fn preparer_texte(texte: &str) -> Option<String> {
-    let compact = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    // ⭐ LES SAUTS DE LIGNE SONT GARDÉS : ils font une pause (voir `lecture_voix_pauses`), et une puce
+    // ou un vers sans point final se lirait sinon d'une traite. Les espaces d'une ligne sont
+    // compactés ; plusieurs lignes vides n'en font qu'une (un paragraphe) ; ni début ni fin vides.
+    let mut lignes: Vec<String> = Vec::new();
+    for ligne in texte.lines() {
+        let ligne = ligne.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !ligne.is_empty() {
+            lignes.push(ligne);
+        } else if lignes.last().is_some_and(|derniere| !derniere.is_empty()) {
+            lignes.push(String::new());
+        }
+    }
+    while lignes.last().is_some_and(String::is_empty) {
+        lignes.pop();
+    }
+    let compact = lignes.join("\n");
     if !compact.chars().any(char::is_alphanumeric) {
         return None;
     }
@@ -451,6 +466,63 @@ fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String
     Ok(format!("Enregistré : {} ({secondes:.0} s, {} Ko).", chemin.display(), mp3.len() / 1024))
 }
 
+// ─── LE BOUTON D'ÉCOUTE DE LA FENÊTRE PHONÉTIQUE ─────────────────────────────
+
+/// La voix à employer pour `langue` : celle des Réglages si elle est de CETTE langue et installée,
+/// sinon la première installée de cette langue. `None` s'il n'y en a aucune.
+///
+/// ⛔ Ce n'est PAS `Reglages::voix_pour` : celui-ci retombe sur n'importe quelle voix installée, et
+/// « ship » serait lu par une voix française sans que personne le sache. PUR.
+pub fn voix_de_langue(langue: &str, installees: &[String], preferee: Option<&str>) -> Option<String> {
+    let de_la_langue = |id: &str| installees.iter().any(|i| i == id) && catalogue::voix_par_id(id).is_some_and(|v| v.langue == langue);
+    preferee
+        .filter(|id| de_la_langue(id))
+        .map(str::to_string)
+        .or_else(|| catalogue::voix_de_la_langue(langue).map(|v| v.id).find(|id| de_la_langue(id)).map(str::to_string))
+}
+
+/// Une voix de `langue` est-elle installée (et le moteur avec elle) ?
+pub fn voix_disponible(langue: &str) -> bool {
+    let installees = installation::voix_installees();
+    let preferee = reglages().voix_pour(langue, &installees);
+    voix_de_langue(langue, &installees, preferee.as_deref()).is_some()
+}
+
+/// Numéro de la dernière demande d'écoute : une synthèse qui n'est plus la dernière ne joue pas.
+static ECOUTE_COURANTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// **DIT UN MOT DANS UNE LANGUE IMPOSÉE** (bouton d'écoute de la fenêtre phonétique). Geste
+/// explicite : marche interrupteur éteint. La langue vient de l'onglet, pas de la détection. Coupe
+/// ce qui parlait, et un clic plus récent annule une synthèse encore en cours. Rend `false` s'il n'y
+/// a pas de voix de cette langue (la page propose alors de l'installer).
+pub fn dire_un_mot(texte: &str, langue: &str) -> bool {
+    let installees = installation::voix_installees();
+    let preferee = reglages().voix_pour(langue, &installees);
+    let Some(id) = voix_de_langue(langue, &installees, preferee.as_deref()) else { return false };
+    let Some(texte) = preparer_texte(texte) else { return false };
+    faire_taire();
+    let numero = ECOUTE_COURANTE.fetch_add(1, Ordering::AcqRel) + 1;
+    let sorties = reglages().sorties;
+    let lance = std::thread::Builder::new().name("lecture-voix-mot".into()).spawn(move || {
+        let audio = match synthetiser(&id, &texte) {
+            Ok(a) => a,
+            Err(e) => return crate::diag!("[tts] ⛔ mot {texte:?} : {e}"),
+        };
+        if ECOUTE_COURANTE.load(Ordering::Acquire) != numero {
+            return;
+        }
+        let lecture = tts_lecteur::jouer(&sorties, &audio.echantillons, audio.hz);
+        *verrou(&EN_COURS) = Some(lecture.poignee_d_arret());
+        let bilan = lecture.attendre();
+        *verrou(&EN_COURS) = None;
+        crate::diag!("[tts] lu (mot {texte:?}) : voix {id}, {} sortie(s) demandée(s)", sorties.len());
+        if !bilan.erreurs.is_empty() {
+            crate::diag!("[tts] ⛔ mot {texte:?} : {}", bilan.erreurs.join(" ; "));
+        }
+    });
+    lance.is_ok()
+}
+
 /// Coupe la lecture en cours et vide la file.
 pub fn faire_taire() {
     verrou(&FILE).clear();
@@ -507,6 +579,24 @@ fn lire_un_texte(texte: &str) -> Result<(), String> {
 
 /// Synthèse sur le moteur hébergé (démarré au besoin ; un moteur en panne repart de zéro).
 fn synthetiser(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::Audio, String> {
+    use crate::win32::lecture_voix_pauses as pauses;
+    let morceaux = pauses::decouper(texte);
+    // Un texte sans ponctuation interne (un mot, une phrase sans coupe) : UN seul appel, comme avant.
+    if morceaux.len() <= 1 {
+        return synthetiser_un_morceau(id_voix, texte);
+    }
+    let mut hz = 0;
+    let mut sons: Vec<(Vec<f32>, u32)> = Vec::with_capacity(morceaux.len());
+    for morceau in &morceaux {
+        let audio = synthetiser_un_morceau(id_voix, &morceau.texte)?;
+        hz = audio.hz;
+        sons.push((pauses::rogner(&audio.echantillons, audio.hz).to_vec(), morceau.pause_ms));
+    }
+    Ok(crate::win32::tts_moteur::Audio { echantillons: pauses::assembler(&sons, hz), hz })
+}
+
+/// Un seul appel au moteur (démarré au besoin ; un moteur en panne repart de zéro).
+fn synthetiser_un_morceau(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::Audio, String> {
     let base = tts::dossier_tts().ok_or("dossier de configuration introuvable")?;
     let mut garde = verrou(&MOTEUR);
     if garde.is_none() {
@@ -673,6 +763,82 @@ pub fn etat_json() -> Value {
 mod tests {
     use super::*;
 
+    /// Les silences INTERNES d'au moins `min_ms` dans un son (fenêtres de 10 ms sous 2 % de la crête).
+    fn silences_internes(son: &[f32], hz: u32, min_ms: u32) -> Vec<u32> {
+        let fenetre = (hz / 100).max(1) as usize;
+        let rms: Vec<f32> = son.chunks(fenetre).map(|c| (c.iter().map(|e| e * e).sum::<f32>() / c.len() as f32).sqrt()).collect();
+        let crete = rms.iter().copied().fold(0.0f32, f32::max);
+        let parle: Vec<bool> = rms.iter().map(|r| *r > 0.02 * crete).collect();
+        let (Some(debut), Some(fin)) = (parle.iter().position(|p| *p), parle.iter().rposition(|p| *p)) else { return vec![] };
+        let (mut sorties, mut serie) = (vec![], 0u32);
+        for p in &parle[debut..=fin] {
+            if *p {
+                if serie * 10 >= min_ms {
+                    sorties.push(serie * 10);
+                }
+                serie = 0;
+            } else {
+                serie += 1;
+            }
+        }
+        sorties
+    }
+
+    /// ⭐ **SUR LE VRAI MOTEUR** — `cargo test --bins essai_reel_pauses -- --ignored --nocapture` :
+    /// « épi, il, lyre, midi » doit avoir TROIS vrais silences (≥ 150 ms), un par virgule. Avec le texte
+    /// envoyé d'un bloc, le moteur n'en met aucun (mesuré : ~120 ms au mieux, ~35 ms après un point).
+    #[test]
+    #[ignore]
+    fn essai_reel_pauses() {
+        use crate::win32::{lecture_voix_pauses as pauses, tts::{dossier_moteur, dossier_tts}, tts_moteur::Moteur};
+        let base = dossier_tts().expect("dossier d'installation");
+        let mut moteur = Moteur::charger(&dossier_moteur(&base)).expect("moteur");
+        let voix = base.join("voix").join("fr_FR-siwis-medium");
+        let mut dire = |texte: &str| -> (Vec<f32>, u32) {
+            let mut sons = Vec::new();
+            let mut hz = 0;
+            for m in pauses::decouper(texte) {
+                let a = moteur.synthetiser(&voix, &m.texte, 1.0, 0).expect("synthèse");
+                hz = a.hz;
+                sons.push((pauses::rogner(&a.echantillons, a.hz).to_vec(), m.pause_ms));
+            }
+            (pauses::assembler(&sons, hz), hz)
+        };
+        let (liste, hz) = dire("épi, il, lyre, midi");
+        let trous = silences_internes(&liste, hz, 150);
+        println!("liste : {:.2} s, silences {trous:?} ms", liste.len() as f32 / hz as f32);
+        assert_eq!(trous.len(), 3, "un silence par virgule : {trous:?}");
+        assert!(trous.iter().all(|t| (200..=330).contains(t)), "durée voulue 230 ms : {trous:?}");
+        let (phrases, hz) = dire("Il fait beau. Nous sortons ; tu viens ?\nOui !");
+        let trous = silences_internes(&phrases, hz, 150);
+        println!("phrases : {:.2} s, silences {trous:?} ms", phrases.len() as f32 / hz as f32);
+        assert_eq!(trous.len(), 3, "point, point-virgule, point d'interrogation : {trous:?}");
+    }
+
+    fn v(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// ⭐ **« ship » N'EST JAMAIS LU PAR UNE VOIX FRANÇAISE** : sans voix anglaise installée, il n'y a
+    /// pas de voix — le bouton propose l'installation au lieu de mal prononcer.
+    #[test]
+    fn une_voix_de_langue_ne_retombe_pas_sur_une_autre_langue() {
+        let seulement_francais = v(&["fr_FR-siwis-medium"]);
+        assert_eq!(voix_de_langue("en", &seulement_francais, Some("fr_FR-siwis-medium")), None);
+        assert_eq!(voix_de_langue("fr", &seulement_francais, None).as_deref(), Some("fr_FR-siwis-medium"));
+        assert_eq!(voix_de_langue("fr", &[], None), None);
+    }
+
+    /// La voix choisie dans les Réglages passe si elle est de la langue ET installée ; sinon, la
+    /// première installée de la langue (pas la « voix par défaut » du catalogue, qui peut manquer).
+    #[test]
+    fn la_voix_preferee_passe_sinon_la_premiere_installee_de_la_langue() {
+        let installees = v(&["fr_FR-tom-medium", "en_GB-alba-medium"]);
+        assert_eq!(voix_de_langue("fr", &installees, Some("fr_FR-tom-medium")).as_deref(), Some("fr_FR-tom-medium"));
+        assert_eq!(voix_de_langue("fr", &installees, Some("fr_FR-siwis-medium")).as_deref(), Some("fr_FR-tom-medium"), "préférée non installée");
+        assert_eq!(voix_de_langue("en", &installees, Some("fr_FR-tom-medium")).as_deref(), Some("en_GB-alba-medium"), "préférée d'une autre langue");
+    }
+
     #[test]
     fn sans_moteur_un_clic_ne_peut_pas_allumer() {
         assert_eq!(decider(false, false), Bascule::NonInstalle);
@@ -781,9 +947,8 @@ mod tests {
 
     #[test]
     fn le_texte_est_compacte_et_borne() {
-        assert_eq!(preparer_texte("  Bonjour 
-
-  le   monde ").as_deref(), Some("Bonjour le monde"));
+        assert_eq!(preparer_texte("  Bonjour   toi \n\n\n  le   monde \n").as_deref(), Some("Bonjour toi\n\nle monde"), "espaces compactés, sauts gardés, lignes vides fondues en une");
+        assert_eq!(preparer_texte("a\r\nb").as_deref(), Some("a\nb"));
         let long = "a ".repeat(CARACTERES_MAX);
         assert_eq!(preparer_texte(&long).unwrap().chars().count(), CARACTERES_MAX);
         let accents = "é".repeat(CARACTERES_MAX + 10);

@@ -34,12 +34,17 @@ use windows::Win32::Networking::WinHttp::{WinHttpQueryDataAvailable, WinHttpRead
 
 use super::maj::{envoyer, longueur_annoncee, session, Hash256};
 use super::surveillance::decouper_url;
-use super::tts::{dossier_moteur, dossier_tts, dossier_voix, moteur_installe};
-use super::tts_catalogue::{self as catalogue, OCTETS_MOTEUR, SHA256_MOTEUR, URL_MOTEUR};
+use super::kitten_moteur::paquet_complet;
+use super::tts::{dossier_espeak, dossier_kitten, dossier_moteur, dossier_tts, dossier_voix, moteur_installe};
+use super::tts_catalogue::{self as catalogue, Famille, OCTETS_ESPEAK, OCTETS_MOTEUR, SHA256_ESPEAK, SHA256_MOTEUR, URL_ESPEAK, URL_MOTEUR};
 use super::tts_moteur::{fichiers_voix, DLL_MOTEUR};
 
 /// La clé du moteur dans l'état ; une voix a pour clé son identifiant.
 pub const CLE_MOTEUR: &str = "moteur";
+/// La clé des données d'espeak-ng (partagées par les paquets Kitten).
+pub const CLE_ESPEAK: &str = "espeak";
+/// Préfixe de la clé d'un paquet de langue Kitten : `kitten-fr`.
+const PREFIXE_KITTEN: &str = "kitten-";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Aucune archive du catalogue ne dépasse ~25 Mo : au-delà, ce n'est pas la nôtre.
@@ -108,6 +113,16 @@ pub fn installe_sur_disque(base: &Path, cle: &str) -> bool {
     if cle == CLE_MOTEUR {
         return moteur_installe(base);
     }
+    if cle == CLE_ESPEAK {
+        return dossier_espeak(base).join("phontab").is_file();
+    }
+    // Une voix Kitten est installée quand son PAQUET DE LANGUE l'est (et les données d'espeak).
+    if let Some(voix) = catalogue::voix_par_id(cle).filter(|v| v.cle_paquet() != v.id) {
+        return installe_sur_disque(base, &voix.cle_paquet());
+    }
+    if let Some(langue) = cle.strip_prefix(PREFIXE_KITTEN).filter(|l| catalogue::paquet_kitten(l).is_some()) {
+        return dossier_kitten(base, langue).is_some_and(|d| paquet_complet(&d, langue)) && installe_sur_disque(base, CLE_ESPEAK);
+    }
     dossier_voix(base, cle).is_some_and(|d| fichiers_voix(&d).is_ok())
 }
 
@@ -123,7 +138,10 @@ fn paquet(cle: &str) -> Option<Paquet> {
     if cle == CLE_MOTEUR {
         return Some(Paquet { url: URL_MOTEUR.to_string(), octets: OCTETS_MOTEUR, sha256: SHA256_MOTEUR });
     }
-    let voix = catalogue::voix_par_id(cle)?;
+    if cle == CLE_ESPEAK {
+        return Some(Paquet { url: URL_ESPEAK.to_string(), octets: OCTETS_ESPEAK, sha256: SHA256_ESPEAK });
+    }
+    let voix = catalogue::voix_par_id(cle).filter(|v| v.famille == Famille::Piper)?;
     Some(Paquet { url: catalogue::url_voix(voix), octets: voix.octets, sha256: voix.sha256 })
 }
 
@@ -257,6 +275,117 @@ fn remplacer_le_dossier(nouveau: &Path, cible: &Path) -> Result<(), String> {
     std::fs::rename(nouveau, cible).map_err(|e| format!("pose du dossier : {e}"))
 }
 
+/// Déplie une archive `.zip` (les données d'espeak) avec le `tar.exe` de Windows, qui la lit aussi.
+fn extraire_zip(archive: &Path, dossier: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dossier).map_err(|e| format!("dossier de travail : {e}"))?;
+    let sortie = Command::new(tar_de_windows())
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dossier)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("tar.exe introuvable ou refusé : {e}"))?;
+    if sortie.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&sortie.stderr);
+    Err(format!("extraction refusée : {}", detail.lines().next().unwrap_or("erreur inconnue")))
+}
+
+/// Pose les données d'espeak : le dossier racine du zip devient `espeak-ng-data\`.
+pub fn poser_espeak(depliee: &Path, base: &Path) -> Result<(), String> {
+    let racine = racine_unique(depliee)?;
+    if !racine.join("phontab").is_file() {
+        return Err("données espeak incomplètes dans l'archive".into());
+    }
+    remplacer_le_dossier(&racine, &dossier_espeak(base))
+}
+
+/// Déplie `membres` (chemins dans l'archive) de `archive` dans `dossier`, avec le `tar.exe` de Windows.
+fn extraire_membres(archive: &Path, dossier: &Path, membres: &[&str]) -> Result<(), String> {
+    std::fs::create_dir_all(dossier).map_err(|e| format!("dossier de travail : {e}"))?;
+    let sortie = Command::new(tar_de_windows())
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dossier)
+        .args(membres)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("tar.exe introuvable ou refusé : {e}"))?;
+    if sortie.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&sortie.stderr);
+    Err(format!("extraction refusée : {}", detail.lines().next().unwrap_or("erreur inconnue")))
+}
+
+/// Copie `source` vers `cible` (dossiers parents créés).
+fn poser_le_fichier(source: &Path, cible: &Path) -> Result<(), String> {
+    if let Some(parent) = cible.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("création du dossier : {e}"))?;
+    }
+    std::fs::copy(source, cible).map(|_| ()).map_err(|e| format!("{} : {e}", cible.display()))
+}
+
+/// Télécharge les fichiers d'un paquet de langue Kitten (et ses compléments), vérifie chacun, puis pose le dossier d'un coup.
+fn installer_paquet_kitten(base: &Path, cle: &str, langue: &str) -> Result<(), String> {
+    let paquet = catalogue::paquet_kitten(langue).ok_or("paquet inconnu")?;
+    let travail = base.join("tmp").join(format!("{cle}-dl"));
+    let complements = base.join("tmp").join(format!("{cle}-complements"));
+    for d in [&travail, &complements] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    std::fs::create_dir_all(&travail).map_err(|e| format!("dossier de travail : {e}"))?;
+    let total = paquet.octets();
+    let mut deja = 0u64;
+    let resultat = (|| {
+        for fichier in paquet.fichiers {
+            let debut = deja;
+            let cible = travail.join(fichier.nom);
+            if let Some(parent) = cible.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("dossier de travail : {e}"))?;
+            }
+            let empreinte = telecharger(&catalogue::url_kitten(fichier.nom), &cible, &mut |recu, _| {
+                poser_etat(cle, Etat::Telechargement { recu: debut + recu, total: Some(total) });
+            })?;
+            verifier_empreinte(&empreinte, fichier.sha256)?;
+            deja += fichier.octets;
+        }
+        for (rang, complement) in paquet.complements.iter().enumerate() {
+            let debut = deja;
+            let telecharge = complements.join(format!("{rang}.telecharge"));
+            std::fs::create_dir_all(&complements).map_err(|e| format!("dossier de travail : {e}"))?;
+            let empreinte = telecharger(complement.url, &telecharge, &mut |recu, _| {
+                poser_etat(cle, Etat::Telechargement { recu: debut + recu, total: Some(total) });
+            })?;
+            verifier_empreinte(&empreinte, complement.sha256)?;
+            deja += complement.octets;
+            let membres: Vec<&str> = complement.pieces.iter().map(|p| p.membre).filter(|m| !m.is_empty()).collect();
+            let depliee = complements.join(format!("{rang}-deplie"));
+            if !membres.is_empty() {
+                poser_etat(cle, Etat::Extraction);
+                extraire_membres(&telecharge, &depliee, &membres)?;
+            }
+            for piece in complement.pieces {
+                let source = if piece.membre.is_empty() { telecharge.clone() } else { depliee.join(piece.membre) };
+                poser_le_fichier(&source, &travail.join(piece.destination))?;
+            }
+        }
+        poser_etat(cle, Etat::Extraction);
+        let cible = dossier_kitten(base, langue).ok_or("langue invalide")?;
+        if !paquet_complet(&travail, langue) {
+            return Err("paquet Kitten incomplet".into());
+        }
+        remplacer_le_dossier(&travail, &cible)
+    })();
+    for d in [&travail, &complements] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    resultat
+}
+
 /// Pose le moteur : les trois DLL utiles de `lib\`, rien d'autre.
 pub fn poser_moteur(depliee: &Path, base: &Path) -> Result<(), String> {
     let lib = racine_unique(depliee)?.join("lib");
@@ -280,10 +409,17 @@ pub fn poser_voix(depliee: &Path, base: &Path, id: &str) -> Result<(), String> {
 // ─── L'ORCHESTRATION ─────────────────────────────────────────────────────────
 
 fn installer_un(base: &Path, cle: &str) -> Result<(), String> {
+    if let Some(langue) = cle.strip_prefix(PREFIXE_KITTEN).filter(|l| catalogue::paquet_kitten(l).is_some()) {
+        poser_etat(cle, Etat::Telechargement { recu: 0, total: None });
+        let resultat = installer_paquet_kitten(base, cle, langue);
+        poser_etat(cle, resultat.as_ref().map_or_else(|e| Etat::Echec(e.clone()), |()| Etat::Installe));
+        return resultat;
+    }
     let paquet = paquet(cle).ok_or("paquet inconnu")?;
     let travail = base.join("tmp");
     std::fs::create_dir_all(&travail).map_err(|e| format!("dossier de travail : {e}"))?;
-    let archive = travail.join(format!("{cle}.tar.bz2"));
+    let est_zip = cle == CLE_ESPEAK;
+    let archive = travail.join(if est_zip { format!("{cle}.zip") } else { format!("{cle}.tar.bz2") });
     let depliee = travail.join(format!("{cle}-deplie"));
     let _ = std::fs::remove_dir_all(&depliee);
 
@@ -294,9 +430,15 @@ fn installer_un(base: &Path, cle: &str) -> Result<(), String> {
         })?;
         verifier_empreinte(&empreinte, paquet.sha256)?;
         poser_etat(cle, Etat::Extraction);
-        extraire(&archive, &depliee)?;
+        if est_zip {
+            extraire_zip(&archive, &depliee)?;
+        } else {
+            extraire(&archive, &depliee)?;
+        }
         if cle == CLE_MOTEUR {
             poser_moteur(&depliee, base)
+        } else if est_zip {
+            poser_espeak(&depliee, base)
         } else {
             poser_voix(&depliee, base, cle)
         }
@@ -341,12 +483,39 @@ pub fn installer_et_attendre(cle: &str) -> Result<(), String> {
 /// quand il ne reste plus rien dedans.
 pub fn desinstaller(cle: &str) -> Result<(), String> {
     let base = dossier_tts().ok_or("dossier d'installation introuvable")?;
-    let dossier = if cle == CLE_MOTEUR { dossier_moteur(&base) } else { dossier_voix(&base, cle).ok_or("identifiant invalide")? };
+    desinstaller_dans(&base, cle)
+}
+
+/// Comme [`desinstaller`], dans un dossier donné (les essais n'ont ainsi jamais à changer
+/// `NEURADESK_TTS_DIR`, que les autres tests lisent en même temps).
+fn desinstaller_dans(base: &Path, cle: &str) -> Result<(), String> {
+    let base = base.to_path_buf();
+    // Une voix Kitten se désinstalle avec son paquet de langue (tous ses locuteurs).
+    let cle = &catalogue::voix_par_id(cle).filter(|v| v.cle_paquet() != v.id).map_or_else(|| cle.to_string(), |v| v.cle_paquet());
+    let dossier = if cle == CLE_MOTEUR {
+        dossier_moteur(&base)
+    } else if cle == CLE_ESPEAK {
+        dossier_espeak(&base)
+    } else if let Some(langue) = cle.strip_prefix(PREFIXE_KITTEN) {
+        dossier_kitten(&base, langue).ok_or("identifiant invalide")?
+    } else {
+        dossier_voix(&base, cle).ok_or("identifiant invalide")?
+    };
     if dossier.exists() {
         retirer_en_une_fois(&base, &dossier, cle)?;
     }
     poser_etat(cle, Etat::Absent);
-    let reste_des_voix = std::fs::read_dir(base.join("voix")).is_ok_and(|mut d| d.next().is_some());
+    let reste_un_kitten = std::fs::read_dir(base.join("kitten")).is_ok_and(|mut d| d.next().is_some());
+    if cle.starts_with(PREFIXE_KITTEN) && !reste_un_kitten {
+        // Plus aucun paquet Kitten : les données d'espeak ne servent plus à rien.
+        let espeak = dossier_espeak(&base);
+        if espeak.exists() {
+            retirer_en_une_fois(&base, &espeak, CLE_ESPEAK)?;
+        }
+        poser_etat(CLE_ESPEAK, Etat::Absent);
+        let _ = std::fs::remove_dir(base.join("kitten"));
+    }
+    let reste_des_voix = reste_un_kitten || std::fs::read_dir(base.join("voix")).is_ok_and(|mut d| d.next().is_some());
     if !moteur_installe(&base) && !reste_des_voix {
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -393,8 +562,18 @@ pub fn lancer_voix(id: &str) -> bool {
     if !moteur_installe(&base) {
         cles.push(CLE_MOTEUR.to_string());
     }
-    if !installe_sur_disque(&base, id) {
-        cles.push(id.to_string());
+    // Kitten : les données d'espeak d'abord (communes), puis le paquet de la langue.
+    let voix = catalogue::voix_par_id(id);
+    let kitten = voix.filter(|v| v.famille == Famille::Kitten);
+    if kitten.is_some() && !installe_sur_disque(&base, CLE_ESPEAK) {
+        cles.push(CLE_ESPEAK.to_string());
+    }
+    let paquet_manque = match kitten {
+        Some(v) => !dossier_kitten(&base, v.langue).is_some_and(|d| paquet_complet(&d, v.langue)),
+        None => !installe_sur_disque(&base, id),
+    };
+    if paquet_manque {
+        cles.push(voix.map_or_else(|| id.to_string(), |v| v.cle_paquet()));
     }
     cles.is_empty() || installer(cles)
 }
@@ -406,7 +585,7 @@ pub fn lancer_par_defaut() -> bool {
 
 /// Désinstalle toutes les voix, puis le moteur.
 pub fn tout_desinstaller() -> Result<(), String> {
-    for voix in catalogue::VOIX {
+    for voix in catalogue::toutes() {
         desinstaller(voix.id)?;
     }
     desinstaller(CLE_MOTEUR)
@@ -438,7 +617,7 @@ fn releve_du_disque() -> (Vec<String>, u64) {
     }
     let (installes, octets) = match dossier_tts() {
         Some(base) => {
-            let cles = std::iter::once(CLE_MOTEUR).chain(catalogue::VOIX.iter().map(|v| v.id));
+            let cles = std::iter::once(CLE_MOTEUR).chain(catalogue::toutes().map(|v| v.id));
             (cles.filter(|c| installe_sur_disque(&base, c)).map(str::to_string).collect(), taille_sur_disque(&base))
         }
         None => (Vec::new(), 0),
@@ -466,9 +645,10 @@ pub fn voix_installees() -> Vec<String> {
 pub fn etat_json() -> Value {
     let (installes, octets_disque) = releve_du_disque();
     let memorises: Vec<(String, Etat)> = ETATS.lock().map(|e| e.clone()).unwrap_or_default();
-    let etat_de = |cle: &str| {
+    // `cle` : l'identifiant affiché ; `cle_etat` : celle de l'installation (le paquet, pour Kitten).
+    let etat_de = |cle: &str, cle_etat: &str| {
         let sur_disque = installes.iter().any(|i| i == cle);
-        let memorise = memorises.iter().find(|(c, _)| c == cle).map(|(_, e)| e);
+        let memorise = memorises.iter().find(|(c, _)| c == cle_etat).map(|(_, e)| e);
         // Un état « Installé » ou « Absent » mémorisé cède devant le disque, qui fait foi.
         let retenu = match memorise {
             Some(e @ (Etat::Telechargement { .. } | Etat::Extraction | Etat::Echec(_))) => e.clone(),
@@ -483,17 +663,23 @@ pub fn etat_json() -> Value {
         base
     };
     let par_defaut = voix_par_defaut();
-    let voix: Vec<Value> = catalogue::VOIX
-        .iter()
+    let espeak_present = dossier_tts().is_some_and(|b| installe_sur_disque(&b, CLE_ESPEAK));
+    let voix: Vec<Value> = catalogue::toutes()
         .map(|v| {
+            // Kitten : les données d'espeak ne se téléchargent qu'une fois, avec le premier paquet.
+            let octets = match v.famille {
+                Famille::Piper => v.octets,
+                Famille::Kitten if espeak_present => v.octets - OCTETS_ESPEAK,
+                Famille::Kitten => v.octets,
+            };
             avec(
-                etat_de(v.id),
-                json!({ "id": v.id, "langue": v.langue, "nom": v.nom, "octets": v.octets }),
+                etat_de(v.id, &v.cle_paquet()),
+                json!({ "id": v.id, "langue": v.langue, "nom": v.nom, "octets": octets, "famille": match v.famille { Famille::Piper => "piper", Famille::Kitten => "kitten" } }),
             )
         })
         .collect();
     json!({
-        "moteur": avec(etat_de(CLE_MOTEUR), json!({ "octets": OCTETS_MOTEUR })),
+        "moteur": avec(etat_de(CLE_MOTEUR, CLE_MOTEUR), json!({ "octets": OCTETS_MOTEUR })),
         "voix": voix,
         "langues": catalogue::langues().iter().map(|l| json!({ "code": l, "nom": catalogue::nom_langue(l) })).collect::<Vec<_>>(),
         "enCours": une_installation_est_en_cours(),
@@ -654,7 +840,7 @@ mod tests {
     fn l_etat_poussee_a_la_page_decrit_chaque_voix_et_le_moteur() {
         let etat = etat_json();
         let voix = etat["voix"].as_array().expect("liste de voix");
-        assert_eq!(voix.len(), catalogue::VOIX.len());
+        assert_eq!(voix.len(), catalogue::toutes().count());
         for v in voix {
             for cle in ["id", "langue", "nom", "octets", "etat"] {
                 assert!(v.get(cle).is_some(), "clé manquante : {cle} dans {v}");
@@ -664,6 +850,81 @@ mod tests {
         assert!(etat["moteur"]["etat"].is_string());
         assert_eq!(etat["octetsTelechargementDefaut"].as_u64().unwrap(), OCTETS_MOTEUR + voix_par_defaut().octets);
         assert!(etat["langues"].as_array().unwrap().len() >= 10);
+    }
+
+    #[test]
+    fn les_cles_d_un_paquet_kitten_sont_reconnues_sans_toucher_au_disque() {
+        let base = dossier_temp("cles-kitten");
+        assert!(!installe_sur_disque(&base, "kitten-fr"));
+        assert!(!installe_sur_disque(&base, "kitten-fr-juliette"));
+        assert!(!installe_sur_disque(&base, CLE_ESPEAK));
+        assert!(!installe_sur_disque(&base, "kitten-xx"), "une langue inconnue n'est jamais installée");
+        // Un paquet complet SANS les données d'espeak n'est pas utilisable : pas « installé ».
+        let dossier = dossier_kitten(&base, "fr").unwrap();
+        std::fs::create_dir_all(&dossier).unwrap();
+        for f in ["kitten_tts_2_nano_fr.onnx", "voices_fr.npz", "vocab.json"] {
+            std::fs::write(dossier.join(f), b"x").unwrap();
+        }
+        assert!(!installe_sur_disque(&base, "kitten-fr"));
+        std::fs::create_dir_all(dossier_espeak(&base)).unwrap();
+        std::fs::write(dossier_espeak(&base).join("phontab"), b"x").unwrap();
+        assert!(installe_sur_disque(&base, "kitten-fr"));
+        assert!(installe_sur_disque(&base, "kitten-fr-juliette"), "tous les locuteurs de la langue");
+        assert!(installe_sur_disque(&base, "kitten-fr-gabriel"));
+        assert!(!installe_sur_disque(&base, "kitten-de-anna"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn les_donnees_d_espeak_sont_posees_depuis_un_zip_et_un_zip_incomplet_est_refuse() {
+        let base = dossier_temp("espeak-zip");
+        let source = base.join("src").join("espeak-ng-data");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("phontab"), b"x").unwrap();
+        let archive = base.join("e.zip");
+        let statut = Command::new(tar_de_windows()).arg("-a").arg("-cf").arg(&archive).arg("-C").arg(base.join("src")).arg("espeak-ng-data").creation_flags(CREATE_NO_WINDOW).status().expect("tar.exe");
+        assert!(statut.success());
+        let depliee = base.join("deplie");
+        extraire_zip(&archive, &depliee).unwrap();
+        poser_espeak(&depliee, &base).unwrap();
+        assert!(installe_sur_disque(&base, CLE_ESPEAK));
+
+        let vide = base.join("deplie2").join("espeak-ng-data");
+        std::fs::create_dir_all(&vide).unwrap();
+        let _ = std::fs::remove_dir_all(dossier_espeak(&base));
+        assert!(poser_espeak(&base.join("deplie2"), &base).unwrap_err().contains("incomplètes"));
+        assert!(!installe_sur_disque(&base, CLE_ESPEAK));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// DE BOUT EN BOUT, contre Hugging Face et GitHub : installe espeak + le paquet français dans un
+    /// dossier jetable (le moteur installé y est copié), puis dit une phrase avec la voix installée.
+    #[test]
+    #[ignore = "télécharge ~27 Mo (Hugging Face, GitHub) ; demande le moteur TTS installé ; n'utilise que son dossier jetable"]
+    fn essai_reel_installation_et_synthese_kitten() {
+        let reel = dossier_tts().expect("dossier tts");
+        let base = dossier_temp("reel-kitten");
+        std::fs::create_dir_all(dossier_moteur(&base)).unwrap();
+        for dll in DLL_A_GARDER {
+            std::fs::copy(dossier_moteur(&reel).join(dll), dossier_moteur(&base).join(dll)).expect(dll);
+        }
+        installer_un(&base, CLE_ESPEAK).expect("espeak");
+        installer_un(&base, "kitten-fr").expect("paquet fr");
+        assert!(installe_sur_disque(&base, "kitten-fr-juliette"));
+        let mut moteur = super::super::kitten_moteur::MoteurKitten::charger(&dossier_moteur(&base), &dossier_espeak(&base)).expect("moteur");
+        let audio = moteur
+            .synthetiser(&dossier_kitten(&base, "fr").unwrap(), "fr", "juliette", "Bonjour, vous avez reçu un nouveau message de Marie.", 1.0)
+            .expect("synthèse");
+        let secondes = audio.echantillons.len() as f32 / audio.hz as f32;
+        println!("{secondes:.2} s d'audio");
+        assert!((2.0..9.0).contains(&secondes), "{secondes}");
+        drop(moteur);
+        // La désinstallation retire le paquet ET les données d'espeak (plus aucun paquet).
+        desinstaller_dans(&base, "kitten-fr-juliette").expect("désinstallation");
+        assert!(!dossier_kitten(&base, "fr").unwrap().exists());
+        assert!(!dossier_espeak(&base).exists());
+        assert!(moteur_installe(&base), "le moteur reste");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

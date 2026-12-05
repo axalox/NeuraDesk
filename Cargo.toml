@@ -276,6 +276,11 @@ base64 = "0.23"
 # esprit que le reste du projet (accès direct aux champs voulus, pas de
 # structs miroir de tout le format).
 serde_json = "1"
+# Kitten anglais (port de misaki) : normalisation NFKC/NFKD et le motif `subtokenize`
+# (anticipations que `regex` n'a pas).
+unicode-normalization = "0.1"
+fancy-regex = "0.14"
+regex = "1"
 # Detection de la langue d'un texte (lecture a voix haute) : pur Rust, sans reseau, ~100 Ko.
 whatlang = "0.18"
 # Encodage MP3 du texte lu (LAME, LGPL, compile depuis les sources : aucune DLL a livrer).
@@ -314,6 +319,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "
 # archive .zip, que l'Explorateur ouvre sans rien installer. Deflate par
 # `flate2` SEUL, déjà tiré par `png` : le `deflate` par défaut ajouterait zopfli.
 zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2"] }
+# Kitten TTS 2 (voir `kitten_moteur`) : onnxruntime CHARGÉ À LA DEMANDE depuis
+# `<tts>\moteur\onnxruntime.dll` (`load-dynamic`) — `neuradesk.exe` ne dépend
+# d'aucune DLL de synthèse. ⛔ Version FIGÉE : l'API change entre les rc.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
 # L'import des shaders Shadertoy (voir `gfx::shadertoy`) : GLSL -> HLSL, par le
 # traducteur de wgpu. ⛔ `wgsl-in` n'est PAS utilisé, mais naga 30 ne compile pas
 # `glsl-in` sans lui (`apply_default_interpolation` est derrière `spv-in`/`wgsl-in`).
