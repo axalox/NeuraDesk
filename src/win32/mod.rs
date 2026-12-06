@@ -225,6 +225,9 @@ pub mod cef_caracteres;
 pub mod amelioration;
 /// L'APPLET SCANNER et son panneau — NAPS2 piloté depuis le dock.
 pub mod scanner;
+pub mod fichiers_sync;
+pub mod recus;
+pub mod scripts;
 pub mod cef_page_scan;
 pub mod cef_scanner;
 /// La FENÊTRE de l'éditeur de shaders — les motifs du dégradé animé (voir

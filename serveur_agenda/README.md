@@ -120,10 +120,28 @@ personne retire d'abord les notes de la précédente de ce téléphone (pas du s
 - Les **images** des notes voyagent à part (`PUT`/`GET /v1/notes/images/<nom>.png`, jeton personnel) : 12 Mo par image, 200 Mo et 5000 fichiers par compte.
   Une image qu'aucune note vivante ne nomme est effacée **7 jours** après son dépôt (vérifié au plus une fois par heure et par compte) ; `purger` efface aussi les images du compte.
 
+## Scripts et remappages de touches (même compte personnel)
+
+- Une troisième route, `POST /v1/fichiers/echanger` (jeton **personnel**, le même que celui des notes : aucune seconde
+  invitation), synchronise les **scripts** de l'applet Automatisations et les **configurations de remappage de touches**,
+  dossiers compris (même vides). Même protocole que les notes ; une table `fichiers` à part, cloisonnée par jeton.
+- Un fichier = un objet `{famille: "script"|"touches", ref: "Dossier/nom.ext", contenu}` ; un dossier = `{…, dossier: true}`.
+  Le serveur ne lit **jamais** le contenu comme du code : il vérifie seulement la forme et que `ref` est un chemin sûr
+  (au plus 5 niveaux, ni `..`, ni `\`, ni `:`, ni caractère interdit sous Windows).
+- Plafonds : 320 Ko par objet, 2000 objets (pierres tombales comprises) et 64 Mo par compte ; les pierres tombales
+  disparaissent après 90 jours, comme celles des notes. `utilisateur purger` efface aussi les fichiers du compte.
+- **Côté NeuraDesk** : un fichier reçu (script **ou** configuration de remappage) n'entre JAMAIS dans `scripts\` ni `touches\` :
+  il attend dans `.recus\` jusqu'à ce que vous l'ayez **lu** (Automatisations ▸ « Lire et valider » ; Réglages ▸ Remappage ▸ « Lire »)
+  puis **validé** — la validation porte sur le texte affiché, un autre texte arrivé entre-temps est refusé. Les versions
+  écrasées ou supprimées par la synchro sont gardées dans `.conflits\` (50 au plus). Un fichier illisible fait sauter la passe
+  (jamais pris pour supprimé). La configuration principale et les « aussi actives » restent propres à chaque PC.
+- Mise à jour d'un serveur déjà en place : copier le nouveau `serveur_agenda.py` sur le LXC puis `systemctl restart agenda` ;
+  la table `fichiers` se crée toute seule au démarrage, rien n'est à migrer.
+
 ## Notes
 
-- Deux routes : `POST /v1/echanger` (agenda, jeton de groupe) et `POST /v1/notes/echanger` (notes, jeton
-  personnel), même protocole (voir `src/win32/agenda_echange.rs`). Une suppression est un objet marqué
+- Trois routes : `POST /v1/echanger` (agenda, jeton de groupe), `POST /v1/notes/echanger` (notes, jeton
+  personnel) et `POST /v1/fichiers/echanger` (scripts et remappages, jeton personnel), même protocole (voir `src/win32/agenda_echange.rs`). Une suppression est un objet marqué
   `supprime`, pour qu'elle se propage ; l'agenda ne les efface jamais, les notes les perdent après 90 jours (ou par `purger`).
 - La base est un fichier SQLite (`/var/lib/agenda/agenda.sqlite3`) : sauvegardez-le comme le reste.
 - Le serveur reproduit exactement l'ordre de fusion de NeuraDesk (« la dernière modification gagne ») ;

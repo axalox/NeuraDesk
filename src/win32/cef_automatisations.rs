@@ -25,6 +25,9 @@
 //! - `close`
 //! - `editer` — le corps est arrivé par `cef_data`
 //! - `tester/<nom>` — exécute les actions tout de suite
+//! - `script_nouveau|lire|ecrire|lancer|supprimer/<nom>`, `script_dossier` — le
+//!   dossier de scripts (voir `win32::scripts`) ; le texte d'un script en
+//!   enregistrement arrive par `cef_data`, route `ROUTE_SCRIPT`
 //!
 //! ⚠️ **« Tester » N'EXÉCUTE RIEN ICI** : `automatisations::tester` met les
 //! actions dans la MÊME file que le moteur, et c'est `app::run` qui les applique
@@ -40,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::scripts;
 
 thread_local! {
     static SLOT: PopupSlot = PopupSlot::new();
@@ -51,6 +55,10 @@ thread_local! {
 
 /// **LA ROUTE DU CORPS**, côté `cef_data` — la page y dépose sa liste.
 const ROUTE: &str = "automatisations/liste";
+/// La route du TEXTE d'un script en cours d'enregistrement : même motif que
+/// `ROUTE` (le texte dépasse vite une URL), et même exigence — la même chaîne
+/// dans la page.
+const ROUTE_SCRIPT: &str = "automatisations/script";
 
 const SPEC: PopupSpec = PopupSpec {
     class_name: w!("NeuraDeskCefAutomatisationsWindow"),
@@ -99,6 +107,8 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     // Une réouverture doit TOUJOURS repousser l'état : la page a pu être
     // rechargée, ou l'état avoir changé pendant qu'elle était fermée.
     PAYLOAD.with(|c| *c.borrow_mut() = None);
+    // Des fichiers ont pu être déposés dans le dossier pendant la fermeture.
+    relever_les_scripts();
     cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
     push_state();
     if cef_popup::is_visible(&SLOT) {
@@ -117,6 +127,14 @@ pub fn refresh_if_visible() {
 fn push_state() {
     let mut etat = crate::win32::automatisations::json();
     etat["contentScale"] = json!(CONTENT_SCALE.with(Cell::get));
+    etat["scripts"] = json!(scripts::en_cache()
+        .iter()
+        .map(|x| json!({ "nom": x.nom, "dossier": x.dossier, "fichier": x.fichier, "octets": x.octets, "aValider": x.a_valider }))
+        .collect::<Vec<_>>());
+    etat["dossiersScripts"] = json!(scripts::dossiers_en_cache());
+    etat["syncScripts"] = crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Script);
+    etat["interpreteurs"] = scripts::interpreteurs_json();
+    etat["dossierScripts"] = json!(scripts::dossier().map(|d| d.display().to_string()));
     let payload = etat.to_string();
     if PAYLOAD.with(|p| p.borrow().as_deref() == Some(payload.as_str())) {
         return;
@@ -148,8 +166,152 @@ pub fn dispatch_actions() {
                     crate::diag!("[automatisations] {message}");
                 }
             }
+            ["script_dossier"] => ouvrir_le_dossier(),
+            // La valeur peut être vide (retour au défaut) : l'URL perd alors son
+            // dernier segment, d'où `reste @ ..`.
+            ["script_interpreteur", extension, reste @ ..] => match scripts::choisir_interpreteur(extension, &reste.join("/")) {
+                Ok(()) => {
+                    PAYLOAD.with(|c| *c.borrow_mut() = None);
+                    dire(&format!("interpréteur des .{extension} enregistré"), false);
+                }
+                Err(message) => dire(&message, true),
+            },
+            ["script_dossier_nouveau", nom] => geste_sur_un_script(nom, "dossier créé", |d, n| scripts::creer_dossier(d, n)),
+            ["script_dossier_supprimer", nom] => geste_sur_un_script(nom, "dossier supprimé", |d, n| scripts::supprimer_dossier(d, n)),
+            ["script_dossier_renommer", ancien, nouveau] => {
+                let sort = scripts::preparer().and_then(|d| scripts::renommer_dossier(&d, ancien, nouveau));
+                apres_un_dossier_deplace(ancien, sort, "renommé");
+            }
+            // « . » = la racine, comme pour `script_deplacer`.
+            ["script_dossier_deplacer", dossier, vers] => {
+                let sort = scripts::preparer()
+                    .and_then(|d| scripts::deplacer_dossier(&d, dossier, if *vers == "." || *vers == "*" { "" } else { vers }));
+                apres_un_dossier_deplace(dossier, sort, "rangé");
+            }
+            ["script_deplacer", nom, vers] => match scripts::preparer().and_then(|d| scripts::deplacer(&d, nom, if *vers == "." || *vers == "*" { "" } else { vers })) {
+                Ok(nouvelle) => {
+                    // Les automatisations qui citaient l'ancienne référence la suivent.
+                    crate::win32::automatisations::renommer_script_cite(nom, &nouvelle);
+                    relever_les_scripts();
+                    dire(&format!("« {nouvelle} » rangé"), false);
+                }
+                Err(message) => dire(&message, true),
+            },
+            ["script_nouveau", nom] => geste_sur_un_script(nom, "créé", |d, n| scripts::creer(d, n)),
+            ["script_ecrire", nom] => enregistrer_un_script(nom),
+            ["script_supprimer", nom] => geste_sur_un_script(nom, "supprimé", |d, n| scripts::supprimer(d, n)),
+            ["script_lancer", nom] => match scripts::preparer().and_then(|d| scripts::lancer(&d, nom, true)) {
+                Ok(()) => dire(&format!("« {nom} » lancé"), false),
+                Err(message) => dire(&message, true),
+            },
+            // Un script reçu du serveur n'entre dans `scripts\` qu'après cette validation (voir `recus`). `empreinte` :
+            // celle du texte que la page a AFFICHÉ ; si le serveur en a envoyé un autre depuis, on refuse.
+            ["script_valider", nom, empreinte] => {
+                let attendu = empreinte.parse::<u64>().unwrap_or(0);
+                match scripts::preparer().and_then(|d| scripts::valider_recu(&d, nom, attendu)) {
+                    Ok(()) => {
+                        scripts::relever();
+                        cef_popup::execute_js(&SLOT, "window.automatisations.fermeEditeur()");
+                        dire(&format!("« {nom} » validé : il peut se lancer"), false);
+                    }
+                    Err(message) => dire(&message, true),
+                }
+            }
+            ["script_refuser", nom] => match scripts::preparer().and_then(|d| scripts::refuser_recu(&d, nom)) {
+                Ok(()) => {
+                    scripts::relever();
+                    cef_popup::execute_js(&SLOT, "window.automatisations.fermeEditeur()");
+                    dire(&format!("version reçue de « {nom} » refusée"), false);
+                }
+                Err(message) => dire(&message, true),
+            },
+            ["sync_scripts"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Script),
+            ["sync_scripts_maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
+            ["script_lire", nom] => match scripts::preparer().and_then(|d| match scripts::lire_recu(&d, nom) {
+                // En attente de validation : c'est CETTE version que la personne lit (et que `valider` vérifiera).
+                Some(recu) => Ok((recu, true)),
+                None => scripts::lire(&d, nom).map(|t| (t, false)),
+            }) {
+                Ok((texte, en_attente)) => {
+                    // `serde_json` : un script porte guillemets, antislashs et
+                    // retours à la ligne qu'un littéral écrit à la main perdrait.
+                    // L'empreinte voyage en TEXTE (un u64 dépasse la précision d'un nombre JS).
+                    let empreinte = scripts::empreinte(&texte).to_string();
+                    let js = format!(
+                        "window.automatisations.editeScript({}, {}, {}, {})",
+                        json!(nom),
+                        json!(texte),
+                        en_attente,
+                        json!(empreinte)
+                    );
+                    cef_popup::execute_js(&SLOT, &js);
+                }
+                Err(message) => dire(&message, true),
+            },
             _ => crate::diag!("[automatisations] action inconnue : {action:?}"),
         }
+    }
+}
+
+/// Un dossier a changé de chemin (renommé ou rangé) : les automatisations qui
+/// citaient ses scripts le suivent, la liste est relevée, la page prévenue.
+fn apres_un_dossier_deplace(ancien: &str, sort: Result<String, String>, verbe: &str) {
+    match sort {
+        Ok(nouveau) => {
+            if nouveau != ancien {
+                crate::win32::automatisations::renommer_dossier_cite(ancien, &nouveau);
+            }
+            relever_les_scripts();
+            dire(&format!("dossier « {ancien} » {verbe} : « {nouveau} »"), false);
+        }
+        Err(message) => dire(&message, true),
+    }
+}
+
+fn relever_les_scripts() {
+    scripts::relever();
+}
+
+/// Un message pour la page — succès ou erreur.
+fn dire(texte: &str, erreur: bool) {
+    cef_popup::execute_js(&SLOT, &format!("window.automatisations.dire({}, {erreur})", json!(texte)));
+}
+
+/// Un geste qui change le dossier : on l'applique, on relève la liste (la frame
+/// suivante la repousse), et on le dit à la page.
+fn geste_sur_un_script(nom: &str, fait: &str, geste: impl FnOnce(&std::path::Path, &str) -> Result<(), String>) {
+    match scripts::preparer().and_then(|d| geste(&d, nom)) {
+        Ok(()) => {
+            relever_les_scripts();
+            cef_popup::execute_js(&SLOT, &format!("window.automatisations.scriptFait({}, {})", json!(nom), json!(fait)));
+        }
+        Err(message) => dire(&message, true),
+    }
+}
+
+/// Le texte est arrivé par `cef_data` AVANT cette action (même motif que `editer`).
+fn enregistrer_un_script(nom: &str) {
+    let Some(octets) = crate::win32::cef_data::prendre(ROUTE_SCRIPT) else {
+        dire("le texte du script n'est pas arrivé", true);
+        return;
+    };
+    let Ok(texte) = String::from_utf8(octets) else {
+        dire("le texte du script n'est pas de l'UTF-8", true);
+        return;
+    };
+    // Une version reçue attend sa validation : l'enregistrement d'ici passerait par-dessus sans qu'elle soit lue.
+    geste_sur_un_script(nom, "enregistré", |d, n| {
+        if scripts::lire_recu(d, n).is_some() {
+            return Err(format!("« {n} » a une version reçue en attente : validez-la ou refusez-la d'abord"));
+        }
+        scripts::ecrire(d, n, &texte)
+    });
+}
+
+fn ouvrir_le_dossier() {
+    match scripts::preparer() {
+        Ok(d) => crate::win32::appicon::launch(&d),
+        Err(message) => dire(&message, true),
     }
 }
 
@@ -229,7 +391,7 @@ mod tests {
     /// l'état se perdrait EN SILENCE.
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
-        for fonction in ["montre(", "window.setState"] {
+        for fonction in ["montre(", "window.setState", "editeScript(", "scriptFait(", "dire("] {
             assert!(PAGE.contains(fonction), "{fonction} absente de automatisations.html");
         }
     }
@@ -241,5 +403,6 @@ mod tests {
     #[test]
     fn la_route_du_corps_est_la_meme_dans_la_page_et_dans_rust() {
         assert!(PAGE.contains(ROUTE), "la page n'écrit pas sur {ROUTE}");
+        assert!(PAGE.contains(ROUTE_SCRIPT), "la page n'écrit pas sur {ROUTE_SCRIPT}");
     }
 }

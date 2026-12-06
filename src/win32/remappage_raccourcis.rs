@@ -74,7 +74,7 @@ pub fn configuration_suivante(liste: &[String], active: &str) -> Option<String> 
     if liste.len() < 2 {
         return None;
     }
-    let ficher = |n: &str| crate::win32::remappage_configs::ficher(n).unwrap_or_else(|| n.to_string());
+    let ficher = |n: &str| crate::win32::remappage_configs::sure(n).unwrap_or_else(|| n.to_string());
     let actuelle = ficher(active);
     let suivant = match liste.iter().position(|n| ficher(n) == actuelle) {
         Some(i) => (i + 1) % liste.len(),

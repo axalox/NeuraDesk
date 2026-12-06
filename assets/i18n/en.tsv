@@ -209,6 +209,26 @@ raison inconnue	unknown reason
 À propos de NeuraDesk	About NeuraDesk
 Écrit en Rust, rendu en Direct3D 11, les panneaux en pages web (CEF). NeuraDesk ne modifie pas Windows : il se pose par-dessus le bureau.	Written in Rust, rendered with Direct3D 11, panels as web pages (CEF). NeuraDesk doesn't modify Windows: it sits on top of the desktop.
 # == automatisations.html
+Changer de dossier (ou glisser la ligne sur un dossier)	Change folder (or drag the row onto a folder)
+Créer un sous-dossier	Create a subfolder
++ dossier	+ folder
+⇱ Sans dossier (déposer ici)	⇱ No folder (drop here)
+Ranger	Move
+Ranger dans :	Move to:
+Sans dossier	No folder
+Supprimer le dossier (vide)	Delete the folder (empty)
+Créer un script dans ce dossier	Create a script in this folder
+Lancer avec	Launch with
+Défaut	Default
+Commande placée avant le chemin du script	Command placed before the script path
+Revenir à la commande d'origine	Back to the original command
+Script	Script
+Aucun script : créez-en un dans la section Scripts.	No scripts: create one in the Scripts section.
+Scripts	Scripts
+Enregistrer et lancer	Save and launch
+Ouvrir le dossier des scripts dans l'Explorateur	Open the scripts folder in Explorer
+Aucun script. Donnez un nom avec son extension (.sh, .ps1, .bat, .cmd, .py ou .vbs) puis « Créer »,	No scripts. Give a name with its extension (.sh, .ps1, .bat, .cmd, .py or .vbs) then “Create”,
+ou déposez vos fichiers dans le dossier.	or drop your files into the folder.
 Activer	Enable
 Ajouter une action	Add an action
 Ajouter une condition	Add a condition
@@ -4543,6 +4563,27 @@ Actif	On
 Observation : le moteur lit vos touches et note ce qu'il ferait, sans rien changer. Sans règle, rien ne s'allume. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient.	Observation: the engine reads your keys and logs what it would do, without changing anything. With no rule, nothing turns on. If PowerToys Keyboard Manager is on, turn it off: two remappers would contradict each other.
 Configurations	Configurations
 Aucune configuration : ajoutez une règle pour en créer une.	No configuration: add a rule to create one.
+Sans dossier (racine) — déposez ici pour sortir d'un dossier	No folder (root) — drop here to take something out of a folder
+Créer un dossier	Create a folder
+reçue du serveur, à valider	received from the server, to be validated
+Valider cette version	Validate this version
+Lire et valider	Read and validate
+J'ai lu cette configuration : elle rejoint vos configurations	I have read this configuration: it joins your configurations
+J'ai lu ce script : il rejoint vos scripts et peut se lancer	I have read this script: it joins your scripts and may run
+Jeter la version reçue du serveur	Discard the version received from the server
+Ouvre la version reçue : lisez-la puis validez ou refusez	Opens the received version: read it, then validate or refuse
+Synchroniser avec le serveur	Sync with the server
+Garde vos scripts et leurs dossiers identiques sur tous vos PC, par le serveur (le compte des Notes). Un script reçu doit être validé avant de se lancer.	Keeps your scripts and their folders identical on all your PCs, through the server (the Notes account). A received script must be validated before it can run.
+Garde vos configurations et leurs dossiers identiques sur tous vos PC, par le serveur (le compte des Notes). La configuration principale et les « aussi actives » restent propres à chaque PC.	Keeps your configurations and their folders identical on all your PCs, through the server (the Notes account). The main configuration and the “also active” ones stay specific to each PC.
+Rejoignez d'abord le serveur depuis le panneau Notes (bouton « Rejoindre »).	First join the server from the Notes panel (“Join” button).
+synchronisation…	syncing…
+⚠ à valider	⚠ to validate
+Reçu du serveur : il ne se lance pas tant que vous ne l'avez pas lu et validé	Received from the server: it will not run until you have read and validated it
+J'ai lu ce script : il peut se lancer	I have read this script: it may run
+Aussi active	Also active
+✓ Aussi active	✓ Also active
+Active cette configuration EN MÊME TEMPS que la principale (en cas de conflit sur une touche, la principale gagne).	Turns this configuration on AT THE SAME TIME as the main one (on a key conflict, the main one wins).
+● est la configuration principale (celle qu'on modifie) ; « Aussi active » en allume d'autres EN MÊME TEMPS : leurs règles s'ajoutent, et si une même touche est prise deux fois (même portée, même couche), la principale puis la première cochée gagnent. Les dossiers rangent les configurations (jusqu'à 4 niveaux) : glissez une configuration ou un dossier sur un dossier, ou utilisez « Ranger ». Un dossier non vide ne se supprime pas.	● is the main configuration (the one you edit); “Also active” turns others on AT THE SAME TIME: their rules are added, and if the same key is taken twice (same scope, same layer) the main one, then the first one ticked, wins. Folders sort the configurations (up to 4 levels): drag a configuration or a folder onto a folder, or use “Move”. A folder that is not empty cannot be deleted.
 Renommer l'active	Rename the active one
 Dupliquer l'active	Duplicate the active one
 Supprimer l'active	Delete the active one

@@ -1850,6 +1850,26 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::win32::remappage::renommer(&percent_decode(ancien), &percent_decode(nouveau))
             }
             ["touches-supprimer", nom] => crate::win32::remappage::supprimer(&percent_decode(nom)),
+            // Les dossiers de configurations : `.` = la racine (voir `arbre_dossiers.js`).
+            ["touches-dossier-creer", chemin] => crate::win32::remappage::creer_dossier(&percent_decode(chemin)),
+            ["touches-dossier-supprimer", chemin] => crate::win32::remappage::supprimer_dossier(&percent_decode(chemin)),
+            ["touches-dossier-renommer", chemin, nom] => {
+                crate::win32::remappage::renommer_dossier(&percent_decode(chemin), &percent_decode(nom))
+            }
+            ["touches-dossier-deplacer", chemin, vers] => {
+                crate::win32::remappage::deplacer_dossier(&percent_decode(chemin), &racine_en_vide(&percent_decode(vers)))
+            }
+            // La synchro des configurations avec le serveur (le compte des Notes) : voir `win32::fichiers_sync`.
+            ["touches-recu-valider", reference, empreinte] => {
+                crate::win32::remappage::valider_config_recue(&percent_decode(reference), empreinte)
+            }
+            ["touches-recu-refuser", reference] => crate::win32::remappage::refuser_config_recue(&percent_decode(reference)),
+            ["touches-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Touches),
+            ["touches-sync-maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
+            ["touches-en-plus", reference] => crate::win32::remappage::basculer_en_plus(&percent_decode(reference)),
+            ["touches-deplacer", reference, vers] => {
+                crate::win32::remappage::deplacer_config(&percent_decode(reference), &racine_en_vide(&percent_decode(vers)))
+            }
             ["touches-regle", de, vers, portee, programme, repetition, maintenu, texte, sequence, boucle, double, couche, bascule] => crate::win32::remappage::ajouter_regle(
                 &percent_decode(de),
                 &percent_decode(vers),
@@ -6858,4 +6878,9 @@ mod tests {
         assert!(PAGE.contains(r#"[/\bson|sonore|audio|voix/, "speaker-high"]"#), "icône");
         assert!(PAGE.contains("el(\"h2\", {}, [\"Lecture à voix haute\"])"), "titre de la section");
     }
+}
+
+/// Dans une URL d'action, la racine d'un arbre de dossiers s'écrit « . » ; `""` pour le code.
+fn racine_en_vide(vers: &str) -> String {
+    if vers == "." || vers == "*" { String::new() } else { vers.to_string() }
 }

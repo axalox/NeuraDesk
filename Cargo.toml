@@ -29,6 +29,8 @@ name = "neuradesk-capteurs"
 path = "src/capteurs_cpu_service.rs"
 
 [dependencies]
+# DIAGNOSTIC SEUL (voir `valloc_trace`) : jamais dans le binaire livré.
+minhook = { version = "0.9", optional = true }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_UI_HiDpi",
@@ -349,3 +351,8 @@ debug = "line-tables-only"
 
 [profile.dev]
 opt-level = 1
+
+[features]
+# `cargo build --release --features trace-valloc` : crochète NtAllocateVirtualMemory
+# pour nommer qui réserve la mémoire hors allocateur Rust. Désactivé par défaut.
+trace-valloc = ["dep:minhook"]

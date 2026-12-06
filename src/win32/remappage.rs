@@ -213,11 +213,35 @@ fn charger_si_besoin() {
     let Some(nom) = configs::active_ici() else { return };
     match configs::charger(&dossier, &nom) {
         Ok(c) => {
-            crochet::definir_regles(c.regles.clone());
+            appliquer_les_regles(&c.regles);
             e.config = Some(c);
         }
         Err(raison) => e.message = raison,
     }
+}
+
+/// **ENVOIE AU CROCHET** les règles de la configuration principale ET celles des configurations
+/// actives en plus (voir `configs::fusionner` : la principale gagne un conflit). ⛔ Ne prend pas le
+/// verrou de l'état : les appelants le tiennent déjà.
+fn appliquer_les_regles(principale: &[Regle]) {
+    let autres: Vec<Vec<Regle>> = configs::dossier_ici()
+        .map(|d| configs::en_plus_ici().iter().filter_map(|r| configs::charger(&d, r).ok()).map(|c| c.regles).collect())
+        .unwrap_or_default();
+    crochet::definir_regles(configs::fusionner(principale, &autres));
+}
+
+/// Active ou désactive une configuration EN PLUS de la principale (elle n'est pas modifiée).
+pub fn basculer_en_plus(reference: &str) {
+    avec_dossier(|_| {
+        let r = configs::sure(reference).ok_or("nom de configuration invalide")?;
+        if etat().config.as_ref().is_some_and(|c| configs::sure(&c.reference()).as_deref() == Some(r.as_str())) {
+            return Err("c'est déjà la configuration principale".to_string());
+        }
+        configs::choisir_en_plus_ici(&configs::basculer_en_plus(&configs::en_plus_ici(), &r));
+        let regles = etat().config.as_ref().map(|c| c.regles.clone()).unwrap_or_default();
+        appliquer_les_regles(&regles);
+        Ok(())
+    });
 }
 
 /// Envoie au crochet le mode effectif s'il a changé.
@@ -333,7 +357,7 @@ fn passer_a_la_configuration_suivante() -> bool {
     let active = configs::active_ici().unwrap_or_default();
     let Some(nom) = configuration_suivante(&configs::lister(&dossier), &active) else { return false };
     choisir_config(&nom);
-    etat().config.as_ref().is_some_and(|c| c.nom == nom || configs::ficher(&c.nom) == configs::ficher(&nom))
+    etat().config.as_ref().is_some_and(|c| configs::sure(&c.reference()) == configs::sure(&nom))
 }
 
 /// La taille maximale d'une configuration importée (octets) : un fichier de règles, pas un document.
@@ -392,8 +416,8 @@ pub fn importer_du_presse_papiers() {
         let texte = crate::win32::clipboard::read_text().ok_or("le presse-papiers ne contient pas de texte")?;
         let (config, ecartees) = configuration_importee(&texte, &configs::lister(d))?;
         configs::enregistrer(d, &config)?;
-        configs::choisir_active_ici(&config.nom);
-        crochet::definir_regles(config.regles.clone());
+        configs::choisir_active_ici(&config.reference());
+        appliquer_les_regles(&config.regles);
         let mut e = etat();
         e.message = if ecartees == 0 { String::new() } else { format!("{ecartees} règle(s) illisible(s) écartée(s) à l'import") };
         e.config = Some(config);
@@ -414,25 +438,65 @@ pub fn ouvrir_le_dossier() {
     etat().message = resultat.err().unwrap_or_default();
 }
 
+/// Les configurations reçues du serveur qui attendent d'être lues et validées : `{ reference, texte, empreinte }`.
+/// L'empreinte (en TEXTE : un u64 dépasse un nombre JS) est celle de CE texte, que `valider_recu` revérifiera.
+fn configs_recues() -> serde_json::Value {
+    let Some(d) = configs::dossier_ici() else { return json!([]) };
+    let liste: Vec<_> = configs::recus(&d)
+        .into_iter()
+        .filter_map(|r| {
+            let texte = configs::lire_recu(&d, &r)?;
+            let empreinte = crate::win32::scripts::empreinte(&texte).to_string();
+            Some(json!({ "reference": r, "texte": texte, "empreinte": empreinte }))
+        })
+        .collect();
+    json!(liste)
+}
+
+/// **Valide** une configuration reçue : elle devient une vraie configuration (voir `recus`).
+pub fn valider_config_recue(reference: &str, empreinte: &str) {
+    avec_dossier(|d| {
+        configs::valider_recu(d, reference, empreinte.parse::<u64>().unwrap_or(0))?;
+        // Si c'est la principale ou une « aussi active », ses nouvelles règles s'appliquent maintenant.
+        recharger_apres_synchro();
+        Ok(())
+    });
+}
+
+pub fn refuser_config_recue(reference: &str) {
+    avec_dossier(|d| {
+        configs::refuser_recu(d, reference);
+        Ok(())
+    });
+}
+
 pub fn choisir_config(nom: &str) {
     avec_dossier(|d| {
         let c = configs::charger(d, nom)?;
-        configs::choisir_active_ici(&c.nom);
-        crochet::definir_regles(c.regles.clone());
+        configs::choisir_active_ici(&c.reference());
+        appliquer_les_regles(&c.regles);
         etat().config = Some(c);
         Ok(())
     });
 }
 
+/// Crée une configuration. `nom` peut être une RÉFÉRENCE (`Jeux/Minecraft`) : le dossier doit
+/// exister déjà. ⛔ Le nom d'affichage ne porte jamais de `/` ni de `\` (ce seraient des dossiers).
 pub fn creer(nom: &str) {
     avec_dossier(|d| {
-        if configs::ficher(nom).is_some_and(|f| configs::lister(d).contains(&f)) {
+        let (parent, feuille) = configs::decouper(nom.trim());
+        let dossier = if parent.is_empty() { String::new() } else { configs::sure(parent).ok_or("nom de dossier invalide")? };
+        let c = Configuration { nom: feuille.trim().replace('\\', "-"), dossier, ..Default::default() };
+        let reference = c.reference();
+        if configs::sure(&reference).is_none() {
+            return Err("nom de configuration invalide".to_string());
+        }
+        if configs::lister(d).iter().any(|r| r.eq_ignore_ascii_case(&reference)) {
             return Err(format!("« {} » existe déjà", nom.trim()));
         }
-        let c = Configuration { nom: nom.trim().to_string(), ..Default::default() };
         configs::enregistrer(d, &c)?;
-        configs::choisir_active_ici(&c.nom);
-        crochet::definir_regles(Vec::new());
+        configs::choisir_active_ici(&reference);
+        appliquer_les_regles(&[]);
         etat().config = Some(c);
         Ok(())
     });
@@ -443,21 +507,100 @@ pub fn dupliquer(nom: &str) {
         let copie = format!("{nom} copie");
         configs::dupliquer(d, nom, &copie)?;
         let c = configs::charger(d, &copie)?;
-        configs::choisir_active_ici(&c.nom);
-        crochet::definir_regles(c.regles.clone());
+        configs::choisir_active_ici(&c.reference());
+        appliquer_les_regles(&c.regles);
         etat().config = Some(c);
         Ok(())
     });
 }
 
+/// Renomme une configuration SUR PLACE : `nouveau` est un nom, le dossier reste le même.
 pub fn renommer(ancien: &str, nouveau: &str) {
     avec_dossier(|d| {
-        configs::renommer(d, ancien, nouveau)?;
-        if etat().config.as_ref().is_some_and(|c| configs::ficher(&c.nom) == configs::ficher(ancien)) {
-            let c = configs::charger(d, nouveau)?;
-            configs::choisir_active_ici(&c.nom);
+        let ancienne = configs::sure(ancien).ok_or("nom de configuration invalide")?;
+        let feuille = nouveau.trim().replace(['/', '\\'], "-");
+        let vers = format!("{}{}", configs::decouper(&ancienne).0.to_string() + if ancienne.contains('/') { "/" } else { "" }, feuille);
+        configs::renommer(d, &ancienne, &vers)?;
+        suivre_les_en_plus(&ancienne, &configs::sure(&vers).unwrap_or_default());
+        if etat().config.as_ref().is_some_and(|c| configs::sure(&c.reference()).as_deref() == Some(ancienne.as_str())) {
+            let c = configs::charger(d, &vers)?;
+            configs::choisir_active_ici(&c.reference());
             etat().config = Some(c);
         }
+        Ok(())
+    });
+}
+
+// ─── Les dossiers de configurations ─────────────────────────────────────────
+
+/// Un dossier ou une configuration a changé de référence (renommé, rangé) : si la configuration
+/// ACTIVE est dedans, elle suit — son fichier « active » et son dossier en mémoire.
+/// La synchro avec le serveur a changé des configurations sur le disque : relit la principale et réapplique le tout.
+pub fn recharger_apres_synchro() {
+    {
+        let mut e = etat();
+        e.charge = false;
+        e.config = None;
+    }
+    charger_si_besoin();
+    reappliquer();
+}
+
+/// Renvoie au crochet les règles à jour (la principale en mémoire + les actives en plus).
+fn reappliquer() {
+    let regles = etat().config.as_ref().map(|c| c.regles.clone()).unwrap_or_default();
+    appliquer_les_regles(&regles);
+}
+
+fn suivre_les_en_plus(ancien: &str, nouveau: &str) {
+    configs::choisir_en_plus_ici(&configs::suivre_en_plus(&configs::en_plus_ici(), ancien, nouveau));
+}
+
+fn suivre_la_configuration_active(ancien: &str, nouveau: &str) {
+    suivre_les_en_plus(ancien, nouveau);
+    let Some(active) = etat().config.as_ref().and_then(|c| configs::sure(&c.reference())) else { return };
+    if !configs::est_dans(&active, ancien) {
+        return;
+    }
+    let suivie = format!("{nouveau}{}", &active[ancien.len()..]);
+    configs::choisir_active_ici(&suivie);
+    if let Some(c) = etat().config.as_mut() {
+        c.dossier = configs::decouper(&suivie).0.to_string();
+    }
+}
+
+pub fn creer_dossier(chemin: &str) {
+    avec_dossier(|d| configs::creer_dossier(d, chemin.trim()).map(|_| ()));
+}
+
+pub fn supprimer_dossier(chemin: &str) {
+    avec_dossier(|d| configs::supprimer_dossier(d, chemin));
+}
+
+pub fn renommer_dossier(ancien: &str, nouveau: &str) {
+    avec_dossier(|d| {
+        let neuf = configs::renommer_dossier(d, ancien, nouveau)?;
+        suivre_la_configuration_active(&configs::sure(ancien).unwrap_or_default(), &neuf);
+        reappliquer();
+        Ok(())
+    });
+}
+
+/// `vers` : `""` pour la racine.
+pub fn deplacer_dossier(dossier: &str, vers: &str) {
+    avec_dossier(|d| {
+        let neuf = configs::deplacer_dossier(d, dossier, vers)?;
+        suivre_la_configuration_active(&configs::sure(dossier).unwrap_or_default(), &neuf);
+        reappliquer();
+        Ok(())
+    });
+}
+
+pub fn deplacer_config(reference: &str, vers: &str) {
+    avec_dossier(|d| {
+        let neuve = configs::deplacer(d, reference, vers)?;
+        suivre_la_configuration_active(&configs::sure(reference).unwrap_or_default(), &neuve);
+        reappliquer();
         Ok(())
     });
 }
@@ -465,10 +608,13 @@ pub fn renommer(ancien: &str, nouveau: &str) {
 pub fn supprimer(nom: &str) {
     avec_dossier(|d| {
         configs::supprimer(d, nom)?;
-        let etait_active = etat().config.as_ref().is_some_and(|c| configs::ficher(&c.nom) == configs::ficher(nom));
+        if !configs::en_plus_ici().is_empty() {
+            reappliquer();
+        }
+        let etait_active = etat().config.as_ref().is_some_and(|c| configs::sure(&c.reference()) == configs::sure(nom));
         if etait_active {
             etat().config = None;
-            crochet::definir_regles(Vec::new());
+            appliquer_les_regles(&[]);
             // ⛔ Plus de configuration active : on éteint plutôt que de laisser tourner du vide.
             choisir_mode(Mode::Eteint);
         }
@@ -501,8 +647,8 @@ pub fn ajouter_regle(
         }
         config.regles.push(regle);
         configs::enregistrer(d, config)?;
-        configs::choisir_active_ici(&config.nom);
-        crochet::definir_regles(config.regles.clone());
+        configs::choisir_active_ici(&config.reference());
+        appliquer_les_regles(&config.regles);
         Ok(())
     });
 }
@@ -581,7 +727,7 @@ pub fn modifier_regle(
             config.regles[index] = ancienne;
             return Err(erreur);
         }
-        crochet::definir_regles(config.regles.clone());
+        appliquer_les_regles(&config.regles);
         Ok(())
     });
 }
@@ -595,7 +741,7 @@ pub fn retirer_regle(index: usize) {
         }
         config.regles.remove(index);
         configs::enregistrer(d, config)?;
-        crochet::definir_regles(config.regles.clone());
+        appliquer_les_regles(&config.regles);
         Ok(())
     });
 }
@@ -677,8 +823,12 @@ pub fn etat_json() -> Value {
     json!({
         "mode": texte_du_mode(mode_choisi()),
         "appletMasquee": !APPLET_VISIBLE.load(Ordering::Relaxed),
-        "active": e.config.as_ref().map(|c| c.nom.clone()).unwrap_or_default(),
+        "active": e.config.as_ref().map(Configuration::reference).unwrap_or_default(),
         "configurations": liste,
+        "enPlus": configs::en_plus_ici(),
+        "recus": configs_recues(),
+        "sync": crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Touches),
+        "dossiersTouches": configs::dossier_ici().map(|d| configs::lister_dossiers(&d)).unwrap_or_default(),
         "regles": regles,
         "ecartees": e.config.as_ref().map(|c| c.ecartees.clone()).unwrap_or_default(),
         "programmes": e.programmes,

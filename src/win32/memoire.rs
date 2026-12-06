@@ -228,3 +228,84 @@ unsafe extern "system" fn collecter_fenetre(
     vecteur.push((fenetre.0 as isize, classe, rect.right - rect.left, rect.bottom - rect.top));
     windows::core::BOOL(1)
 }
+
+/// **LA RÉSIDENCE RÉELLE DES GROSSES RÉGIONS** — `NEURADESK_PID=<pid> cargo test --bins --
+/// --ignored --nocapture residence_des_grosses_regions`.
+///
+/// ⛔ Le commit n'est PAS la mémoire réelle (voir `ou_va_la_memoire`) : un `vec![0; n]` neuf ne
+/// touche aucune page, un `clone()` les touche TOUTES. Seul `QueryWorkingSetEx` dit, page par
+/// page, ce qui est vraiment en RAM. Lecture seule, comme la sonde sœur.
+#[test]
+#[ignore]
+fn residence_des_grosses_regions() {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Memory::{VirtualQueryEx, MEMORY_BASIC_INFORMATION};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+
+    /// `PSAPI_WORKING_SET_EX_INFORMATION` : l'adresse demandée, puis ses attributs.
+    #[repr(C)]
+    struct InfoPage {
+        adresse: *mut std::ffi::c_void,
+        attributs: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn K32QueryWorkingSetEx(processus: HANDLE, info: *mut InfoPage, taille: u32) -> i32;
+    }
+    const PAGE: usize = 4096;
+    const SEUIL_GROSSE: usize = 20 * 1024 * 1024;
+    const BIT_VALIDE: usize = 1; // l'attribut `Valid` : la page est dans le working set
+
+    let pid: u32 = std::env::var(VARIABLE_PID).ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(|| panic!("{VARIABLE_PID} est exigé"));
+    let Ok(processus) = (unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }) else {
+        panic!("OpenProcess({pid}) a échoué");
+    };
+
+    let residentes = |base: usize, taille: usize| -> usize {
+        let mut total = 0;
+        let mut debut = base;
+        let fin = base + taille;
+        while debut < fin {
+            let pages = ((fin - debut) / PAGE).min(8192);
+            let mut lot: Vec<InfoPage> = (0..pages).map(|i| InfoPage { adresse: (debut + i * PAGE) as *mut _, attributs: 0 }).collect();
+            let ok = unsafe { K32QueryWorkingSetEx(processus, lot.as_mut_ptr(), (pages * std::mem::size_of::<InfoPage>()) as u32) };
+            assert!(ok != 0, "QueryWorkingSetEx a échoué");
+            total += lot.iter().filter(|p| p.attributs & BIT_VALIDE != 0).count() * PAGE;
+            debut += pages * PAGE;
+        }
+        total
+    };
+
+    let mut info = MEMORY_BASIC_INFORMATION::default();
+    let mut adresse = 0usize;
+    let (mut commit, mut resident, mut commit_grosses, mut resident_grosses) = (0usize, 0usize, 0usize, 0usize);
+    let mut grosses: Vec<(usize, usize, usize, u32)> = Vec::new();
+    loop {
+        let lus = unsafe { VirtualQueryEx(processus, Some(adresse as *const std::ffi::c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+        if lus == 0 || info.RegionSize == 0 {
+            break;
+        }
+        let (base, taille) = (info.BaseAddress as usize, info.RegionSize);
+        if info.State.0 == 0x1000 && info.Type.0 == 0x20000 {
+            let r = residentes(base, taille);
+            commit += taille;
+            resident += r;
+            if taille >= SEUIL_GROSSE {
+                commit_grosses += taille;
+                resident_grosses += r;
+                grosses.push((base, taille, r, info.Protect.0));
+            }
+        }
+        let Some(suite) = base.checked_add(taille) else { break };
+        adresse = suite;
+    }
+    unsafe { let _ = CloseHandle(processus); }
+
+    println!("\n=== residence du pid {pid} (regions PRIVEES commit) ===");
+    println!("  total      : commit {:>8.1} Mo   RESIDENT {:>8.1} Mo", commit as f64 / MIO, resident as f64 / MIO);
+    println!("  >= 20 Mo   : commit {:>8.1} Mo   RESIDENT {:>8.1} Mo   ({} regions)", commit_grosses as f64 / MIO, resident_grosses as f64 / MIO, grosses.len());
+    grosses.sort_by_key(|g| std::cmp::Reverse(g.2));
+    for (base, taille, r, prot) in &grosses {
+        println!("    0x{base:012x}  {:>7.1} Mo commit  {:>7.1} Mo resident  ({:>3.0} %)  prot 0x{prot:02x}", *taille as f64 / MIO, *r as f64 / MIO, *r as f64 * 100.0 / *taille as f64);
+    }
+}

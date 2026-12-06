@@ -17,6 +17,8 @@
 #![recursion_limit = "512"]
 
 mod alloc_trace;
+#[cfg(feature = "trace-valloc")]
+mod valloc_trace;
 mod app;
 mod config;
 mod config_initiale;
@@ -96,6 +98,8 @@ fn main() {
     // `plantages`, section PLANTAGE NATIF) — avant `cef_app::init`.
     plantages::attendre_si_demande();
     diag::init();
+    #[cfg(feature = "trace-valloc")]
+    valloc_trace::init();
 
     // ⭐ **UN CLIC SUR LE TOAST D'UN RAPPEL D'AGENDA** relance l'exécutable avec l'URL
     // `neuradesk-ouvrir:agenda` (voir `win32::ouvrir_agenda`) : la demande est déposée ICI, avant CEF,

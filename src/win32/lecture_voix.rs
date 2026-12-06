@@ -10,7 +10,7 @@
 //! Ce module ne lit rien à voix haute : il ne tient que l'état « allumée / éteinte ». Les sources
 //! (notifications, presse-papiers, notes, fenêtre de collage) viendront le consulter.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -209,9 +209,14 @@ pub fn decouper_en_blocs(texte: &str, max: usize) -> Vec<String> {
     let mut courant = String::new();
     let mut taille = 0usize;
     for ligne in texte.lines() {
-        for piece in couper_ligne(ligne, max) {
+        // ⛔ UNE LIGNE VIDE EST UNE PAUSE DE PARAGRAPHE : `couper_ligne("")` ne rend rien, et sans cette
+        // pièce vide les paragraphes d'un MP3 devenaient de simples fins de ligne (380 ms au lieu de 750).
+        let pieces = if ligne.is_empty() { vec![String::new()] } else { couper_ligne(ligne, max) };
+        for piece in pieces {
             let n = piece.chars().count();
-            if taille > 0 && taille + 1 + n > max {
+            // Une pièce vide (paragraphe) ne coupe jamais : elle ferme le bloc en cours d'un `\n` de plus
+            // (qui ne compte pas dans la borne), et `pause_apres_bloc` y lit la pause de paragraphe.
+            if taille > 0 && n > 0 && taille + 1 + n > max {
                 blocs.push(std::mem::take(&mut courant));
                 taille = 0;
             }
@@ -598,6 +603,14 @@ fn annoncer_le_mp3(resultat: &Result<String, String>, chemin: &std::path::Path) 
     }
 }
 
+/// Le silence entre un bloc et le suivant : la lecture ne le voit pas (le dernier morceau d'un bloc
+/// n'a pas de pause), il faut donc le rétablir. Un bloc fini par une ligne vide coupe un paragraphe.
+/// PUR.
+fn pause_apres_bloc(bloc: &str) -> u32 {
+    use crate::win32::lecture_voix_pauses::{PAUSE_LIGNE_MS, PAUSE_PARAGRAPHE_MS};
+    if bloc.ends_with('\n') { PAUSE_PARAGRAPHE_MS } else { PAUSE_LIGNE_MS }
+}
+
 fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String> {
     let precedente = verrou(&DERNIERE_LANGUE).clone();
     let langue = crate::win32::lecture_voix_langue::langue_effective(texte, precedente.as_deref(), crate::ui::langue::courante().code());
@@ -616,7 +629,7 @@ fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String
             return Err("la voix a changé de fréquence en cours de route".to_string());
         }
         if i > 0 {
-            let silence = vec![0.0f32; *hz as usize * crate::win32::lecture_voix_pauses::PAUSE_LIGNE_MS as usize / 1000];
+            let silence = vec![0.0f32; *hz as usize * pause_apres_bloc(&blocs[i - 1]) as usize / 1000];
             encodeur.ajouter(&silence)?;
             echantillons_total += silence.len();
         }
@@ -769,17 +782,55 @@ fn synthetiser(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::A
 
 /// Un seul appel au moteur (démarré au besoin ; un moteur en panne repart de zéro).
 fn synthetiser_un_morceau(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::Audio, String> {
+    synthetiser_avec_le_moteur(id_voix, texte)
+}
+
+/// Le point UNIQUE d'accès au sous-processus : le démarre au besoin, date l'usage, et fait
+/// veiller [`gardien_du_moteur`] pour qu'il ne reste pas résident (~700 Mo mesurés) une fois
+/// la lecture finie.
+fn synthetiser_avec_le_moteur(id_voix: &str, texte: &str) -> Result<crate::win32::tts_moteur::Audio, String> {
     let base = tts::dossier_tts().ok_or("dossier de configuration introuvable")?;
     let mut garde = verrou(&MOTEUR);
     if garde.is_none() {
         *garde = Some(tts::Synthetiseur::demarrer(&base)?);
+    }
+    // Sous le verrou : le gardien efface son drapeau sous ce même verrou, donc aucun
+    // moteur vivant ne peut se retrouver sans gardien.
+    if !GARDIEN_ACTIF.swap(true, Ordering::AcqRel) {
+        std::thread::spawn(gardien_du_moteur);
     }
     let moteur = garde.as_mut().ok_or("moteur indisponible")?;
     let resultat = moteur.synthetiser(id_voix, texte, 1.0, 0);
     if resultat.is_err() {
         *garde = None;
     }
+    *verrou(&DERNIER_USAGE) = Some(Instant::now());
     resultat
+}
+
+/// Après combien de repos le moteur est arrêté (il repart à la demande : ~1,2 s de chargement).
+const REPOS_AVANT_ARRET_DU_MOTEUR: Duration = Duration::from_secs(180);
+const PERIODE_DU_GARDIEN: Duration = Duration::from_secs(15);
+static GARDIEN_ACTIF: AtomicBool = AtomicBool::new(false);
+static DERNIER_USAGE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Arrête le moteur après [`REPOS_AVANT_ARRET_DU_MOTEUR`] sans synthèse, puis se termine.
+/// Un verrou tenu (synthèse en cours) vaut « en usage » : on ne l'attend pas.
+fn gardien_du_moteur() {
+    loop {
+        std::thread::sleep(PERIODE_DU_GARDIEN);
+        let mut garde = match MOTEUR.try_lock() {
+            Ok(g) => g,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => continue,
+        };
+        let au_repos = verrou(&DERNIER_USAGE).is_none_or(|t| t.elapsed() >= REPOS_AVANT_ARRET_DU_MOTEUR);
+        if garde.is_none() || au_repos {
+            *garde = None;
+            GARDIEN_ACTIF.store(false, Ordering::Release);
+            return;
+        }
+    }
 }
 
 // ─── LES SORTIES AUDIO, EN CACHE ─────────────────────────────────────────────
@@ -842,19 +893,7 @@ pub fn message_d_essai(sorties_demandees: usize, replis: usize, erreurs: &[Strin
 
 fn jouer_l_essai(id_voix: &str) -> Result<String, String> {
     let voix = catalogue::voix_par_id(id_voix).ok_or("voix inconnue")?;
-    let base = tts::dossier_tts().ok_or("dossier de configuration introuvable")?;
-    let audio = {
-        let mut garde = verrou(&MOTEUR);
-        if garde.is_none() {
-            *garde = Some(tts::Synthetiseur::demarrer(&base)?);
-        }
-        let moteur = garde.as_mut().ok_or("moteur indisponible")?;
-        let resultat = moteur.synthetiser(id_voix, reglages_voix::phrase_d_essai(voix.langue), 1.0, 0);
-        if resultat.is_err() {
-            *garde = None; // un moteur en panne repart de zéro à l'essai suivant
-        }
-        resultat?
-    };
+    let audio = synthetiser_avec_le_moteur(id_voix, reglages_voix::phrase_d_essai(voix.langue))?;
     let sorties = reglages().sorties;
     let bilan = tts_lecteur::jouer(&sorties, &audio.echantillons, audio.hz).attendre();
     message_d_essai(sorties.len(), bilan.replis, &bilan.erreurs)
@@ -1137,6 +1176,28 @@ mod tests {
         assert!(blocs.iter().all(|b| b.chars().count() <= 500), "un bloc dépasse la borne");
         let mots = |s: &str| s.split_whitespace().count();
         assert_eq!(blocs.iter().map(|b| mots(b)).sum::<usize>(), mots(&texte), "des mots ont disparu");
+    }
+
+    /// ⭐ Un texte qui tient dans un bloc DOIT en ressortir intact : les lignes vides (pause de
+    /// paragraphe, 750 ms) ne doivent pas devenir de simples sauts de ligne (380 ms) — sinon le MP3
+    /// n'a pas le rythme de la lecture à voix haute.
+    #[test]
+    fn un_texte_court_garde_ses_paragraphes_dans_son_bloc() {
+        let texte = "un\n\ndeux\ntrois\n\nquatre";
+        assert_eq!(decouper_en_blocs(texte, 3000), vec![texte.to_string()]);
+        let pauses = |t: &str| crate::win32::lecture_voix_pauses::decouper(t).iter().map(|s| s.pause_ms).collect::<Vec<_>>();
+        assert_eq!(pauses(&decouper_en_blocs(texte, 3000).join("\n")), pauses(texte));
+    }
+
+    /// Le silence posé ENTRE deux blocs reprend celui du texte : un paragraphe coupé là vaut une
+    /// pause de paragraphe, une fin de ligne une pause de ligne.
+    #[test]
+    fn la_pause_entre_deux_blocs_suit_la_coupe() {
+        use crate::win32::lecture_voix_pauses::{PAUSE_LIGNE_MS, PAUSE_PARAGRAPHE_MS};
+        let blocs = decouper_en_blocs("aaaa\n\nbbbb", 4);
+        assert_eq!(blocs, vec!["aaaa\n".to_string(), "bbbb".to_string()]);
+        assert_eq!(pause_apres_bloc(&blocs[0]), PAUSE_PARAGRAPHE_MS);
+        assert_eq!(pause_apres_bloc("aaaa"), PAUSE_LIGNE_MS);
     }
 
     #[test]

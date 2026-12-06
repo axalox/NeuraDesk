@@ -552,6 +552,88 @@ class NotesHttp(unittest.TestCase):
         self.assertEqual(self.base.tous(proprietaire="anne"), {})
 
 
+def fichier(n, modifie, famille, ref, contenu="x", supprime=False, dossier=False):
+    donnees = {"famille": famille, "ref": ref}
+    if dossier:
+        donnees["dossier"] = True
+    else:
+        donnees["contenu"] = contenu
+    return {"id": i(n), "genre": "fichier", "calendrier": "", "donnees": donnees, "modifie": modifie, "supprime": supprime, "auteur": ""}
+
+
+class FichiersSynchronises(NotesHttp):
+    """Scripts et remappages : un espace à part, cloisonné par jeton, aux noms vérifiés."""
+
+    def test_chacun_ne_voit_que_ses_fichiers(self):
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "script", "a/b.sh")]})[0], 200)
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.bob, {"objets": [], "resume": {}})[1], {"objets": [], "voulus": []})
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
+        self.assertEqual([o["donnees"]["ref"] for o in rep["objets"]], ["a/b.sh"])
+
+    def test_les_fichiers_et_les_notes_ne_se_melangent_pas(self):
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "touches", "Jeux/Mine")]})
+        self.post("/v1/notes/echanger", self.anne, {"objets": [note(2, 10, "n")]})
+        self.assertEqual(list(self.base.tous("anne", "fichiers")), [i(1)])
+        self.assertEqual(list(self.base.tous("anne", "notes")), [i(2)])
+        # Un objet « fichier » envoyé à la route des notes, ou l'inverse, est refusé.
+        self.assertEqual(self.post("/v1/notes/echanger", self.anne, {"objets": [fichier(3, 10, "script", "x.sh")]})[0], 400)
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [note(4, 10, "n")]})[0], 400)
+
+    def test_ni_le_groupe_ni_un_faux_jeton(self):
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.groupe, {"objets": []})[0], 401)
+        self.assertEqual(self.post("/v1/fichiers/echanger", None, {"objets": []})[0], 401)
+
+    def test_un_nom_dangereux_est_refuse(self):
+        for ref in ["", "..", "a/../b", "/abs", "a//b", "a\b", "C:/x", "x/", ".", "a/./b", "a/b/c/d/e/f.sh", "nom?.sh", "x.", " x", "a" * 301]:
+            code, _ = self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "script", ref)]})
+            self.assertEqual(code, 400, ref)
+        self.assertEqual(self.base.tous("anne", "fichiers"), {})
+
+    def test_la_forme_des_donnees_est_verifiee(self):
+        mauvais = [
+            dict(fichier(1, 10, "script", "a.sh"), donnees={"famille": "script", "ref": "a.sh"}),
+            dict(fichier(1, 10, "script", "a.sh"), donnees={"famille": "autre", "ref": "a.sh", "contenu": ""}),
+            dict(fichier(1, 10, "script", "a.sh"), donnees={"famille": "script", "ref": "a.sh", "contenu": 3}),
+            dict(fichier(1, 10, "script", "a.sh"), donnees={"famille": "script", "ref": "a.sh", "contenu": "", "x": 1}),
+            dict(fichier(1, 10, "script", "d", dossier=True), donnees={"famille": "script", "ref": "d", "dossier": True, "contenu": ""}),
+        ]
+        for o in mauvais:
+            self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [o]})[0], 400, o["donnees"])
+
+    def test_un_dossier_et_un_fichier_arrivent(self):
+        objets = [fichier(1, 10, "script", "Reseau", dossier=True), fichier(2, 10, "script", "Reseau/ping.sh", "echo ok")]
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": objets})[0], 200)
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
+        self.assertEqual(sorted(o["donnees"]["ref"] for o in rep["objets"]), ["Reseau", "Reseau/ping.sh"])
+
+    def test_un_fichier_trop_gros_est_refuse(self):
+        gros = fichier(1, 10, "script", "g.sh", "x" * s.FICHIER_MAX)
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [gros]})[0], 400)
+
+    def test_le_plus_recent_gagne_et_la_suppression_voyage(self):
+        import time
+        t = int(time.time() * 1000)
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, t, "touches", "A", "v1")]})
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, t - 5, "touches", "A", "vieux")]})
+        self.assertEqual(self.base.tous("anne", "fichiers")[i(1)]["donnees"]["contenu"], "v1")
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, t + 20, "touches", "A", "", supprime=True)]})
+        o = self.base.tous("anne", "fichiers")[i(1)]
+        self.assertEqual((o["modifie"], o["supprime"]), (t + 20, True))
+
+    def test_le_quota_d_objets_est_applique(self):
+        ancien = s.FICHIERS_MAX
+        s.FICHIERS_MAX = 3
+        self.addCleanup(setattr, s, "FICHIERS_MAX", ancien)
+        objets = [fichier(n, 10, "script", "s%d.sh" % n) for n in range(1, 5)]
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": objets})[1], {"erreur": "quota"})
+        self.assertEqual(self.base.tous("anne", "fichiers"), {})
+
+    def test_purger_efface_aussi_les_fichiers(self):
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "script", "a.sh")]})
+        self.base.purger_notes("anne")
+        self.assertEqual(self.base.tous("anne", "fichiers"), {})
+
+
 class PwaFichiers(unittest.TestCase):
     """La liste blanche du serveur, le cache hors ligne et les imports de l'appli doivent dire la même chose :
     un module oublié quelque part = 404 (ou introuvable hors ligne) et TOUTE l'appli reste blanche."""

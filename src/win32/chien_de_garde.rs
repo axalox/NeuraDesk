@@ -66,10 +66,11 @@ pub fn installer() {
 }
 
 fn garder(fil: HANDLE) {
-    unsafe {
-        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
-        let _ = SymInitialize(GetCurrentProcess(), None, true);
-    }
+    // ⛔ LES SYMBOLES NE SE CHARGENT QU'À LA PREMIÈRE VRAIE BOUCLE ARRÊTÉE. `SymInitialize(.., true)`
+    // charge d'un coup les modules du processus : ~59 Mo RÉSIDENTS (mesuré le 2026-12-06, bloc de
+    // `dbghelp.dll`), payés dès le lancement par toute session `NEURADESK_DIAG=1` — pour un
+    // diagnostic qui, en temps normal, ne se déclenche jamais.
+    let mut symboles_prets = false;
     let mut arret_depuis: Option<u64> = None;
     let mut releves = 0;
     let mut prochain = 0u64;
@@ -95,6 +96,14 @@ fn garder(fil: HANDLE) {
         prochain = maintenant_ms() + REPRISE.as_millis() as u64;
         let mut pile = [0u64; PROFONDEUR];
         let n = unsafe { relever(fil, &mut pile) };
+        // Le fil principal est reparti : on peut allouer et charger dbghelp.
+        if !symboles_prets {
+            unsafe {
+                SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+                let _ = SymInitialize(GetCurrentProcess(), None, true);
+            }
+            symboles_prets = true;
+        }
         let mut texte = format!("[chien de garde] boucle arretee depuis {ecart} ms, pile ({releves}/{RELEVES_MAX}) :");
         for &adresse in &pile[..n] {
             texte.push_str("\n    ");

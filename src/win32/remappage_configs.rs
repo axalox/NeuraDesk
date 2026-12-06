@@ -53,6 +53,8 @@ use crate::win32::remappage_touches::{
 
 /// Le fichier de la configuration active (dans le dossier de configuration, pas dans `touches\`).
 const FICHIER_ACTIVE: &str = "touches_active.txt";
+/// Les configurations ACTIVES EN PLUS de la principale, une référence par ligne.
+const FICHIER_EN_PLUS: &str = "touches_en_plus.txt";
 /// Garde-fou : une configuration qui dépasse ces bornes n'est pas une configuration à la main.
 const REGLES_MAX: usize = 500;
 const OCTETS_MAX: usize = 256 * 1024;
@@ -61,7 +63,11 @@ const NOM_MAX: usize = 40;
 /// Une configuration lue : son nom, ses règles valides, et ce qu'on a écarté (avec la raison).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Configuration {
+    /// Le nom d'AFFICHAGE (celui du fichier, `nom = …`).
     pub nom: String,
+    /// Le dossier où elle vit sous `touches\` (`""` : à la racine ; `Jeux/FPS`). N'est PAS
+    /// dans le fichier : c'est son EMPLACEMENT qui le dit.
+    pub dossier: String,
     pub regles: Vec<Regle>,
     pub ecartees: Vec<String>,
 }
@@ -77,6 +83,47 @@ pub fn ficher(nom: &str) -> Option<String> {
         .collect();
     let sur = sur.trim_matches('-').to_string();
     (!sur.is_empty()).then_some(sur)
+}
+
+/// Combien de dossiers l'un dans l'autre sous `touches\`.
+pub const PROFONDEUR_MAX: usize = 4;
+
+/// **LA RÉFÉRENCE SÛRE** (`Jeux/FPS/Minecraft`) : chaque segment réduit par `ficher`, jamais vide, au
+/// plus `PROFONDEUR_MAX` dossiers + le fichier. `None` sinon. PUR. ⛔ C'est la SEULE porte par où un
+/// texte venu de la page devient un chemin : `..`, `C:` et `\` y sont réduits à `-` puis retirés.
+pub fn sure(reference: &str) -> Option<String> {
+    let segments: Vec<&str> = reference.split('/').collect();
+    if segments.len() > PROFONDEUR_MAX + 1 {
+        return None;
+    }
+    let sures: Option<Vec<String>> = segments.iter().map(|s| ficher(s)).collect();
+    sures.map(|v| v.join("/"))
+}
+
+/// Sépare une référence en (dossier, dernier nom). PUR.
+pub fn decouper(reference: &str) -> (&str, &str) {
+    reference.rsplit_once('/').unwrap_or(("", reference))
+}
+
+fn joindre(dossier: &str, nom: &str) -> String {
+    if dossier.is_empty() { nom.to_string() } else { format!("{dossier}/{nom}") }
+}
+
+fn profondeur(chemin: &str) -> usize {
+    if chemin.is_empty() { 0 } else { chemin.split('/').count() }
+}
+
+/// `chemin` est-il `ancetre` lui-même, ou dedans ? PUR.
+pub fn est_dans(chemin: &str, ancetre: &str) -> bool {
+    chemin == ancetre || chemin.strip_prefix(ancetre).is_some_and(|r| r.starts_with('/'))
+}
+
+impl Configuration {
+    /// Sa RÉFÉRENCE : dossier + nom de fichier réduit. C'est ce que la page, le fichier de la
+    /// configuration active et les raccourcis se passent.
+    pub fn reference(&self) -> String {
+        joindre(&self.dossier, &ficher(&self.nom).unwrap_or_default())
+    }
 }
 
 /// Lit le texte d'une configuration. `defaut` sert de nom si le fichier n'en porte pas. PUR.
@@ -229,37 +276,82 @@ pub fn serialiser(config: &Configuration) -> String {
     s
 }
 
-fn chemin(dossier: &Path, nom: &str) -> Option<PathBuf> {
-    Some(dossier.join(format!("{}.toml", ficher(nom)?)))
+pub fn chemin(dossier: &Path, reference: &str) -> Option<PathBuf> {
+    Some(dossier.join(format!("{}.toml", sure(reference)?)))
 }
 
-/// Les noms des configurations du dossier, triés. Un fichier illisible est listé sous son nom de
-/// fichier plutôt que d'être caché.
-pub fn lister(dossier: &Path) -> Vec<String> {
-    let Ok(entrees) = fs::read_dir(dossier) else { return Vec::new() };
+/// Les configurations (RÉFÉRENCES) : celles de la racine, puis celles de chaque dossier dans
+/// l'ordre de `lister_dossiers`. Un fichier illisible est listé sous son nom de fichier plutôt que
+/// d'être caché.
+pub fn lister(racine: &Path) -> Vec<String> {
+    let mut refs = fichiers_de(racine, "");
+    for d in lister_dossiers(racine) {
+        refs.extend(fichiers_de(&racine.join(&d), &d));
+    }
+    refs
+}
+
+fn fichiers_de(chemin: &Path, dossier: &str) -> Vec<String> {
+    let Ok(entrees) = fs::read_dir(chemin) else { return Vec::new() };
     let mut noms: Vec<String> = entrees
         .flatten()
         .filter_map(|e| {
             let p = e.path();
-            (p.extension().is_some_and(|x| x == "toml")).then(|| p.file_stem()?.to_str().map(str::to_string))?
+            (p.is_file() && p.extension().is_some_and(|x| x == "toml")).then(|| p.file_stem()?.to_str().map(str::to_string))?
         })
         .collect();
     noms.sort();
-    noms
+    noms.into_iter().map(|n| joindre(dossier, &n)).collect()
 }
 
-pub fn charger(dossier: &Path, nom: &str) -> Result<Configuration, String> {
-    let p = chemin(dossier, nom).ok_or("nom de configuration invalide")?;
-    let texte = fs::read_to_string(&p).map_err(|e| format!("lecture de « {nom} » : {e}"))?;
-    analyser(&texte, nom)
+/// **TOUS LES DOSSIERS** (`Jeux`, `Jeux/FPS`…), VIDES COMPRIS, le père avant ses fils. Seuls les
+/// noms que `ficher` laisserait tels quels : un dossier au nom exotique, déposé à la main, n'est
+/// pas listé (la page ne pourrait pas le désigner).
+pub fn lister_dossiers(racine: &Path) -> Vec<String> {
+    let mut sortie = Vec::new();
+    descendre(racine, "", &mut sortie);
+    sortie
+}
+
+fn descendre(racine: &Path, dossier: &str, sortie: &mut Vec<String>) {
+    if profondeur(dossier) >= PROFONDEUR_MAX {
+        return;
+    }
+    let Ok(entrees) = fs::read_dir(racine.join(dossier)) else { return };
+    let mut noms: Vec<String> = entrees
+        .flatten()
+        .filter(|e| e.metadata().is_ok_and(|m| m.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| ficher(n).as_deref() == Some(n.as_str()))
+        .collect();
+    noms.sort_by_key(|n| n.to_lowercase());
+    for nom in noms {
+        let chemin = joindre(dossier, &nom);
+        sortie.push(chemin.clone());
+        descendre(racine, &chemin, sortie);
+    }
+}
+
+pub fn charger(dossier: &Path, reference: &str) -> Result<Configuration, String> {
+    let p = chemin(dossier, reference).ok_or("nom de configuration invalide")?;
+    let texte = fs::read_to_string(&p).map_err(|e| format!("lecture de « {reference} » : {e}"))?;
+    let sure_ref = sure(reference).unwrap_or_default();
+    let (parent, feuille) = decouper(&sure_ref);
+    let mut config = analyser(&texte, feuille)?;
+    config.dossier = parent.to_string();
+    Ok(config)
 }
 
 /// Enregistre (écriture atomique). ⛔ Le fichier prend le nom RÉDUIT : deux noms qui se réduisent
-/// pareil désignent la même configuration.
+/// pareil désignent la même configuration. Le dossier doit EXISTER déjà : une faute de frappe ne
+/// sème pas un dossier de plus.
 pub fn enregistrer(dossier: &Path, config: &Configuration) -> Result<(), String> {
-    let p = chemin(dossier, &config.nom).ok_or("nom de configuration invalide")?;
+    let p = chemin(dossier, &config.reference()).ok_or("nom de configuration invalide")?;
     if config.regles.len() > REGLES_MAX {
         return Err(format!("plus de {REGLES_MAX} règles"));
+    }
+    if !config.dossier.is_empty() && !p.parent().is_some_and(Path::is_dir) {
+        return Err(format!("le dossier « {} » n'existe pas", config.dossier));
     }
     if crate::config::write_atomique(&p, serialiser(config)) {
         Ok(())
@@ -268,29 +360,215 @@ pub fn enregistrer(dossier: &Path, config: &Configuration) -> Result<(), String>
     }
 }
 
-pub fn supprimer(dossier: &Path, nom: &str) -> Result<(), String> {
-    let p = chemin(dossier, nom).ok_or("nom de configuration invalide")?;
-    fs::remove_file(&p).map_err(|e| format!("suppression de « {nom} » : {e}"))
+/// Le TEXTE d'une configuration, tel qu'il est sur le disque (fins de ligne ramenées à LF) : la synchro avec le serveur
+/// compare et transporte des textes, pas des structures.
+pub fn lire_brut(dossier: &Path, reference: &str) -> Result<String, String> {
+    let p = chemin(dossier, reference).ok_or("nom de configuration invalide")?;
+    let texte = fs::read_to_string(&p).map_err(|e| format!("lecture de « {reference} » : {e}"))?;
+    Ok(texte.trim_start_matches('\u{feff}').replace("\r\n", "\n"))
 }
 
-/// Copie une configuration sous un autre nom. Refuse d'écraser.
+/// Les configurations reçues du serveur et pas encore validées (voir `recus`), noms revalidés.
+pub fn recus(racine: &Path) -> Vec<String> {
+    crate::win32::recus::lister(racine, Some("toml")).into_iter().filter(|r| chemin(racine, r).is_some()).collect()
+}
+
+pub fn lire_recu(racine: &Path, reference: &str) -> Option<String> {
+    chemin(racine, reference)?;
+    crate::win32::recus::lire(racine, reference, Some("toml"))
+}
+
+/// Valide : la version en attente devient la configuration vivante. `attendu` : l'empreinte du texte que la personne a
+/// LU (`scripts::empreinte`) ; autre texte entre-temps = refus. L'ancienne version est gardée dans `.conflits\`.
+pub fn valider_recu(racine: &Path, reference: &str, attendu: u64) -> Result<(), String> {
+    chemin(racine, reference).ok_or("nom de configuration invalide")?;
+    let texte = lire_recu(racine, reference).ok_or_else(|| format!("« {reference} » n'a rien en attente"))?;
+    if crate::win32::scripts::empreinte(&texte) != attendu {
+        return Err(format!("« {reference} » a changé depuis que vous l'avez ouvert : rouvrez-la pour lire la nouvelle version"));
+    }
+    if let Ok(ancien) = lire_brut(racine, reference) {
+        crate::win32::recus::garder(racine, reference, &ancien, crate::win32::agenda_partage::maintenant_ms());
+    }
+    if let Some(parent) = chemin(racine, reference).as_deref().and_then(Path::parent) {
+        fs::create_dir_all(parent).map_err(|e| format!("« {reference} » : {e}"))?;
+    }
+    ecrire_brut(racine, reference, &texte)?;
+    crate::win32::recus::supprimer(racine, reference, Some("toml"));
+    Ok(())
+}
+
+pub fn refuser_recu(racine: &Path, reference: &str) {
+    if chemin(racine, reference).is_some() {
+        crate::win32::recus::supprimer(racine, reference, Some("toml"));
+    }
+}
+
+/// Taille maximale d'un texte de configuration reçu du serveur.
+pub const TEXTE_MAX_OCTETS: usize = 200_000;
+
+/// Écrit le texte REÇU d'une configuration, tel quel (jamais réécrit par `serialiser` : deux PC ne doivent pas se renvoyer
+/// chacun leur mise en forme). ⛔ Le texte doit se lire (`analyser`) ET le dossier exister.
+pub fn ecrire_brut(racine: &Path, reference: &str, texte: &str) -> Result<(), String> {
+    let p = chemin(racine, reference).ok_or("nom de configuration invalide")?;
+    if texte.len() > TEXTE_MAX_OCTETS {
+        return Err("configuration trop grosse".into());
+    }
+    analyser(texte, decouper(reference).1)?;
+    if !p.parent().is_some_and(Path::is_dir) {
+        if p.parent() == Some(racine) {
+            fs::create_dir_all(racine).map_err(|e| format!("dossier des configurations : {e}"))?;
+        } else {
+            return Err(format!("le dossier de « {reference} » n'existe pas"));
+        }
+    }
+    if crate::config::write_atomique(&p, texte.to_string()) {
+        Ok(())
+    } else {
+        Err(format!("écriture de « {reference} » impossible"))
+    }
+}
+
+pub fn supprimer(dossier: &Path, reference: &str) -> Result<(), String> {
+    let p = chemin(dossier, reference).ok_or("nom de configuration invalide")?;
+    fs::remove_file(&p).map_err(|e| format!("suppression de « {reference} » : {e}"))
+}
+
+/// Copie une configuration sous une autre RÉFÉRENCE. Refuse d'écraser.
 pub fn dupliquer(dossier: &Path, depuis: &str, vers: &str) -> Result<(), String> {
     let cible = chemin(dossier, vers).ok_or("nom de configuration invalide")?;
     if cible.exists() {
         return Err(format!("« {vers} » existe déjà"));
     }
     let mut config = charger(dossier, depuis)?;
-    config.nom = vers.trim().chars().take(NOM_MAX).collect();
+    let (parent, feuille) = decouper(vers.trim());
+    config.nom = feuille.trim().chars().take(NOM_MAX).collect();
+    config.dossier = sure(parent).filter(|_| !parent.is_empty()).unwrap_or_default();
     enregistrer(dossier, &config)
 }
 
 /// Renomme : copie puis supprime l'ancienne (jamais l'inverse, pour ne rien perdre en cas d'échec).
 pub fn renommer(dossier: &Path, depuis: &str, vers: &str) -> Result<(), String> {
-    if ficher(depuis) == ficher(vers) {
+    if sure(depuis) == sure(vers) {
         return Err("le nouveau nom désigne la même configuration".to_string());
     }
     dupliquer(dossier, depuis, vers)?;
     supprimer(dossier, depuis)
+}
+
+/// Range une configuration dans un dossier (`""` : la racine). Rend la NOUVELLE référence.
+pub fn deplacer(racine: &Path, reference: &str, vers: &str) -> Result<String, String> {
+    let source = chemin(racine, reference).ok_or("nom de configuration invalide")?;
+    if !source.is_file() {
+        return Err(format!("« {reference} » n'existe pas"));
+    }
+    let vers = dossier_sur(vers)?;
+    if !vers.is_empty() && !racine.join(&vers).is_dir() {
+        return Err(format!("le dossier « {vers} » n'existe pas"));
+    }
+    let nouvelle = joindre(&vers, decouper(&sure(reference).unwrap_or_default()).1);
+    let cible = chemin(racine, &nouvelle).ok_or("nom de configuration invalide")?;
+    if cible == source {
+        return Ok(nouvelle);
+    }
+    if cible.exists() {
+        return Err(format!("« {nouvelle} » existe déjà"));
+    }
+    fs::rename(&source, &cible).map_err(|e| format!("« {reference} » n'a pas pu être déplacé : {e}"))?;
+    Ok(nouvelle)
+}
+
+/// Un chemin de dossier réduit (`""` reste la racine).
+fn dossier_sur(chemin: &str) -> Result<String, String> {
+    if chemin.is_empty() {
+        return Ok(String::new());
+    }
+    let s = sure(chemin).ok_or("nom de dossier invalide")?;
+    if profondeur(&s) > PROFONDEUR_MAX {
+        return Err(format!("{PROFONDEUR_MAX} niveaux de dossiers au plus"));
+    }
+    Ok(s)
+}
+
+/// Crée UN dossier (`parent/nom`) ; le parent doit exister déjà. Rend le chemin réduit.
+pub fn creer_dossier(racine: &Path, chemin: &str) -> Result<String, String> {
+    let s = dossier_sur(chemin)?;
+    if s.is_empty() {
+        return Err("donnez un nom au dossier".into());
+    }
+    let parent = decouper(&s).0;
+    if !parent.is_empty() && !racine.join(parent).is_dir() {
+        return Err(format!("le dossier « {parent} » n'existe pas"));
+    }
+    if racine.join(&s).exists() {
+        return Err(format!("« {s} » existe déjà"));
+    }
+    fs::create_dir_all(racine).map_err(|e| format!("le dossier n'a pas pu être créé : {e}"))?;
+    fs::create_dir(racine.join(&s)).map_err(|e| format!("le dossier n'a pas pu être créé : {e}"))?;
+    Ok(s)
+}
+
+/// **UN DOSSIER NON VIDE NE SE SUPPRIME PAS** : des configurations perdues d'un clic ne se retrouvent
+/// pas. On les déplace d'abord.
+pub fn supprimer_dossier(racine: &Path, chemin: &str) -> Result<(), String> {
+    let s = dossier_sur(chemin)?;
+    if s.is_empty() {
+        return Err("donnez un nom au dossier".into());
+    }
+    fs::remove_dir(racine.join(&s)).map_err(|_| format!("« {s} » n'est pas vide : déplacez son contenu d'abord"))
+}
+
+/// Renomme un dossier SUR PLACE (`nouveau` est un nom, pas un chemin). Rend le NOUVEAU chemin.
+pub fn renommer_dossier(racine: &Path, ancien: &str, nouveau: &str) -> Result<String, String> {
+    let ancien = dossier_sur(ancien)?;
+    let leaf = ficher(nouveau).ok_or("nom de dossier invalide")?;
+    if ancien.is_empty() || !racine.join(&ancien).is_dir() {
+        return Err(format!("le dossier « {ancien} » n'existe pas"));
+    }
+    let (parent, actuel) = decouper(&ancien);
+    let chemin = joindre(parent, &leaf);
+    if actuel == leaf {
+        return Ok(chemin);
+    }
+    if racine.join(&chemin).exists() && !actuel.eq_ignore_ascii_case(&leaf) {
+        return Err(format!("« {chemin} » existe déjà"));
+    }
+    fs::rename(racine.join(&ancien), racine.join(&chemin)).map_err(|e| format!("« {ancien} » n'a pas pu être renommé : {e}"))?;
+    Ok(chemin)
+}
+
+/// **RANGE UN DOSSIER DANS UN AUTRE** (`vers` : `""` pour la racine). Rend le NOUVEAU chemin.
+/// ⛔ Un dossier n'entre ni dans lui-même ni dans un de ses descendants, ni au-delà de
+/// `PROFONDEUR_MAX` niveaux avec tout son contenu.
+pub fn deplacer_dossier(racine: &Path, dossier: &str, vers: &str) -> Result<String, String> {
+    let dossier = dossier_sur(dossier)?;
+    let vers = dossier_sur(vers)?;
+    if dossier.is_empty() || !racine.join(&dossier).is_dir() {
+        return Err(format!("le dossier « {dossier} » n'existe pas"));
+    }
+    if !vers.is_empty() && !racine.join(&vers).is_dir() {
+        return Err(format!("le dossier « {vers} » n'existe pas"));
+    }
+    if est_dans(&vers, &dossier) {
+        return Err("un dossier ne peut pas entrer dans lui-même".into());
+    }
+    let nouveau = joindre(&vers, decouper(&dossier).1);
+    if nouveau == dossier {
+        return Ok(nouveau);
+    }
+    if racine.join(&nouveau).exists() {
+        return Err(format!("« {nouveau} » existe déjà"));
+    }
+    let hauteur = lister_dossiers(racine)
+        .iter()
+        .filter(|d| est_dans(d, &dossier))
+        .map(|d| profondeur(d) - profondeur(&dossier))
+        .max()
+        .unwrap_or(0);
+    if profondeur(&vers) + 1 + hauteur > PROFONDEUR_MAX {
+        return Err(format!("{PROFONDEUR_MAX} niveaux de dossiers au plus"));
+    }
+    fs::rename(racine.join(&dossier), racine.join(&nouveau)).map_err(|e| format!("« {dossier} » n'a pas pu être déplacé : {e}"))?;
+    Ok(nouveau)
 }
 
 // ─── Le vrai dossier ─────────────────────────────────────────────────────────
@@ -300,16 +578,69 @@ pub fn dossier_ici() -> Option<PathBuf> {
     Some(crate::config::config_dir()?.join("touches"))
 }
 
-/// Le nom de la configuration active, s'il y en a une ET qu'elle existe encore.
+/// La RÉFÉRENCE de la configuration active, s'il y en a une ET qu'elle existe encore. Un fichier
+/// d'avant les dossiers porte un NOM d'affichage (« Jeu rapide ») : il est ramené à la référence du
+/// fichier (« Jeu-rapide »).
 pub fn active_ici() -> Option<String> {
     let nom = crate::config::config_path(FICHIER_ACTIVE).and_then(|p| fs::read_to_string(p).ok())?;
-    let nom = nom.trim().to_string();
-    let existe = lister(&dossier_ici()?).iter().any(|n| Some(n.as_str()) == ficher(&nom).as_deref());
-    existe.then_some(nom)
+    let voulue = sure(nom.trim())?;
+    lister(&dossier_ici()?).into_iter().find(|n| *n == voulue)
 }
 
 pub fn choisir_active_ici(nom: &str) {
     crate::config::write_config(FICHIER_ACTIVE, nom.trim().to_string());
+}
+
+/// Les références des configurations actives EN PLUS de la principale, celles qui existent encore
+/// (une supprimée disparaît d'elle-même). Sans doublon, sans la principale. Ordre = ordre du fichier :
+/// c'est aussi l'ordre de PRIORITÉ (voir `fusionner`).
+pub fn en_plus_ici() -> Vec<String> {
+    let Some(texte) = crate::config::config_path(FICHIER_EN_PLUS).and_then(|p| fs::read_to_string(p).ok()) else { return Vec::new() };
+    let Some(racine) = dossier_ici() else { return Vec::new() };
+    let existantes = lister(&racine);
+    let principale = active_ici();
+    let mut sortie: Vec<String> = Vec::new();
+    for ligne in texte.lines() {
+        let Some(r) = sure(ligne.trim()) else { continue };
+        if existantes.contains(&r) && principale.as_deref() != Some(r.as_str()) && !sortie.contains(&r) {
+            sortie.push(r);
+        }
+    }
+    sortie
+}
+
+pub fn choisir_en_plus_ici(liste: &[String]) {
+    crate::config::write_config(FICHIER_EN_PLUS, liste.join("\n"));
+}
+
+/// Ajoute `reference` à la liste (ou l'en retire si elle y est). PUR : rend la nouvelle liste.
+pub fn basculer_en_plus(liste: &[String], reference: &str) -> Vec<String> {
+    if liste.iter().any(|r| r == reference) {
+        liste.iter().filter(|r| *r != reference).cloned().collect()
+    } else {
+        liste.iter().cloned().chain(std::iter::once(reference.to_string())).collect()
+    }
+}
+
+/// La liste après qu'une configuration ou un dossier est passé de `ancien` à `nouveau`. PUR.
+pub fn suivre_en_plus(liste: &[String], ancien: &str, nouveau: &str) -> Vec<String> {
+    liste.iter().map(|r| if est_dans(r, ancien) { format!("{nouveau}{}", &r[ancien.len()..]) } else { r.clone() }).collect()
+}
+
+/// **LES RÈGLES DE PLUSIEURS CONFIGURATIONS, EN UNE LISTE.** La principale d'abord, puis chaque
+/// autre dans l'ordre. Une règle qui vise la même touche, la même portée et la même couche qu'une
+/// règle DÉJÀ retenue est écartée : la première gagne, et le moteur ne voit jamais deux règles
+/// concurrentes. PUR.
+pub fn fusionner(principale: &[Regle], autres: &[Vec<Regle>]) -> Vec<Regle> {
+    let mut sortie: Vec<Regle> = principale.to_vec();
+    for regles in autres {
+        for r in regles {
+            if !sortie.iter().any(|x| x.de == r.de && x.portee == r.portee && x.couche == r.couche) {
+                sortie.push(r.clone());
+            }
+        }
+    }
+    sortie
 }
 
 #[cfg(test)]
@@ -473,6 +804,7 @@ mod tests {
     fn une_configuration_s_ecrit_et_se_relit_a_l_identique() {
         let c = Configuration {
             nom: "Mon \"jeu\"".to_string(),
+            dossier: String::new(),
             regles: vec![regle("CapsLock", "Ctrl"), regle("F13", "Ctrl+Maj+T"), regle("X1", "Alt+Gauche")],
             ecartees: vec![],
         };
@@ -531,7 +863,7 @@ vers = "B"
     #[test]
     fn enregistrer_lister_charger_dupliquer_renommer_supprimer() {
         let d = dossier("cycle");
-        let c = Configuration { nom: "Jeu".into(), regles: vec![regle("CapsLock", "Ctrl")], ecartees: vec![] };
+        let c = Configuration { nom: "Jeu".into(), regles: vec![regle("CapsLock", "Ctrl")], ..Default::default() };
         enregistrer(&d, &c).unwrap();
         assert_eq!(lister(&d), vec!["Jeu".to_string()]);
         assert_eq!(charger(&d, "Jeu").unwrap(), c);
@@ -550,6 +882,96 @@ vers = "B"
         assert!(charger(&d, "Travail").is_err());
         assert!(charger(&d, "..\\..\\autre").is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn une_reference_ne_sort_jamais_du_dossier() {
+        assert_eq!(sure("Jeux/FPS/Mine").as_deref(), Some("Jeux/FPS/Mine"));
+        assert_eq!(sure("Jeu rapide").as_deref(), Some("Jeu-rapide"));
+        for mauvais in ["", "/", "a//b", "../x", "a/../b", "C:/x", "a\\b/c", "/abs"] {
+            let r = sure(mauvais);
+            assert!(r.as_deref().is_none_or(|v| !v.contains("..") && !v.starts_with('/') && !v.contains('\\') && !v.contains(':')), "{mauvais} -> {r:?}");
+        }
+        assert!(sure("a/b/c/d/e/f").is_none(), "trop profond");
+        assert!(sure("a/b/c/d/e").is_some(), "4 dossiers + le fichier");
+    }
+
+    #[test]
+    fn les_configurations_se_rangent_dans_des_dossiers() {
+        let d = dossier("dossiers");
+        assert_eq!(creer_dossier(&d, "Jeux").unwrap(), "Jeux");
+        assert_eq!(creer_dossier(&d, "Jeux/FPS").unwrap(), "Jeux/FPS");
+        assert!(creer_dossier(&d, "Absent/Sous").is_err(), "le parent doit exister");
+        assert!(creer_dossier(&d, "Jeux").unwrap_err().contains("existe déjà"));
+
+        let c = Configuration { nom: "Mine".into(), dossier: "Jeux/FPS".into(), regles: vec![regle("CapsLock", "Ctrl")], ..Default::default() };
+        enregistrer(&d, &c).unwrap();
+        assert_eq!(lister(&d), vec!["Jeux/FPS/Mine".to_string()]);
+        assert_eq!(lister_dossiers(&d), vec!["Jeux".to_string(), "Jeux/FPS".to_string()]);
+        assert_eq!(charger(&d, "Jeux/FPS/Mine").unwrap(), c);
+        let sans_dossier = Configuration { dossier: "Fantome".into(), ..c.clone() };
+        assert!(enregistrer(&d, &sans_dossier).is_err(), "pas de dossier semé par une faute de frappe");
+
+        assert!(supprimer_dossier(&d, "Jeux/FPS").is_err(), "non vide");
+        assert_eq!(deplacer(&d, "Jeux/FPS/Mine", "").unwrap(), "Mine");
+        assert_eq!(lister(&d), vec!["Mine".to_string()]);
+        assert!(deplacer(&d, "Mine", "Inconnu").is_err());
+        supprimer_dossier(&d, "Jeux/FPS").unwrap();
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn un_dossier_se_renomme_et_se_range_sans_boucle() {
+        let d = dossier("dossiers-deplacement");
+        for p in ["A", "A/B", "C"] {
+            creer_dossier(&d, p).unwrap();
+        }
+        assert!(deplacer_dossier(&d, "A", "A/B").is_err(), "pas dans un descendant");
+        assert!(deplacer_dossier(&d, "A", "A").is_err(), "pas dans lui-même");
+        assert_eq!(deplacer_dossier(&d, "A", "C").unwrap(), "C/A");
+        assert_eq!(lister_dossiers(&d), vec!["C".to_string(), "C/A".to_string(), "C/A/B".to_string()]);
+        assert_eq!(renommer_dossier(&d, "C/A", "Z").unwrap(), "C/Z");
+        let reduit = renommer_dossier(&d, "C/Z", "../x").unwrap_or_else(|_| "C/Z".into());
+        assert!(d.join(&reduit).is_dir() && reduit.starts_with("C/") && reduit.matches('/').count() == 1, "reste sous C : {reduit}");
+        assert_eq!(renommer_dossier(&d, &reduit, "Z").unwrap(), "C/Z");
+        assert_eq!(deplacer_dossier(&d, "C/Z/B", "").unwrap(), "B");
+
+        for p in ["P1", "P1/P2", "P1/P2/P3"] {
+            creer_dossier(&d, p).unwrap();
+        }
+        assert!(deplacer_dossier(&d, "C", "P1/P2/P3").is_err(), "au-delà de {PROFONDEUR_MAX} niveaux");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn deux_configurations_de_meme_nom_cohabitent_dans_deux_dossiers() {
+        let d = dossier("dossiers-homonymes");
+        creer_dossier(&d, "X").unwrap();
+        enregistrer(&d, &Configuration { nom: "Jeu".into(), regles: vec![regle("CapsLock", "Ctrl")], ..Default::default() }).unwrap();
+        enregistrer(&d, &Configuration { nom: "Jeu".into(), dossier: "X".into(), regles: vec![regle("CapsLock", "Ctrl")], ..Default::default() }).unwrap();
+        assert_eq!(lister(&d), vec!["Jeu".to_string(), "X/Jeu".to_string()]);
+        assert!(deplacer(&d, "Jeu", "X").unwrap_err().contains("existe déjà"), "jamais d'écrasement");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn plusieurs_configurations_se_fusionnent_sans_doublon() {
+        let a = vec![regle("CapsLock", "Ctrl")];
+        let b = vec![regle("CapsLock", "Alt"), regle("Pause", "Ctrl")];
+        let fusion = fusionner(&a, &[b]);
+        assert_eq!(fusion.len(), 2, "la touche déjà prise n'est pas reprise");
+        assert_eq!(fusion[0], a[0], "la principale gagne");
+        assert!(fusionner(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn la_liste_des_actives_en_plus_se_bascule_et_suit_les_renommages() {
+        let l = basculer_en_plus(&[], "A");
+        let l = basculer_en_plus(&l, "D/B");
+        assert_eq!(l, vec!["A".to_string(), "D/B".to_string()]);
+        assert_eq!(basculer_en_plus(&l, "A"), vec!["D/B".to_string()]);
+        assert_eq!(suivre_en_plus(&l, "D", "E/D"), vec!["A".to_string(), "E/D/B".to_string()]);
+        assert_eq!(suivre_en_plus(&l, "D/B", "B"), vec!["A".to_string(), "B".to_string()]);
     }
 
     #[test]

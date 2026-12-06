@@ -109,6 +109,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     ECHELLE_ECRAN.with(|c| c.set(content_scale));
     CONTENT_SCALE.with(|c| c.set(content_scale * crate::win32::taille_panneaux::facteur("terminal")));
     PAYLOAD.with(|c| *c.borrow_mut() = None);
+    crate::win32::scripts::relever();
     cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
     push_state();
     if cef_popup::is_visible(&SLOT) {
@@ -162,6 +163,7 @@ fn push_state() {
     let payload = json!({
         "shells": shells,
         "commandes": crate::win32::commandes::json(),
+        "scripts": crate::win32::scripts::json_pour_le_volet(false),
         "contentScale": CONTENT_SCALE.with(Cell::get),
         // LA POLICE DES TERMINAUX, lue ICI à chaque push (`""` = la pile par
         // défaut de `terminal_theme.js`) : `refresh_if_visible` rappelle
@@ -279,6 +281,11 @@ pub fn dispatch_actions() {
                 cef_data::prendre("terminal/vignettes"),
             ),
             ["commandes"] => crate::win32::commandes::remplacer_depuis("terminal/commandes"),
+            // Un script du dossier de l'applet Automatisations, lancé dans l'onglet actif.
+            ["script", nom, shell] => crate::win32::scripts::envoyer_dans_le_volet(
+                &SLOT,
+                crate::win32::scripts::commande_locale(nom, shell),
+            ),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }

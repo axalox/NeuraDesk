@@ -28,6 +28,8 @@ const TEXTE_MAX: usize = 4000;
 /// est dans `serveur_agenda/cas_de_notes.json`, vérifiée par les trois suites de tests). Une note de 8000 caractères
 /// tout en emoji pèse 32 000 octets ; elle dépasse les 16 000 octets de l'agenda, d'où une limite à part.
 pub const NOTE_JSON_MAX: usize = 32 * 1024;
+/// Un script ou une configuration de remappage synchronisés (`fichiers_sync`) : même valeur que `FICHIER_MAX` du serveur.
+pub const FICHIER_JSON_MAX: usize = 320 * 1024;
 /// Au plus ce nombre d'occurrences d'une répétition regardées d'un coup.
 const OCCURRENCES_MAX: usize = 2000;
 
@@ -149,6 +151,9 @@ pub enum Genre {
     Memo,
     /// Une note PRIVÉE (voir `notes_echange`) : elle ne vit que dans le magasin des notes, jamais dans celui de l'agenda.
     Note,
+    /// Un SCRIPT, une configuration de REMAPPAGE ou un dossier de l'un d'eux (voir `fichiers_sync`) : un espace à part,
+    /// comme les notes.
+    Fichier,
 }
 
 impl Genre {
@@ -159,6 +164,7 @@ impl Genre {
             Genre::Commentaire => "commentaire",
             Genre::Memo => "memo",
             Genre::Note => "note",
+            Genre::Fichier => "fichier",
         }
     }
 
@@ -169,6 +175,7 @@ impl Genre {
             "commentaire" => Genre::Commentaire,
             "memo" => Genre::Memo,
             "note" => Genre::Note,
+            "fichier" => Genre::Fichier,
             _ => return None,
         })
     }
@@ -238,6 +245,7 @@ impl Objet {
         // Un objet qui se prétend énorme n'entre pas : le serveur ne limite que la requête.
         let trop_gros = match genre {
             Genre::Note => donnees.to_string().len() > NOTE_JSON_MAX,
+            Genre::Fichier => donnees.to_string().len() > FICHIER_JSON_MAX,
             _ => donnees.to_string().len() > 4 * TEXTE_MAX,
         };
         if trop_gros {

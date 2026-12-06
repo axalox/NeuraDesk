@@ -3893,6 +3893,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         config::save_notes(&notes);
     }
     crate::win32::notes_sync::demarrer();
+    crate::win32::fichiers_sync::demarrer();
 
     // Ordre de priorité : couleur choisie manuellement et sauvegardée par
     // l'utilisateur > couleur figée en dur (`color::CUSTOM_BACKGROUND`) >
@@ -14033,6 +14034,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 notes_accent.effective_palette(),
                 dark_mode,
             );
+            // La synchro des scripts et des remappages a écrit sur le disque : l'interface relit ses listes.
+            if crate::win32::fichiers_sync::prendre_les_changements() {
+                crate::win32::scripts::relever();
+                crate::win32::remappage::recharger_apres_synchro();
+            }
             crate::win32::cef_notes::dispatch_actions(&mut notes);
             // La synchro des notes met la liste d'accord avec le serveur (voir `win32::notes_sync::tick`) ;
             // elle sauve elle-même, `refresh_if_visible` juste après redessine.

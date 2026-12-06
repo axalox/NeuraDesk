@@ -1,0 +1,1078 @@
+//! **LA SYNCHRONISATION DES SCRIPTS ET DES CONFIGURATIONS DE REMAPPAGE AVEC LE SERVEUR.**
+//!
+//! DEMANDE (2026-12-06) : « synchroniser les scripts et les remappages avec le serveur ». Même serveur, même COMPTE
+//! PERSONNEL que les notes (`notes_sync` : le code `NDNT1.…` qu'on a collé une fois) ; un espace à part sur le serveur
+//! (`POST /v1/fichiers/echanger`, table `fichiers`), jamais mélangé aux notes ni à l'agenda.
+//!
+//! **Un fichier = un objet** du protocole d'échange de l'agenda (`agenda_echange`) : `{famille, ref, contenu}` ; un
+//! dossier (même vide) = `{famille, ref, dossier: true}` ; une suppression = une pierre tombale. Le plus récent gagne.
+//!
+//! ## Comment on sait qui a changé
+//! On ne crochète aucun des gestes (créer, renommer, glisser…) : on COMPARE, à chaque cycle, trois choses par fichier —
+//! `L` ce qui est sur le disque, `M` ce que le magasin (le dernier état du serveur) contient, `B` l'empreinte du DERNIER ÉTAT
+//! COMMUN (`base`).
+//!   * `L == M` : rien à faire, `B` se met à jour ;
+//!   * `L == B` (le disque n'a pas bougé) : le serveur a changé → on l'applique au disque ;
+//!   * `M == B` (le serveur n'a pas bougé) : le disque a changé → on l'envoie ;
+//!   * les deux ont bougé : une MODIFICATION l'emporte sur une suppression ; deux modifications → la plus récente gagne,
+//!     et la version écrasée est gardée dans `.conflits\` (jamais perdue en silence).
+//!
+//! ## ⛔ Ce qui vient du serveur n'est jamais cru
+//! * Chaque nom est revalidé par les MÊMES fonctions que la page (`scripts::nom_valide`, `remappage_configs::sure`) et doit
+//!   correspondre à l'identifiant de l'objet : un objet qui mentirait sur son chemin est ignoré.
+//! * Un objet mal formé est IGNORÉ (jamais pris pour une suppression).
+//! * **Un script reçu ne se lance jamais sans avoir été validé** (`scripts::marquer_a_valider`) : un serveur ou un jeton
+//!   compromis ne doit pas pouvoir faire exécuter du code. Une configuration de remappage n'exécute rien : pas de validation.
+//! * Un disque qui paraît soudain VIDE alors que des fichiers étaient synchronisés (dossier illisible) ne déclenche AUCUNE
+//!   suppression : la famille est sautée pour ce cycle.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::win32::agenda_echange as echange;
+use crate::win32::agenda_partage::{maintenant_ms, Genre, Magasin, Objet};
+use crate::win32::remappage_configs as configs;
+use crate::win32::{agenda_sync, meteo, notes_sync, scripts};
+
+const FICHIER_REGLAGES: &str = "fichiers_sync.json";
+const FICHIER_ETAT: &str = "fichiers_sync_etat.json";
+const PERIODE_ECHANGE: Duration = Duration::from_secs(60);
+const ATTENTE_MAX_S: u64 = 600;
+const LOT_OCTETS_MAX: usize = 4 * 1024 * 1024;
+/// Un texte reçu : au plus ce que `scripts::MAX_OCTETS` accepte (les configurations sont bien plus petites).
+const CONTENU_MAX: usize = scripts::MAX_OCTETS as usize;
+/// Les pierres tombales du client : un peu plus que celles du serveur (90 jours), comme les notes.
+const TOMBE_JOURS_CLIENT: i64 = 100;
+const JOUR_MS: i64 = 86_400_000;
+/// Moins de fichiers que cela et un disque vide ne dit rien de suspect.
+const SEUIL_SUSPECT: usize = 3;
+const DOSSIER_CONFLITS: &str = ".conflits";
+
+fn verrouiller<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// ───────────────────────────── ce qu'on synchronise ─────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Famille {
+    Script,
+    Touches,
+}
+
+impl Famille {
+    pub fn code(self) -> &'static str {
+        match self {
+            Famille::Script => "script",
+            Famille::Touches => "touches",
+        }
+    }
+
+    pub fn lire(code: &str) -> Option<Famille> {
+        match code {
+            "script" => Some(Famille::Script),
+            "touches" => Some(Famille::Touches),
+            _ => None,
+        }
+    }
+
+    fn racine(self) -> Option<std::path::PathBuf> {
+        match self {
+            Famille::Script => scripts::dossier(),
+            Famille::Touches => configs::dossier_ici(),
+        }
+    }
+}
+
+/// Un fichier ou un dossier (`contenu: None`), d'ici ou du serveur. Le contenu est le TEXTE normalisé (fins de ligne LF,
+/// sans BOM) : le même sur tous les PC, quel que soit l'encodage que chaque type de script exige sur son disque.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Element {
+    pub famille: Famille,
+    pub reference: String,
+    pub contenu: Option<String>,
+}
+
+fn fnv(octets: &[u8], graine: u64) -> u64 {
+    octets.iter().fold(graine, |h, o| (h ^ u64::from(*o)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// L'identifiant d'un élément : 32 hexadécimaux tirés de (famille, genre, chemin en minuscules — Windows ignore la casse).
+pub fn id_de(famille: Famille, dossier: bool, reference: &str) -> String {
+    let s = format!("{}:{}:{}", famille.code(), if dossier { "d" } else { "f" }, reference.to_lowercase());
+    format!("{:016x}{:016x}", fnv(s.as_bytes(), 0xcbf2_9ce4_8422_2325), fnv(s.as_bytes(), 0x9e37_79b9_7f4a_7c15))
+}
+
+impl Element {
+    pub fn est_dossier(&self) -> bool {
+        self.contenu.is_none()
+    }
+
+    pub fn id(&self) -> String {
+        id_de(self.famille, self.est_dossier(), &self.reference)
+    }
+
+    /// L'empreinte du CONTENU (un dossier n'en a pas : une valeur fixe).
+    pub fn empreinte(&self) -> u64 {
+        match &self.contenu {
+            Some(t) => scripts::empreinte(t),
+            None => 0xD055_1E40,
+        }
+    }
+
+    fn donnees(&self) -> Value {
+        match &self.contenu {
+            Some(t) => json!({ "famille": self.famille.code(), "ref": self.reference, "contenu": t }),
+            None => json!({ "famille": self.famille.code(), "ref": self.reference, "dossier": true }),
+        }
+    }
+}
+
+/// Ce que nos propres validations acceptent comme nom : celles de la page, jamais une version plus indulgente.
+fn nom_sur(famille: Famille, dossier: bool, reference: &str) -> bool {
+    match (famille, dossier) {
+        (Famille::Script, true) => scripts::dossier_valide(reference).is_ok() && !reference.is_empty(),
+        (Famille::Script, false) => scripts::nom_valide(reference).is_ok(),
+        (Famille::Touches, true) => {
+            configs::sure(reference).as_deref() == Some(reference) && reference.split('/').count() <= configs::PROFONDEUR_MAX
+        }
+        (Famille::Touches, false) => configs::sure(reference).as_deref() == Some(reference),
+    }
+}
+
+/// Lit un objet du magasin comme un élément, ou `None` s'il ment ou est mal formé. ⛔ Rien de ce que cette fonction refuse
+/// n'atteint le disque.
+pub fn element_de_objet(o: &Objet) -> Option<Element> {
+    if o.genre != Genre::Fichier || o.supprime {
+        return None;
+    }
+    let famille = Famille::lire(o.donnees.get("famille")?.as_str()?)?;
+    let reference = o.donnees.get("ref")?.as_str()?.to_string();
+    let contenu = match (o.donnees.get("dossier").and_then(Value::as_bool), o.donnees.get("contenu")) {
+        (Some(true), None) => None,
+        (None, Some(Value::String(t))) if t.len() <= CONTENU_MAX => Some(t.clone()),
+        _ => return None,
+    };
+    let e = Element { famille, reference, contenu };
+    if !nom_sur(e.famille, e.est_dossier(), &e.reference) || e.id() != o.id {
+        return None;
+    }
+    if famille == Famille::Touches && e.contenu.as_deref().is_some_and(|t| configs::analyser(t, "x").is_err()) {
+        return None;
+    }
+    Some(e)
+}
+
+// ───────────────────────────── la réconciliation (PURE) ─────────────────────────────
+
+/// Un fichier ou dossier vu sur le disque, avec sa date de modification (ms ; 0 pour un dossier).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Local {
+    pub element: Element,
+    pub modifie: i64,
+}
+
+/// Le dernier état commun, par identifiant : la famille et l'empreinte du contenu.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EtatFichiers {
+    pub magasin: Magasin,
+    pub base: BTreeMap<String, (Famille, u64)>,
+}
+
+/// Un geste à faire sur le disque. `base_avant` : si le geste échoue, l'état commun redevient celui-là (le geste sera retenté
+/// au cycle suivant au lieu d'être pris pour une modification locale).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Geste {
+    pub element: Element,
+    pub id: String,
+    pub base_avant: Option<(Famille, u64)>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan {
+    pub ecrire: Vec<Geste>,
+    pub supprimer: Vec<Geste>,
+    /// Les versions locales écrasées par un conflit : à garder dans `.conflits\`.
+    pub sauvegarder: Vec<Element>,
+    /// Il y a du neuf à envoyer au serveur.
+    pub a_envoyer: bool,
+    pub etat_change: bool,
+}
+
+fn purger_les_tombes(etat: &mut EtatFichiers, maintenant: i64) {
+    let horizon = maintenant - TOMBE_JOURS_CLIENT * JOUR_MS;
+    let vieux: Vec<String> = etat
+        .magasin
+        .objets
+        .values()
+        .filter(|o| o.supprime && o.modifie < horizon && !etat.magasin.a_pousser.contains(&o.id))
+        .map(|o| o.id.clone())
+        .collect();
+    for id in vieux {
+        etat.magasin.objets.remove(&id);
+    }
+}
+
+/// Un objet que cet appareil pose dans le magasin. `precedent` : la version qu'il remplace (son `modifie` fixe le minimum).
+fn poser(etat: &mut EtatFichiers, element: &Element, supprime: bool, precedent: Option<&Objet>, maintenant: i64) {
+    let modifie = maintenant.max(precedent.map_or(0, |p| p.modifie + 1));
+    let donnees = if supprime {
+        // Une pierre tombale ne garde pas le texte : elle voyagerait et resterait au serveur pour rien.
+        match element.donnees() {
+            Value::Object(mut m) if m.contains_key("contenu") => {
+                m.insert("contenu".into(), Value::String(String::new()));
+                Value::Object(m)
+            }
+            autre => autre,
+        }
+    } else {
+        element.donnees()
+    };
+    etat.magasin.poser(Objet { id: element.id(), genre: Genre::Fichier, calendrier: String::new(), donnees, modifie, supprime, auteur: String::new() });
+}
+
+/// **Met le magasin, la base et le disque d'accord**, pour les familles `actives`. Rend ce qui reste à faire sur le disque.
+pub fn reconcilier(etat: &mut EtatFichiers, locaux: &[Local], actives: &[Famille], maintenant: i64) -> Plan {
+    purger_les_tombes(etat, maintenant);
+    let mut plan = Plan::default();
+
+    // Une famille dont le disque paraît vidé d'un coup est sautée : ce serait lire un dossier illisible comme « tout supprimé ».
+    let mut sautees = BTreeSet::new();
+    for f in actives {
+        let sur_disque = locaux.iter().filter(|l| l.element.famille == *f).count();
+        let connus = etat.base.values().filter(|(bf, _)| bf == f).count();
+        if sur_disque == 0 && connus >= SEUIL_SUSPECT {
+            crate::diag!("[fichiers] {} : disque vide alors que {connus} fichiers étaient synchronisés : AUCUNE suppression", f.code());
+            sautees.insert(*f);
+        }
+    }
+
+    let par_id: BTreeMap<String, &Local> = locaux.iter().map(|l| (l.element.id(), l)).collect();
+    let mut ids: BTreeSet<String> = par_id.keys().cloned().collect();
+    ids.extend(etat.magasin.objets.values().filter(|o| o.genre == Genre::Fichier).map(|o| o.id.clone()));
+    ids.extend(etat.base.keys().cloned());
+
+    for id in ids {
+        let l = par_id.get(&id).copied();
+        let objet = etat.magasin.objets.get(&id).cloned();
+        // Un objet vivant mais illisible : ignoré, jamais pris pour une suppression.
+        let m = match objet.as_ref().filter(|o| !o.supprime) {
+            Some(o) => match element_de_objet(o) {
+                Some(e) => Some(e),
+                None => continue,
+            },
+            None => None,
+        };
+        let famille = l
+            .map(|l| l.element.famille)
+            .or_else(|| m.as_ref().map(|e| e.famille))
+            .or_else(|| etat.base.get(&id).map(|(f, _)| *f))
+            .or_else(|| objet.as_ref().and_then(|o| Famille::lire(o.donnees.get("famille")?.as_str()?)));
+        let Some(famille) = famille else { continue };
+        if !actives.contains(&famille) || sautees.contains(&famille) {
+            continue;
+        }
+        let hl = l.map(|l| l.element.empreinte());
+        let hm = m.as_ref().map(Element::empreinte);
+        let b = etat.base.get(&id).map(|(_, h)| *h);
+        let base_avant = etat.base.get(&id).copied();
+
+        if hl == hm {
+            let ancien = etat.base.get(&id).copied();
+            match hl {
+                Some(h) => {
+                    etat.base.insert(id.clone(), (famille, h));
+                }
+                None => {
+                    etat.base.remove(&id);
+                }
+            }
+            plan.etat_change |= ancien != etat.base.get(&id).copied();
+            continue;
+        }
+
+        // Qui gagne : `true` = le serveur (on l'applique au disque), `false` = le disque (on l'envoie).
+        let le_serveur_gagne = if b == hl {
+            true
+        } else if b == hm {
+            false
+        } else {
+            match (l, m.as_ref()) {
+                (Some(_), None) => false, // une modification l'emporte sur une suppression
+                (None, Some(_)) => true,
+                (Some(l), Some(_)) => {
+                    let plus_recent_ici = objet.as_ref().is_some_and(|o| l.modifie > o.modifie);
+                    if !plus_recent_ici {
+                        plan.sauvegarder.push(l.element.clone());
+                    }
+                    !plus_recent_ici
+                }
+                (None, None) => true,
+            }
+        };
+
+        plan.etat_change = true;
+        if le_serveur_gagne {
+            match (&m, l) {
+                (Some(e), _) => {
+                    plan.ecrire.push(Geste { element: e.clone(), id: id.clone(), base_avant });
+                    etat.base.insert(id.clone(), (famille, e.empreinte()));
+                }
+                (None, Some(l)) => {
+                    plan.supprimer.push(Geste { element: l.element.clone(), id: id.clone(), base_avant });
+                    etat.base.remove(&id);
+                }
+                (None, None) => {
+                    etat.base.remove(&id);
+                }
+            }
+        } else {
+            match (l, objet.as_ref()) {
+                (Some(l), precedent) => {
+                    poser(etat, &l.element, false, precedent, maintenant);
+                    etat.base.insert(id.clone(), (famille, l.element.empreinte()));
+                    plan.a_envoyer = true;
+                }
+                (None, Some(o)) if !o.supprime => {
+                    // Supprimé ici : la pierre tombale reprend le chemin de la version vivante.
+                    if let Some(e) = m.as_ref() {
+                        poser(etat, e, true, Some(o), maintenant);
+                        plan.a_envoyer = true;
+                    }
+                    etat.base.remove(&id);
+                }
+                (None, _) => {
+                    etat.base.remove(&id);
+                }
+            }
+        }
+    }
+    plan
+}
+
+/// Les versions d'ICI que le serveur vient d'écraser (envoyées, puis remplacées par une version plus récente ou par une
+/// suppression) : à garder dans `.conflits\`, jamais perdues en silence. PUR.
+pub fn ecrasees(envoyes: &[Objet], magasin: &Magasin) -> Vec<Element> {
+    envoyes
+        .iter()
+        .filter(|o| !o.supprime)
+        .filter(|o| magasin.objets.get(&o.id).is_some_and(|actuel| actuel.donnees != o.donnees))
+        .filter_map(element_de_objet)
+        .collect()
+}
+
+/// Un geste a échoué : l'état commun redevient ce qu'il était, le geste sera retenté.
+pub fn annuler_les_echecs(etat: &mut EtatFichiers, echecs: &[&Geste]) {
+    for g in echecs {
+        match g.base_avant {
+            Some(v) => {
+                etat.base.insert(g.id.clone(), v);
+            }
+            None => {
+                etat.base.remove(&g.id);
+            }
+        }
+    }
+}
+
+// ───────────────────────────── le disque ─────────────────────────────
+
+fn modifie_de(chemin: &Path) -> i64 {
+    std::fs::metadata(chemin)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Ce qui est sur le disque, pour les familles demandées. Une famille dont le dossier est introuvable n'y figure pas.
+///
+/// `None` : un fichier listé n'a pas pu être lu (éditeur ou antivirus qui le tient, trop gros…). ⛔ On saute alors TOUTE la
+/// passe : un fichier illisible ne doit pas passer pour supprimé et partir en pierre tombale vers les autres PC.
+pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
+    let mut sortie = Vec::new();
+    for f in actives {
+        let Some(racine) = f.racine().filter(|r| r.is_dir()) else { continue };
+        let dossiers = match f {
+            Famille::Script => scripts::lister_dossiers(&racine),
+            Famille::Touches => configs::lister_dossiers(&racine),
+        };
+        sortie.extend(dossiers.into_iter().map(|d| Local { element: Element { famille: *f, reference: d, contenu: None }, modifie: 0 }));
+        match f {
+            Famille::Script => {
+                let en_attente = scripts::recus(&racine);
+                for s in scripts::lister(&racine) {
+                    if en_attente.contains(&s.nom) {
+                        continue;
+                    }
+                    let Ok(texte) = scripts::lire(&racine, &s.nom) else { return None };
+                    let modifie = modifie_de(&racine.join(&s.nom));
+                    sortie.push(Local { element: Element { famille: *f, reference: s.nom, contenu: Some(texte) }, modifie });
+                }
+                // Une version en attente compte comme « déjà reçue » : sans cela la synchro renverrait l'ancienne au serveur.
+                for r in en_attente {
+                    if let Some(texte) = scripts::lire_recu(&racine, &r) {
+                        let modifie = modifie_de(&crate::win32::recus::chemin(&racine, &r, None));
+                        sortie.push(Local { element: Element { famille: *f, reference: r, contenu: Some(texte) }, modifie });
+                    }
+                }
+            }
+            Famille::Touches => {
+                let en_attente = configs::recus(&racine);
+                for r in configs::lister(&racine) {
+                    if en_attente.contains(&r) {
+                        continue;
+                    }
+                    let Ok(texte) = configs::lire_brut(&racine, &r) else { return None };
+                    let modifie = modifie_de(&racine.join(format!("{r}.toml")));
+                    sortie.push(Local { element: Element { famille: *f, reference: r, contenu: Some(texte) }, modifie });
+                }
+                for r in en_attente {
+                    if let Some(texte) = configs::lire_recu(&racine, &r) {
+                        let modifie = modifie_de(&crate::win32::recus::chemin(&racine, &r, Some("toml")));
+                        sortie.push(Local { element: Element { famille: *f, reference: r, contenu: Some(texte) }, modifie });
+                    }
+                }
+            }
+        }
+    }
+    Some(sortie)
+}
+
+/// La version écrasée par un conflit : `.conflits\<chemin avec ~>.<date>`, jamais listée par la page.
+fn sauvegarder(e: &Element, maintenant: i64) {
+    let (Some(racine), Some(texte)) = (e.famille.racine(), e.contenu.as_deref()) else { return };
+    crate::win32::recus::garder(&racine, &e.reference, texte, maintenant);
+}
+
+fn ecrire_un(g: &Geste) -> Result<(), String> {
+    let e = &g.element;
+    let racine = e.famille.racine().ok_or("dossier introuvable")?;
+    match (e.famille, e.contenu.as_deref()) {
+        (Famille::Script, None) => {
+            if racine.join(&e.reference).is_dir() {
+                return Ok(());
+            }
+            scripts::preparer()?;
+            scripts::creer_dossier(&racine, &e.reference)
+        }
+        (Famille::Script, Some(texte)) => {
+            scripts::preparer()?;
+            scripts::nom_valide(&e.reference)?;
+            // ⛔ Jamais dans `scripts\` : en salle d'attente jusqu'à la validation (voir `recus`).
+            crate::win32::recus::ecrire(&racine, &e.reference, None, texte)
+        }
+        (Famille::Touches, None) => {
+            if racine.join(&e.reference).is_dir() {
+                return Ok(());
+            }
+            configs::creer_dossier(&racine, &e.reference).map(|_| ())
+        }
+        (Famille::Touches, Some(texte)) => {
+            configs::chemin(&racine, &e.reference).ok_or("nom de configuration invalide")?;
+            if texte.len() > configs::TEXTE_MAX_OCTETS {
+                return Err("configuration trop grosse".into());
+            }
+            configs::analyser(texte, configs::decouper(&e.reference).1)?;
+            crate::win32::recus::ecrire(&racine, &e.reference, Some("toml"), texte)
+        }
+    }
+}
+
+fn supprimer_un(g: &Geste) -> Result<(), String> {
+    let e = &g.element;
+    let racine = e.famille.racine().ok_or("dossier introuvable")?;
+    // Rien venu du serveur ne détruit un fichier sans en laisser une copie dans `.conflits\`.
+    if !e.est_dossier() {
+        let vivant = match e.famille {
+            Famille::Script => scripts::lire(&racine, &e.reference).ok(),
+            Famille::Touches => configs::lire_brut(&racine, &e.reference).ok(),
+        };
+        if let Some(t) = vivant {
+            crate::win32::recus::garder(&racine, &e.reference, &t, crate::win32::agenda_partage::maintenant_ms());
+        }
+        crate::win32::recus::supprimer(&racine, &e.reference, (e.famille == Famille::Touches).then_some("toml"));
+    }
+    let existe = |f: Famille| match f {
+        Famille::Script => scripts::lire(&racine, &e.reference).is_ok(),
+        Famille::Touches => configs::lire_brut(&racine, &e.reference).is_ok(),
+    };
+    if !e.est_dossier() && !existe(e.famille) {
+        return Ok(());
+    }
+    match (e.famille, e.est_dossier()) {
+        (Famille::Script, false) => scripts::supprimer(&racine, &e.reference),
+        (Famille::Script, true) => scripts::supprimer_dossier(&racine, &e.reference),
+        (Famille::Touches, false) => configs::supprimer(&racine, &e.reference),
+        (Famille::Touches, true) => configs::supprimer_dossier(&racine, &e.reference),
+    }
+}
+
+fn profondeur(e: &Element) -> usize {
+    e.reference.matches('/').count()
+}
+
+/// Fait les gestes du plan sur le disque. Rend ceux qui ont échoué. L'ordre compte : les dossiers avant leur contenu pour
+/// écrire, le contenu avant ses dossiers (les plus profonds d'abord) pour supprimer.
+pub fn appliquer_au_disque(plan: &Plan, maintenant: i64) -> Vec<Geste> {
+    for e in &plan.sauvegarder {
+        sauvegarder(e, maintenant);
+    }
+    let mut echecs = Vec::new();
+    let mut a_ecrire: Vec<&Geste> = plan.ecrire.iter().collect();
+    a_ecrire.sort_by_key(|g| (!g.element.est_dossier(), profondeur(&g.element)));
+    for g in a_ecrire {
+        if let Err(motif) = ecrire_un(g) {
+            crate::diag!("[fichiers] écriture de « {} » refusée : {motif}", g.element.reference);
+            echecs.push(g.clone());
+        }
+    }
+    let mut a_supprimer: Vec<&Geste> = plan.supprimer.iter().collect();
+    a_supprimer.sort_by_key(|g| (g.element.est_dossier(), std::cmp::Reverse(profondeur(&g.element))));
+    for g in a_supprimer {
+        if let Err(motif) = supprimer_un(g) {
+            crate::diag!("[fichiers] suppression de « {} » impossible : {motif}", g.element.reference);
+            echecs.push(g.clone());
+        }
+    }
+    echecs
+}
+
+// ───────────────────────────── l'état en mémoire et sur le disque ─────────────────────────────
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Reglages {
+    scripts: bool,
+    touches: bool,
+}
+
+impl Reglages {
+    fn actives(self) -> Vec<Famille> {
+        [(self.scripts, Famille::Script), (self.touches, Famille::Touches)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
+    }
+}
+
+#[derive(Debug, Default)]
+struct Statut {
+    derniere_reussite: Option<i64>,
+    erreur: Option<String>,
+    en_cours: bool,
+}
+
+static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false });
+static ETAT: Mutex<EtatFichiers> = Mutex::new(EtatFichiers { magasin: Magasin::new(), base: BTreeMap::new() });
+static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, en_cours: false });
+static COMPTE: Mutex<String> = Mutex::new(String::new());
+static DEMARRE: AtomicBool = AtomicBool::new(false);
+static DEMANDE: AtomicBool = AtomicBool::new(false);
+static MAINTENANT: AtomicBool = AtomicBool::new(false);
+/// Des fichiers ont changé SUR LE DISQUE à cause du serveur : l'interface doit relire (voir `prendre_les_changements`).
+static CHANGEMENT: AtomicBool = AtomicBool::new(false);
+
+fn lire_json(fichier: &str) -> Value {
+    crate::config::config_path(fichier)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn lire_les_reglages() -> Reglages {
+    let v = lire_json(FICHIER_REGLAGES);
+    Reglages { scripts: v["scripts"].as_bool().unwrap_or(false), touches: v["touches"].as_bool().unwrap_or(false) }
+}
+
+fn ecrire_les_reglages(r: Reglages) {
+    if cfg!(test) {
+        return;
+    }
+    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches }).to_string());
+}
+
+fn etat_en_json(etat: &EtatFichiers, compte: &str) -> Value {
+    let base: serde_json::Map<String, Value> = etat.base.iter().map(|(id, (f, h))| (id.clone(), json!([f.code(), format!("{h:016x}")]))).collect();
+    json!({ "compte": compte, "magasin": etat.magasin.en_json(), "base": base })
+}
+
+fn etat_depuis_json(v: &Value) -> (EtatFichiers, String) {
+    let magasin = if v["magasin"].is_null() { Magasin::new() } else { Magasin::depuis_json(&v["magasin"]) };
+    let base = v["base"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(id, e)| {
+                    let f = Famille::lire(e.get(0)?.as_str()?)?;
+                    Some((id.clone(), (f, u64::from_str_radix(e.get(1)?.as_str()?, 16).ok()?)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (EtatFichiers { magasin, base }, v["compte"].as_str().unwrap_or("").to_string())
+}
+
+fn ecrire_l_etat(etat: &EtatFichiers, compte: &str) {
+    if cfg!(test) {
+        return;
+    }
+    if !crate::config::write_config_atomique(FICHIER_ETAT, etat_en_json(etat, compte).to_string()) {
+        crate::diag!("[fichiers] ⛔ état de synchro non écrit");
+    }
+}
+
+/// Un compte différent (autre code d'invitation) repart d'un état vide : les fichiers d'ici restent et seront envoyés.
+fn empreinte_du_compte(cible: &str, jeton: &str) -> String {
+    format!("{:016x}", fnv(format!("{cible}\n{jeton}").as_bytes(), 0xcbf2_9ce4_8422_2325))
+}
+
+// ───────────────────────────── ce que l'application appelle ─────────────────────────────
+
+pub fn demarrer() {
+    if DEMARRE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    *verrouiller(&REGLAGES) = lire_les_reglages();
+    let (etat, compte) = etat_depuis_json(&lire_json(FICHIER_ETAT));
+    *verrouiller(&ETAT) = etat;
+    *verrouiller(&COMPTE) = compte;
+    std::thread::Builder::new().name("fichiers-sync".into()).spawn(boucle).ok();
+}
+
+pub fn est_actif(famille: Famille) -> bool {
+    let r = *verrouiller(&REGLAGES);
+    match famille {
+        Famille::Script => r.scripts,
+        Famille::Touches => r.touches,
+    }
+}
+
+/// Allume ou éteint la synchro d'une famille. Éteindre ne supprime rien, ni ici ni sur le serveur.
+pub fn basculer(famille: Famille) {
+    let neuf = {
+        let mut r = verrouiller(&REGLAGES);
+        match famille {
+            Famille::Script => r.scripts = !r.scripts,
+            Famille::Touches => r.touches = !r.touches,
+        }
+        *r
+    };
+    ecrire_les_reglages(neuf);
+    verrouiller(&STATUT).erreur = None;
+    DEMANDE.store(true, Ordering::SeqCst);
+}
+
+pub fn synchroniser_maintenant() {
+    MAINTENANT.store(true, Ordering::SeqCst);
+    DEMANDE.store(true, Ordering::SeqCst);
+}
+
+/// `true` UNE fois après qu'un échange a changé des fichiers : à appeler sur le fil de l'interface, qui relit alors ses listes.
+pub fn prendre_les_changements() -> bool {
+    CHANGEMENT.swap(false, Ordering::SeqCst)
+}
+
+/// Ce que la page montre pour UNE famille.
+pub fn etat_json(famille: Famille) -> Value {
+    let s = verrouiller(&STATUT);
+    json!({
+        "actif": est_actif(famille),
+        "compte": notes_sync::est_configure(),
+        "en_cours": s.en_cours,
+        "derniere_reussite": s.derniere_reussite,
+        "erreur": s.erreur,
+    })
+}
+
+// ───────────────────────────── le fil réseau ─────────────────────────────
+
+fn boucle() {
+    let mut prochaine = Instant::now();
+    let mut echecs: u32 = 0;
+    let mut jusqu_a = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let demande = DEMANDE.swap(false, Ordering::SeqCst);
+        let tout_de_suite = MAINTENANT.swap(false, Ordering::SeqCst);
+        if !demande && Instant::now() < prochaine {
+            continue;
+        }
+        let actives = verrouiller(&REGLAGES).actives();
+        let Some((cible, jeton)) = notes_sync::identifiants().filter(|_| !actives.is_empty()) else { continue };
+        if !tout_de_suite && Instant::now() < jusqu_a {
+            continue;
+        }
+        prochaine = Instant::now() + PERIODE_ECHANGE;
+        verrouiller(&STATUT).en_cours = true;
+        let issue = std::panic::catch_unwind(|| cycle(&cible, &jeton, &actives)).unwrap_or_else(|_| Err("erreur interne".into()));
+        let mut statut = verrouiller(&STATUT);
+        statut.en_cours = false;
+        match issue {
+            Ok(()) => {
+                echecs = 0;
+                statut.derniere_reussite = Some(maintenant_ms());
+                statut.erreur = None;
+            }
+            Err(motif) => {
+                crate::diag!("[fichiers] échange avec {cible} : {motif}");
+                echecs += 1;
+                jusqu_a = Instant::now() + Duration::from_secs((30u64 << echecs.min(5)).min(ATTENTE_MAX_S));
+                statut.erreur = Some(motif);
+            }
+        }
+    }
+}
+
+/// Une passe sur le disque : réconcilier, faire les gestes, rendre compte des échecs. `true` si le disque a changé.
+fn passe_sur_le_disque(actives: &[Famille], compte: &str) -> bool {
+    let Some(locaux) = scanner(actives) else {
+        crate::diag!("[fichiers] un fichier est illisible : passe sautée");
+        return false;
+    };
+    let maintenant = maintenant_ms();
+    let plan = {
+        let mut etat = verrouiller(&ETAT);
+        reconcilier(&mut etat, &locaux, actives, maintenant)
+    };
+    let echecs = appliquer_au_disque(&plan, maintenant);
+    let a_change = plan.ecrire.len() + plan.supprimer.len() > echecs.len();
+    let copie = {
+        let mut etat = verrouiller(&ETAT);
+        annuler_les_echecs(&mut etat, &echecs.iter().collect::<Vec<_>>());
+        (plan.etat_change || !echecs.is_empty()).then(|| etat.clone())
+    };
+    if let Some(copie) = copie {
+        ecrire_l_etat(&copie, compte);
+    }
+    if a_change {
+        CHANGEMENT.store(true, Ordering::SeqCst);
+    }
+    if plan.a_envoyer {
+        DEMANDE.store(true, Ordering::SeqCst);
+    }
+    a_change
+}
+
+fn cycle(cible: &str, jeton: &str, actives: &[Famille]) -> Result<(), String> {
+    let compte = empreinte_du_compte(cible, jeton);
+    {
+        let mut c = verrouiller(&COMPTE);
+        if *c != compte {
+            *verrouiller(&ETAT) = EtatFichiers::default();
+            *c = compte.clone();
+        }
+    }
+    passe_sur_le_disque(actives, &compte);
+    let client = meteo::Client::ouvrir("fichiers")?;
+    echanger_les_objets(&client, cible, jeton, &compte)?;
+    // Ce que le serveur vient d'apporter va tout de suite sur le disque.
+    passe_sur_le_disque(actives, &compte);
+    Ok(())
+}
+
+/// Les objets à envoyer maintenant : dans l'ordre, tant que le total tient (au moins un). Le reste partira au cycle suivant.
+fn lot(objets: Vec<Objet>, octets_max: usize) -> (Vec<Objet>, bool) {
+    let mut total = 0usize;
+    let mut gardes = Vec::new();
+    let mut reste = false;
+    for o in objets {
+        let taille = o.en_json().to_string().len();
+        if !gardes.is_empty() && total + taille > octets_max {
+            reste = true;
+            continue;
+        }
+        total += taille;
+        gardes.push(o);
+    }
+    (gardes, reste)
+}
+
+/// ⛔ Aucun verrou tenu pendant l'envoi.
+fn echanger_les_objets(client: &meteo::Client, cible: &str, jeton: &str, compte: &str) -> Result<(), String> {
+    let url = format!("http://{cible}/v1/fichiers/echanger");
+    let entetes = [format!("Authorization: Bearer {jeton}"), "Content-Type: application/json".to_string()];
+    let (corps, envoyes, deborde) = {
+        let etat = verrouiller(&ETAT);
+        let mut corps = echange::requete(&etat.magasin);
+        let (envoyes, deborde) = lot(etat.magasin.objets_a_pousser().into_iter().take(echange::OBJETS_MAX).collect(), LOT_OCTETS_MAX);
+        corps["objets"] = Value::Array(envoyes.iter().map(Objet::en_json).collect());
+        (corps, envoyes, deborde)
+    };
+    let reponse = agenda_sync::poster(client, &url, &entetes, &corps)?;
+    let (appliquee, perdues) = {
+        let mut etat = verrouiller(&ETAT);
+        let appliquee = echange::appliquer_la_reponse_fichiers(&mut etat.magasin, &envoyes, &reponse).map_err(|c| format!("réponse mal formée ({c})"))?;
+        (appliquee, ecrasees(&envoyes, &etat.magasin))
+    };
+    for e in &perdues {
+        sauvegarder(e, maintenant_ms());
+    }
+    if deborde {
+        DEMANDE.store(true, Ordering::SeqCst);
+    }
+    if !appliquee.voulus.is_empty() {
+        let (second, envoyes) = {
+            let etat = verrouiller(&ETAT);
+            let voulus: Vec<Objet> = appliquee.voulus.iter().filter_map(|id| etat.magasin.objets.get(id).cloned()).collect();
+            let (envoyes, _) = lot(voulus, LOT_OCTETS_MAX);
+            let mut second = echange::requete_des_voulus(&etat.magasin, &appliquee.voulus);
+            second["objets"] = Value::Array(envoyes.iter().map(Objet::en_json).collect());
+            (second, envoyes)
+        };
+        agenda_sync::poster(client, &url, &entetes, &second)?;
+        echange::confirmer_l_envoi(&mut verrouiller(&ETAT).magasin, &envoyes);
+    }
+    let copie = verrouiller(&ETAT).clone();
+    ecrire_l_etat(&copie, compte);
+    Ok(())
+}
+
+// ───────────────────────────── les tests ─────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::win32::agenda_echange::{appliquer_la_reponse_fichiers, requete, traiter_fichiers};
+
+    fn script(reference: &str, texte: &str) -> Local {
+        Local { element: Element { famille: Famille::Script, reference: reference.into(), contenu: Some(texte.into()) }, modifie: 1 }
+    }
+
+    fn dossier(reference: &str) -> Local {
+        Local { element: Element { famille: Famille::Script, reference: reference.into(), contenu: None }, modifie: 0 }
+    }
+
+    const TOUS: [Famille; 2] = [Famille::Script, Famille::Touches];
+
+    /// Un PC : un « disque » (référence → local) et un état de synchro. Le serveur est un `Magasin` passé en paramètre.
+    #[derive(Default)]
+    struct Pc {
+        disque: BTreeMap<String, Local>,
+        etat: EtatFichiers,
+        temps: i64,
+        sauvegardes: Vec<Element>,
+    }
+
+    impl Pc {
+        fn ecrire(&mut self, reference: &str, texte: &str) {
+            self.temps += 1000;
+            let mut l = script(reference, texte);
+            l.modifie = self.temps;
+            self.disque.insert(reference.to_string(), l);
+        }
+
+        fn supprimer(&mut self, reference: &str) {
+            self.disque.remove(reference);
+        }
+
+        fn cycle(&mut self, serveur: &mut Magasin) {
+            self.temps += 1000;
+            self.passe();
+            let corps = requete(&self.etat.magasin);
+            let envoyes: Vec<Objet> = self.etat.magasin.objets_a_pousser();
+            let (reponse, _) = traiter_fichiers(serveur, &corps).unwrap();
+            let a = appliquer_la_reponse_fichiers(&mut self.etat.magasin, &envoyes, &reponse).unwrap();
+            self.sauvegardes.extend(ecrasees(&envoyes, &self.etat.magasin));
+            if !a.voulus.is_empty() {
+                let second = echange_voulus(&self.etat.magasin, &a.voulus);
+                traiter_fichiers(serveur, &second).unwrap();
+                crate::win32::agenda_echange::confirmer_l_envoi(&mut self.etat.magasin, &envoyes);
+            }
+            self.passe();
+        }
+
+        /// `reconcilier` puis les gestes appliqués au disque simulé.
+        fn passe(&mut self) {
+            let locaux: Vec<Local> = self.disque.values().cloned().collect();
+            let plan = reconcilier(&mut self.etat, &locaux, &TOUS, self.temps);
+            for g in &plan.ecrire {
+                self.disque.insert(g.element.reference.clone(), Local { element: g.element.clone(), modifie: self.temps });
+            }
+            for g in &plan.supprimer {
+                self.disque.remove(&g.element.reference);
+            }
+            self.sauvegardes.extend(plan.sauvegarder);
+        }
+
+        fn texte(&self, reference: &str) -> Option<String> {
+            self.disque.get(reference).and_then(|l| l.element.contenu.clone())
+        }
+    }
+
+    fn echange_voulus(m: &Magasin, voulus: &[String]) -> Value {
+        crate::win32::agenda_echange::requete_des_voulus(m, voulus)
+    }
+
+    #[test]
+    fn un_script_cree_sur_un_pc_arrive_sur_l_autre() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.ecrire("ping.sh", "echo ok");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.texte("ping.sh").as_deref(), Some("echo ok"));
+    }
+
+    #[test]
+    fn une_modification_puis_une_suppression_voyagent() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.ecrire("x.sh", "v1");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        b.ecrire("x.sh", "v2");
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        assert_eq!(a.texte("x.sh").as_deref(), Some("v2"));
+        a.supprimer("x.sh");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.texte("x.sh"), None, "la suppression se propage");
+    }
+
+    #[test]
+    fn une_modification_plus_recente_que_la_suppression_l_emporte() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.ecrire("x.sh", "v1");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        a.supprimer("x.sh");
+        a.cycle(&mut serveur);
+        b.temps = a.temps + 50_000;
+        b.ecrire("x.sh", "v2");
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        assert_eq!(a.texte("x.sh").as_deref(), Some("v2"), "le fichier modifié après la suppression revient");
+        assert_eq!(b.texte("x.sh").as_deref(), Some("v2"));
+    }
+
+    #[test]
+    fn une_modification_plus_ancienne_que_la_suppression_perd_mais_est_gardee() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.ecrire("x.sh", "v1");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        b.ecrire("x.sh", "v2 hors ligne");
+        a.temps = b.temps + 50_000;
+        a.supprimer("x.sh");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.texte("x.sh"), None, "la suppression, plus récente, gagne");
+        assert_eq!(b.sauvegardes.iter().filter_map(|e| e.contenu.as_deref()).collect::<Vec<_>>(), ["v2 hors ligne"]);
+    }
+
+    #[test]
+    fn deux_modifications_la_plus_recente_gagne_et_l_autre_est_gardee() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.ecrire("x.sh", "v1");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        a.ecrire("x.sh", "de A");
+        b.temps = a.temps + 10_000;
+        b.ecrire("x.sh", "de B");
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        assert_eq!(a.texte("x.sh").as_deref(), Some("de B"), "B est plus récent");
+        assert_eq!(a.sauvegardes.iter().filter_map(|e| e.contenu.as_deref()).collect::<Vec<_>>(), ["de A"], "la version écrasée est gardée");
+        b.cycle(&mut serveur);
+        assert_eq!(b.texte("x.sh").as_deref(), Some("de B"));
+    }
+
+    #[test]
+    fn des_dossiers_vides_voyagent_aussi() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.disque.insert("Reseau".into(), dossier("Reseau"));
+        a.ecrire("Reseau/p.sh", "x");
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert!(b.disque.contains_key("Reseau") && b.texte("Reseau/p.sh").is_some());
+    }
+
+    #[test]
+    fn un_disque_soudain_vide_ne_supprime_rien() {
+        let mut serveur = Magasin::new();
+        let mut a = Pc::default();
+        for n in 0..5 {
+            a.ecrire(&format!("s{n}.sh"), "x");
+        }
+        a.cycle(&mut serveur);
+        a.disque.clear(); // dossier illisible, pas « tout supprimé »
+        a.cycle(&mut serveur);
+        assert_eq!(serveur.objets.values().filter(|o| !o.supprime).count(), 5, "aucune pierre tombale n'est partie");
+    }
+
+    #[test]
+    fn un_objet_du_serveur_qui_ment_sur_son_chemin_est_ignore() {
+        let mut etat = EtatFichiers::default();
+        let vrai = Element { famille: Famille::Script, reference: "ok.sh".into(), contenu: Some("x".into()) };
+        let mauvais_chemin = Objet { id: vrai.id(), genre: Genre::Fichier, calendrier: String::new(), donnees: json!({ "famille": "script", "ref": "autre.sh", "contenu": "x" }), modifie: 5, supprime: false, auteur: String::new() };
+        let traversee = Objet { id: id_de(Famille::Script, false, "../x.sh"), genre: Genre::Fichier, calendrier: String::new(), donnees: json!({ "famille": "script", "ref": "../x.sh", "contenu": "x" }), modifie: 5, supprime: false, auteur: String::new() };
+        etat.magasin.fusionner(vec![mauvais_chemin, traversee]);
+        let plan = reconcilier(&mut etat, &[], &TOUS, 10);
+        assert!(plan.ecrire.is_empty() && plan.supprimer.is_empty());
+    }
+
+    #[test]
+    fn des_noms_dangereux_ne_passent_pas() {
+        for r in ["../x.sh", "a/../b.sh", "C:/x.sh", "..\\x.sh", "/etc/x.sh", "a&b.sh", "con.sh", "x.exe", ""] {
+            assert!(!nom_sur(Famille::Script, false, r), "{r}");
+        }
+        for r in ["..", "a/..", "C:", "a b/", "a/b/c/d/e"] {
+            assert!(!nom_sur(Famille::Script, true, r) && !nom_sur(Famille::Touches, true, r), "{r}");
+        }
+        assert!(nom_sur(Famille::Script, false, "Reseau/ping.sh"));
+        assert!(nom_sur(Famille::Touches, false, "Jeux/Mine"));
+        assert!(!nom_sur(Famille::Touches, false, "Jeux rapides"), "la référence doit être déjà réduite");
+    }
+
+    #[test]
+    fn un_geste_echoue_est_retente_et_ne_devient_pas_une_modification_locale() {
+        let mut etat = EtatFichiers::default();
+        let e = Element { famille: Famille::Script, reference: "r.sh".into(), contenu: Some("du serveur".into()) };
+        etat.magasin.fusionner(vec![Objet { id: e.id(), genre: Genre::Fichier, calendrier: String::new(), donnees: e.donnees(), modifie: 5, supprime: false, auteur: String::new() }]);
+        let plan = reconcilier(&mut etat, &[], &TOUS, 10);
+        assert_eq!(plan.ecrire.len(), 1);
+        annuler_les_echecs(&mut etat, &plan.ecrire.iter().collect::<Vec<_>>());
+        assert!(etat.base.is_empty(), "la base redevient vide : l'écriture sera retentée");
+        let plan2 = reconcilier(&mut etat, &[], &TOUS, 20);
+        assert_eq!(plan2.ecrire.len(), 1);
+    }
+
+    #[test]
+    fn les_pierres_tombales_trop_vieilles_sont_purgees() {
+        let mut etat = EtatFichiers::default();
+        let e = Element { famille: Famille::Script, reference: "v.sh".into(), contenu: Some(String::new()) };
+        etat.magasin.fusionner(vec![Objet { id: e.id(), genre: Genre::Fichier, calendrier: String::new(), donnees: e.donnees(), modifie: 1, supprime: true, auteur: String::new() }]);
+        reconcilier(&mut etat, &[], &TOUS, (TOMBE_JOURS_CLIENT + 1) * JOUR_MS);
+        assert!(etat.magasin.objets.is_empty());
+    }
+
+    #[test]
+    fn une_famille_eteinte_n_est_pas_touchee() {
+        let mut etat = EtatFichiers::default();
+        let plan = reconcilier(&mut etat, &[script("a.sh", "x")], &[Famille::Touches], 10);
+        assert!(etat.magasin.objets.is_empty() && !plan.a_envoyer);
+    }
+
+    #[test]
+    fn l_etat_fait_l_aller_retour_du_disque() {
+        let mut etat = EtatFichiers::default();
+        reconcilier(&mut etat, &[script("a.sh", "x")], &TOUS, 10);
+        let (relu, compte) = etat_depuis_json(&etat_en_json(&etat, "abc"));
+        assert_eq!((relu, compte.as_str()), (etat, "abc"));
+    }
+
+    #[test]
+    fn l_identifiant_ignore_la_casse_et_distingue_fichier_et_dossier() {
+        assert_eq!(id_de(Famille::Script, false, "A/B.sh"), id_de(Famille::Script, false, "a/b.SH"));
+        assert_ne!(id_de(Famille::Touches, true, "Jeux"), id_de(Famille::Touches, false, "Jeux"));
+        assert_ne!(id_de(Famille::Script, false, "x"), id_de(Famille::Touches, false, "x"));
+        assert!(crate::win32::agenda_partage::id_valide(&id_de(Famille::Script, false, "x")));
+    }
+}

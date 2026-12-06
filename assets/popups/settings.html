@@ -39,6 +39,7 @@
 <meta charset="utf-8">
 <link rel="stylesheet" href="style.css">
 <script src="menu_contextuel.js"></script>
+<script src="arbre_dossiers.js"></script>
 <style>
   html {
     /* Réglable en direct par window.setState (voir push_state côté Rust,
@@ -3394,6 +3395,25 @@
         ];
     // L'index de la règle en cours de modification (null = on en ajoute une nouvelle).
     let touchesModification = null;
+    // L'arbre des configurations : dossiers repliés, ce qu'on range (clic « Ranger »), le dossier en
+    // cours de renommage et son texte. Voir `arbre_dossiers.js`.
+    const TOUCHES_PROFONDEUR_MAX = 4;
+    let touchesReplis = new Set();
+    let touchesRangement = null;
+    let touchesRenommage = null;
+    let touchesRecuOuvert = null;
+    let touchesNomDossier = "";
+    let touchesDossierNeuf = "";
+    const touchesArbre = window.arbreDossiers;
+    const touchesGlisser = touchesArbre.installer({
+      dossiers: () => (state.touches && state.touches.dossiersTouches) || [],
+      max: TOUCHES_PROFONDEUR_MAX,
+      surDepot: (charge, depot) => {
+        touchesRangement = null;
+        if (charge.sorte === "dossier") go("touches-dossier-deplacer", charge.id, touchesArbre.enUrl(depot));
+        else go("touches-deplacer", charge.id, touchesArbre.enUrl(depot));
+      },
+    });
     let raccourcisBrouillon = { lire: null, mp3: null };
     let touchesBrouillon = { nom: "", de: "", vers: "", portee: "partout", programme: "", repetition: "maintien", maintenu: "", texte: "", sequence: "", boucle: false, double: false, tenu: "", delai: "200", interruption: true, couche: "", bascule: false };
     function ttsBouton(libelle, id, verbe, desactive) {
@@ -3531,7 +3551,7 @@
       // sélectionnés (voir `reglages-structure-key-oubliee`). PAS le niveau de charge ni les curseurs :
       // une page reconstruite en pleine saisie d'un nom perdrait le texte.
       batterie: state.batterieReglages ? JSON.stringify(state.batterieReglages.appareils.map((a) => [a.cle, a.nom, a.nomPerso, a.masque, a.present])) : "",
-      touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
+      touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.dossiersTouches, state.touches.enPlus, touchesRecuOuvert, (state.touches.recus || []).map((r) => r.empreinte), state.touches.sync && [state.touches.sync.actif, state.touches.sync.compte, state.touches.sync.erreur], [...touchesReplis], touchesRangement, touchesRenommage, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
         // ⛔ Les polices recommandées des terminaux : « Installer » → « en cours » → « installée »
@@ -4222,6 +4242,87 @@
       });
     }
 
+    // ── L'arbre des configurations (dossiers imbriqués) ─────────────────────────────────────────
+    function rendreArbreDesConfigurations(t) {
+      const { estDans, profondeurDe, parentDe, dernierNom, joindre, enUrl } = touchesArbre;
+      const dossiers = t.dossiersTouches || [];
+      const configs = t.configurations || [];
+      const racine = el("div", {});
+      const decalage = (n) => "margin-left:" + (n * 18) + "px";
+      const visible = (chemin) => { for (let p = parentDe(chemin); p; p = parentDe(p)) if (touchesReplis.has(p)) return false; return true; };
+      const destinations = (charge) => {
+        const liste = [["", "Sans dossier"]];
+        for (const d of dossiers) {
+          if (charge.sorte === "dossier" && !touchesArbre.cibleValide(charge, d, dossiers, TOUCHES_PROFONDEUR_MAX)) continue;
+          if (charge.sorte !== "dossier" && d === parentDe(charge.id)) continue;
+          liste.push([d, d]);
+        }
+        return liste.filter(([d]) => touchesArbre.cibleValide(charge, enUrl(d), dossiers, TOUCHES_PROFONDEUR_MAX));
+      };
+      const ligneDeRangement = (charge, niveau) => el("div", { class: "row", style: decalage(niveau) }, [
+        el("span", { class: "hint" }, ["Ranger dans :"]),
+        ...destinations(charge).map(([d, libelle]) => el("button", { type: "button", class: "action", ...(d ? { "data-no-i18n": "" } : {}), onclick: () => {
+          touchesRangement = null;
+          go(charge.sorte === "dossier" ? "touches-dossier-deplacer" : "touches-deplacer", charge.id, enUrl(d));
+        } }, [libelle])),
+      ].filter(Boolean));
+      const enRangement = (charge) => touchesRangement && touchesRangement.sorte === charge.sorte && touchesRangement.id === charge.id;
+      const basculerRangement = (charge) => { touchesRangement = enRangement(charge) ? null : charge; render(); };
+
+      // La racine : cible de dépôt permanente.
+      racine.appendChild(el("div", { class: "row", "data-depot": ".", style: "min-height:1.6em" }, [el("span", { class: "hint" }, ["Sans dossier (racine) — déposez ici pour sortir d'un dossier"])]));
+
+      const ligneConfig = (ref, niveau) => {
+        const charge = { sorte: "config", id: ref, libelle: dernierNom(ref) };
+        const ligne = el("div", { class: "row", style: decalage(niveau) }, [
+          el("button", { type: "button", class: "action", "data-no-i18n": "", "data-glisse": "", style: "flex:1;text-align:left", onclick: () => go("touches-config", ref) }, [(ref === t.active ? "● " : (t.enPlus || []).includes(ref) ? "✓ " : "") + dernierNom(ref)]),
+          ...(ref === t.active ? [] : [el("button", { type: "button", class: "action", title: "Active cette configuration EN MÊME TEMPS que la principale (en cas de conflit sur une touche, la principale gagne).", onclick: () => go("touches-en-plus", ref) }, [(t.enPlus || []).includes(ref) ? "✓ Aussi active" : "Aussi active"])]),
+          el("button", { type: "button", class: "action", onclick: () => basculerRangement(charge) }, ["Ranger"]),
+        ]);
+        touchesGlisser.glissable(ligne, charge);
+        const sortie = [ligne];
+        if (enRangement(charge)) sortie.push(ligneDeRangement(charge, niveau));
+        return sortie;
+      };
+
+      const ligneDossier = (chemin) => {
+        const niveau = profondeurDe(chemin) - 1;
+        const charge = { sorte: "dossier", id: chemin, libelle: dernierNom(chemin) };
+        const replie = touchesReplis.has(chemin);
+        const contenu = configs.filter((r) => estDans(r, chemin)).length;
+        const sortie = [];
+        if (touchesRenommage === chemin) {
+          const champ = el("input", { type: "text", class: "zone-name", maxlength: "40", spellcheck: "false", "data-no-i18n": "" });
+          champ.value = touchesNomDossier;
+          champ.addEventListener("input", () => { touchesNomDossier = champ.value; });
+          const valider = () => { const n = champ.value.trim(); touchesRenommage = null; if (n && n !== dernierNom(chemin)) go("touches-dossier-renommer", chemin, n); else render(); };
+          champ.addEventListener("keydown", (e) => { if (e.key === "Enter") valider(); if (e.key === "Escape") { touchesRenommage = null; render(); } });
+          sortie.push(el("div", { class: "row", "data-depot": chemin, style: decalage(niveau) }, [champ, el("button", { type: "button", class: "action", onclick: valider }, ["Valider"]), el("button", { type: "button", class: "action", onclick: () => { touchesRenommage = null; render(); } }, ["Annuler"])]));
+          return sortie;
+        }
+        const ligne = el("div", { class: "row", "data-depot": chemin, style: decalage(niveau) }, [
+          el("button", { type: "button", class: "action", "data-no-i18n": "", "data-glisse": "", style: "flex:1;text-align:left", onclick: () => { if (replie) touchesReplis.delete(chemin); else touchesReplis.add(chemin); render(); } }, [(replie ? "▸ " : "▾ ") + dernierNom(chemin) + "  (" + contenu + ")"]),
+          el("button", { type: "button", class: "action", onclick: () => { touchesRenommage = chemin; touchesNomDossier = dernierNom(chemin); render(); } }, ["Renommer"]),
+          el("button", { type: "button", class: "action", onclick: () => basculerRangement(charge) }, ["Ranger"]),
+          el("button", { type: "button", class: "action", onclick: () => go("touches-dossier-supprimer", chemin) }, ["Supprimer"]),
+        ]);
+        touchesGlisser.glissable(ligne, charge);
+        sortie.push(ligne);
+        if (enRangement(charge)) sortie.push(ligneDeRangement(charge, niveau));
+        return sortie;
+      };
+
+      configs.filter((r) => parentDe(r) === "").forEach((r) => ligneConfig(r, 0).forEach((n) => racine.appendChild(n)));
+      for (const d of dossiers) {
+        if (!visible(d)) continue;
+        ligneDossier(d).forEach((n) => racine.appendChild(n));
+        if (touchesReplis.has(d)) continue;
+        configs.filter((r) => parentDe(r) === d).forEach((r) => ligneConfig(r, profondeurDe(d)).forEach((n) => racine.appendChild(n)));
+      }
+      if (!configs.length && !dossiers.length) racine.appendChild(el("span", { class: "hint" }, ["Aucune configuration : ajoutez une règle pour en créer une."]));
+      return racine;
+    }
+
     function renderScroll() {
       const scroll = document.getElementById("scroll");
       scroll.replaceChildren();
@@ -4630,12 +4731,7 @@
         box.appendChild(el("p", { class: "hint" }, ["Observation : le moteur lit vos touches et note ce qu'il ferait, sans rien changer. Sans règle, rien ne s'allume. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient."]));
 
         box.appendChild(el("h3", {}, ["Configurations"]));
-        const liste = el("div", { class: "row" }, []);
-        for (const nom of t.configurations) {
-          liste.appendChild(el("button", { type: "button", class: "action", "data-no-i18n": "", onclick: () => go("touches-config", nom) }, [nom === t.active ? "● " + nom : nom]));
-        }
-        if (!t.configurations.length) liste.appendChild(el("span", { class: "hint" }, ["Aucune configuration : ajoutez une règle pour en créer une."]));
-        box.appendChild(liste);
+        box.appendChild(rendreArbreDesConfigurations(t));
         box.appendChild(el("div", { class: "row" }, [el("button", { type: "button", class: "action", id: "touches-dossier", onclick: () => go("touches-dossier") }, ["Ouvrir le dossier des configurations"]),
           touchesDesactive(el("button", { type: "button", class: "action", id: "touches-exporter", onclick: () => go("touches-exporter") }, ["Copier l'active"]), !t.active),
           el("button", { type: "button", class: "action", id: "touches-importer", onclick: () => go("touches-importer") }, ["Importer du presse-papiers"]),
@@ -4653,6 +4749,36 @@
           touchesDesactive(el("button", { type: "button", class: "action", id: "touches-dupliquer", onclick: () => go("touches-dupliquer", t.active) }, ["Dupliquer l'active"]), !t.active),
           touchesDesactive(el("button", { type: "button", class: "action", id: "touches-supprimer", onclick: () => go("touches-supprimer", t.active) }, ["Supprimer l'active"]), !t.active),
         ]));
+
+        const champDossier = el("input", { type: "text", class: "zone-name", id: "touches-dossier-nom", placeholder: "Nouveau dossier", maxlength: "40", spellcheck: "false" });
+        champDossier.value = touchesDossierNeuf;
+        champDossier.addEventListener("input", () => { touchesDossierNeuf = champDossier.value; });
+        box.appendChild(el("div", { class: "row" }, [
+          champDossier,
+          el("button", { type: "button", class: "action", id: "touches-dossier-creer", onclick: () => { const n = champDossier.value.trim(); if (n) { go("touches-dossier-creer", n); touchesDossierNeuf = ""; } } }, ["Créer un dossier"]),
+        ]));
+        // Reçues du serveur : elles n'agissent PAS tant qu'on ne les a pas lues et validées.
+        for (const r of (t.recus || [])) {
+          const ouvert = touchesRecuOuvert === r.reference;
+          box.appendChild(el("div", { class: "row" }, [
+            el("span", { class: "hint", "data-no-i18n": "" }, ["⚠ " + r.reference]),
+            el("span", { class: "hint" }, ["reçue du serveur, à valider"]),
+            el("button", { type: "button", class: "action", onclick: () => { touchesRecuOuvert = ouvert ? null : r.reference; render(); } }, [ouvert ? "Masquer" : "Lire"]),
+            ...(ouvert ? [
+              el("button", { type: "button", class: "action", title: "J'ai lu cette configuration : elle rejoint vos configurations", onclick: () => go("touches-recu-valider", r.reference, r.empreinte) }, ["Valider cette version"]),
+              el("button", { type: "button", class: "action", onclick: () => go("touches-recu-refuser", r.reference) }, ["Refuser"]),
+            ] : []),
+          ]));
+          if (ouvert) box.appendChild(el("pre", { class: "hint", "data-no-i18n": "", style: "white-space:pre-wrap;max-height:240px;overflow:auto;user-select:text" }, [r.texte]));
+        }
+        const sync = t.sync || {};
+        box.appendChild(el("div", { class: "row" }, [
+          el("button", { type: "button", class: "action", id: "touches-sync", title: "Garde vos configurations et leurs dossiers identiques sur tous vos PC, par le serveur (le compte des Notes). La configuration principale et les « aussi actives » restent propres à chaque PC.", onclick: () => go("touches-sync") }, [(sync.actif ? "✓ " : "") + "Synchroniser avec le serveur"]),
+          ...(sync.actif ? [el("button", { type: "button", class: "action", id: "touches-sync-maintenant", onclick: () => go("touches-sync-maintenant") }, ["Synchroniser maintenant"])] : []),
+          ...(sync.actif && !sync.compte ? [el("span", { class: "hint" }, ["Rejoignez d'abord le serveur depuis le panneau Notes (bouton « Rejoindre »)."])] : []),
+          ...(sync.actif && sync.compte && sync.erreur ? [el("span", { class: "hint", "data-no-i18n": "" }, ["⚠ " + sync.erreur])] : []),
+        ]));
+        box.appendChild(el("p", { class: "hint" }, ["● est la configuration principale (celle qu'on modifie) ; « Aussi active » en allume d'autres EN MÊME TEMPS : leurs règles s'ajoutent, et si une même touche est prise deux fois (même portée, même couche), la principale puis la première cochée gagnent. Les dossiers rangent les configurations (jusqu'à 4 niveaux) : glissez une configuration ou un dossier sur un dossier, ou utilisez « Ranger ». Un dossier non vide ne se supprime pas."]));
 
         if (touchesModification !== null && touchesModification >= t.regles.length) touchesModification = null;
         box.appendChild(el("h3", {}, ["Règles" + (t.active ? " — " + t.active : "")]));

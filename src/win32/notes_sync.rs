@@ -160,6 +160,13 @@ pub fn demarrer() {
     std::thread::Builder::new().name("notes-sync".into()).spawn(boucle).ok();
 }
 
+/// `(hôte:port, jeton)` du compte rejoint, s'il y en a un : la synchro des scripts et des remappages (`fichiers_sync`) s'en
+/// sert — c'est le MÊME compte personnel, pas une seconde invitation.
+pub fn identifiants() -> Option<(String, String)> {
+    let r = verrouiller(&REGLAGES);
+    r.est_configure().then(|| (r.cible.clone(), r.jeton.clone()))
+}
+
 pub fn est_configure() -> bool {
     verrouiller(&REGLAGES).est_configure()
 }

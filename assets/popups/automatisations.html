@@ -13,6 +13,25 @@
 
   ACTIONS ÉMISES (`go(...)`, segments encodés séparément) :
     ready · close · editer · tester <nom>
+    script_nouveau <nom> · script_lire <nom> · script_ecrire <nom> ·
+    script_lancer <nom> · script_supprimer <nom> · script_dossier ·
+    script_dossier_nouveau <dossier> · script_dossier_supprimer <dossier> ·
+    script_dossier_renommer <chemin> <nouveau nom> ·
+    script_dossier_deplacer <chemin> <dossier d'arrivée, « . » = racine> ·
+    script_deplacer <nom> <dossier, vide = sans dossier> ·
+    script_interpreteur <extension> <commande, vide = défaut> ·
+    script_valider <nom> <empreinte lue> · script_refuser <nom> · sync_scripts · sync_scripts_maintenant
+    (« . » ou « * » = la racine dans une destination ; « * » est ce que la page envoie)
+
+  APPELS DE RUST, EN PLUS : dire(texte, erreur) · editeScript(nom, texte) ·
+    scriptFait(nom, verbe). L'état porte aussi `scripts: [{nom, dossier, fichier, octets}]`
+    (`nom` = « a/b/fichier.ext », jusqu'à 4 niveaux), `dossiersScripts` (CHEMINS `a/b`, vides
+    compris, le père avant ses fils) et `dossierScripts` (le chemin du dossier racine).
+
+  ⚠️ **LE TEXTE D'UN SCRIPT PART PAR `cef_data` (route `automatisations/script`)**,
+  comme la liste : on POSTE, puis `script_ecrire` dans le `.then()`.
+  ⚠️ **L'ÉDITEUR N'EST JAMAIS RECONSTRUIT PAR `rendre()`** — même règle que le
+  formulaire : la frappe en cours doit survivre à chaque poussée d'état.
 
   ⚠️ **LA LISTE ENTIÈRE PART PAR `cef_data`, PAS PAR `neuradesk://`** : une
   automatisation avec ses conditions et ses actions dépasse vite la taille d'une
@@ -31,6 +50,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="style.css">
+<script src="arbre_dossiers.js"></script>
 <style>
   html { --text-scale: 1; font-family: var(--nd-police); }
   html, body { height: 100%; }
@@ -96,6 +116,32 @@
   .journal .entree.rate { color: rgb(255, 130, 120); }
   .journal .heure, .journal .qui { opacity: calc(.6 * max(1, var(--popup-alpha, 1))); white-space: nowrap; }
   .vide, .aide { padding: 14px 16px; font-size: 13px; opacity: calc(.6 * max(1, var(--popup-alpha, 1))); line-height: 1.5; }
+  .scripts { margin: 0 8px; }
+  .scripts .barre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 8px; }
+  .scripts .barre input { flex: 1 1 160px; }
+  .script { display: flex; align-items: center; gap: 8px; padding: 5px 10px; margin: 2px 0; border-radius: 5px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.05 * var(--popup-fond-alpha, 1))); }
+  .script { user-select: none; }
+  .script.dossier { background: rgba(var(--popup-accent-rgb), calc(0.12 * var(--popup-fond-alpha, 1))); }
+  .script.dossier .nom { cursor: pointer; font-weight: 600; }
+  .script.dossier .fleche { width: 12px; font-size: 11px; opacity: .7; }
+  .script.rangement { flex-wrap: wrap; }
+  .script.depot-racine { display: none; justify-content: center; font-size: 12px; opacity: .8; border: 1px dashed rgba(var(--popup-fg-rgb, 255, 255, 255), .4); background: none; }
+  body.dnd-glisse .script.depot-racine { display: flex; }
+  .script .nom { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .script .taille { font-size: 11px; opacity: calc(.55 * max(1, var(--popup-alpha, 1))); white-space: nowrap; }
+  .interp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 8px; }
+  .interp .ext { min-width: 36px; font-size: 12px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); }
+  .interp input { flex: 1 1 200px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+  #editeur { margin: 8px 16px; padding: 10px; border-radius: 6px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.05 * var(--popup-fond-alpha, 1))); }
+  #editeur .titre { font-size: 12px; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); margin-bottom: 6px; }
+  #editeur textarea {
+    width: 100%; box-sizing: border-box; height: 240px; resize: vertical;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; line-height: 1.45; tab-size: 4; white-space: pre;
+    color: inherit; padding: 6px 8px; border-radius: var(--nd-rayon-controle); outline: none;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.25 * var(--popup-fond-alpha, 1)));
+  }
+  #editeur textarea:focus { border-color: rgba(var(--popup-accent-rgb), calc(.9 * var(--popup-fond-alpha, 1))); }
   #message { padding: 4px 16px; font-size: 13px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); flex: 0 0 auto; }
   #message.erreur { color: rgb(255, 130, 120); opacity: 1; }
 </style>
@@ -110,15 +156,43 @@
 <div id="corps">
   <div id="liste"></div>
   <div id="form" class="cache"></div>
+  <h2>Scripts</h2>
+  <div class="scripts">
+    <div class="barre">
+      <input type="text" id="nomScript" data-no-i18n placeholder="nouveau-script.sh (.sh .ps1 .bat .cmd .py .vbs)">
+      <button id="creerScript" class="discret">Créer</button>
+      <button id="dossierScript" class="discret" title="Ouvrir le dossier des scripts dans l'Explorateur">Dossier</button>
+    </div>
+    <div class="barre">
+      <input type="text" id="nomDossierScript" data-no-i18n placeholder="nouveau dossier (Sauvegardes, Réseau…)">
+      <button id="creerDossierScript" class="discret">Nouveau dossier</button>
+    </div>
+    <div class="barre" id="syncScripts"></div>
+    <div id="scripts"></div>
+    <h2 style="margin-left:8px">Lancer avec</h2>
+    <div id="interpreteurs"></div>
+  </div>
+  <div id="editeur" class="cache">
+    <div class="titre" id="titreEditeur" data-no-i18n></div>
+    <textarea id="texteScript" data-no-i18n spellcheck="false"></textarea>
+    <div class="rangee">
+      <button id="validerRecu" type="button" class="cache" title="J'ai lu ce script : il rejoint vos scripts et peut se lancer">Valider cette version</button>
+      <button id="refuserRecu" type="button" class="discret cache" title="Jeter la version reçue du serveur">Refuser</button>
+      <button id="enregistrerScript" type="button">Enregistrer</button>
+      <button id="enregistrerLancer" type="button" class="discret">Enregistrer et lancer</button>
+      <button id="fermerEditeur" type="button" class="discret">Fermer</button>
+    </div>
+  </div>
   <h2>Journal des exécutions</h2>
   <div id="journal" class="journal"></div>
 </div>
 
 <script>
   const ROUTE = "automatisations/liste";
+  const ROUTE_SCRIPT = "automatisations/script";
   const CANAL = "http://neuradesk-data.invalid/";
   const JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-  const SORTES_ACTION = [["lancer", "Lancer"], ["commande", "Commande"], ["theme", "Thème"],
+  const SORTES_ACTION = [["lancer", "Lancer"], ["script", "Script"], ["commande", "Commande"], ["theme", "Thème"],
                          ["eclairage", "Éclairage nocturne"], ["notifier", "Notifier"], ["interface", "Interface"]];
   const SORTES_CONDITION = [["plage", "Plage horaire"], ["jours", "Jours"], ["programme", "Programme en cours"]];
 
@@ -151,7 +225,27 @@
   const message = document.getElementById("message");
   const boutonNouvelle = document.getElementById("nouvelle");
 
-  let etat = { automatisation: [], journal: [] };
+  let etat = { automatisation: [], journal: [], scripts: [] };
+  // Le script ouvert dans l'éditeur : il vit HORS de `etat` (voir l'en-tête).
+  let editeur = null;
+  const zoneScripts = document.getElementById("scripts");
+  const zoneInterp = document.getElementById("interpreteurs");
+  // Les préréglages par type ; le champ reste libre (chemin complet, options…).
+  const PREREGLAGES = {
+    ps1: [["Windows PowerShell", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File"],
+          ["PowerShell 7", "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File"]],
+    bat: [["cmd", "call"]],
+    cmd: [["cmd", "call"]],
+    py: [["python", "python"], ["py (lanceur)", "py -3"]],
+    vbs: [["cscript (console)", "cscript //nologo"], ["wscript (fenêtre)", "wscript //nologo"]],
+    sh: [["Git Bash", "bash"], ["WSL", "wsl bash"]],
+  };
+  // Les champs ne sont reconstruits que si la valeur reçue change : une poussée
+  // d'état ne doit pas effacer une saisie en cours.
+  let dernierInterp = "";
+  const editeurEl = document.getElementById("editeur");
+  const texteScript = document.getElementById("texteScript");
+  const nomScript = document.getElementById("nomScript");
   // Le brouillon : il vit HORS de `etat`, pour qu'une poussée de Rust ne
   // l'écrase pas pendant la saisie.
   let brouillon = null;
@@ -204,6 +298,7 @@
 
   function resumeAction(a) {
     if (a.sorte === "lancer") return `lancer ${a.chemin}${a.arguments ? " " + a.arguments : ""}`;
+    if (a.sorte === "script") return `script ${a.nom}`;
     if (a.sorte === "commande") return `commande « ${a.nom} »${a.mode === "arriere-plan" ? " (arrière-plan)" : " (onglet visible)"}`;
     if (a.sorte === "theme") return `thème ${a.valeur}`;
     if (a.sorte === "eclairage") return `éclairage nocturne ${a.valeur}`;
@@ -304,6 +399,11 @@
     if (a.sorte === "lancer") {
       item.appendChild(champ("chemin", a.chemin, "C:\\Outils\\sauve.bat ou https://…", (v) => { a.chemin = v; }));
       item.appendChild(champ("arguments", a.arguments, "arguments (facultatif)", (v) => { a.arguments = v; }));
+    } else if (a.sorte === "script") {
+      // Les boutons des scripts du dossier : pas de saisie libre, pas de faute de frappe.
+      const scripts = etat.scripts || [];
+      if (!scripts.length) item.appendChild(el("span", {}, ["Aucun script : créez-en un dans la section Scripts."]));
+      item.appendChild(choix(scripts.map((s) => [s.nom, s.nom]), a.nom, (n) => { a.nom = n; rendreForm(); }));
     } else if (a.sorte === "commande") {
       item.appendChild(champ("nom", a.nom, "nom de la commande enregistrée", (v) => { a.nom = v; }));
       item.appendChild(choix([["visible", "Onglet visible"], ["arriere-plan", "Arrière-plan"]], a.mode, (m) => {
@@ -352,6 +452,7 @@
 
   function actionNeuve(sorte) {
     if (sorte === "lancer") return { sorte: "lancer", chemin: "", arguments: "" };
+    if (sorte === "script") return { sorte: "script", nom: "" };
     if (sorte === "commande") return { sorte: "commande", nom: "", mode: "visible" };
     if (sorte === "theme") return { sorte: "theme", valeur: "basculer" };
     if (sorte === "eclairage") return { sorte: "eclairage", valeur: "basculer" };
@@ -482,6 +583,249 @@
     });
   }
 
+  function tailleLisible(octets) {
+    return octets < 1024 ? octets + " o" : (octets / 1024).toFixed(1) + " Ko";
+  }
+
+  // ----------------------------------------------------- l'arbre des dossiers
+  //
+  // Un dossier est un CHEMIN (`Réseau/Linux`) ; la racine est `""`. Dans l'URL
+  // d'une action, la racine s'écrit « . » (un segment vide finirait en « / »
+  // final qu'une URL peut avaler, et aucun nom de dossier ne peut valoir « . »).
+  const MAX_PROFONDEUR = 4;
+  const { estDans, profondeurDe, parentDe, dernierNom, joindre, enUrl } = window.arbreDossiers;
+  const CLE_REPLIS = "scripts-dossiers-replies";
+  let replies = new Set();
+  try { replies = new Set(JSON.parse(localStorage.getItem(CLE_REPLIS) || "[]")); } catch (_) {}
+  // Ce dont on choisit le dossier d'arrivée (clic sur « Ranger ») :
+  // { sorte: "script" | "dossier", id } — la référence ou le chemin.
+  let rangement = null;
+  // Le dossier dont le nom est en saisie (clic sur « Renommer »).
+  let renommage = null;
+
+  function retenirReplis() { localStorage.setItem(CLE_REPLIS, JSON.stringify([...replies])); }
+
+  // Un dossier change de chemin : l'état replié de lui-même et de ses fils le suit.
+  function suivreLesReplis(ancien, nouveau) {
+    const suivants = [...replies].map((k) => (estDans(k, ancien) ? nouveau + k.slice(ancien.length) : k));
+    replies = new Set(suivants);
+    retenirReplis();
+  }
+
+  // Un script ouvert dans l'éditeur change de référence quand son dossier bouge.
+  function fermerSiOuvertDans(chemin) {
+    if (editeur && editeur.nom.startsWith(chemin + "/")) fermerEditeur();
+  }
+
+  // Déposer une charge sur un dossier (ou « . », la racine) : même chemin que « Ranger ».
+  function deposer(charge, depot) {
+    if (charge.sorte === "script") {
+      if (editeur && editeur.nom === charge.id) fermerEditeur();
+      go("script_deplacer", charge.id, enUrl(depot));
+    } else {
+      const neuf = joindre(depot === "." ? "" : depot, dernierNom(charge.id));
+      fermerSiOuvertDans(charge.id);
+      suivreLesReplis(charge.id, neuf);
+      go("script_dossier_deplacer", charge.id, enUrl(depot));
+    }
+  }
+  const glisser = window.arbreDossiers.installer({
+    dossiers: () => etat.dossiersScripts || [],
+    max: MAX_PROFONDEUR,
+    surDepot: deposer,
+  });
+  const glissable = glisser.glissable;
+  const cibleValide = (charge, depot) => window.arbreDossiers.cibleValide(charge, depot, etat.dossiersScripts || [], MAX_PROFONDEUR);
+
+  // ------------------------------------------------------------------ lignes
+  const decalage = (niveau) => "margin-left:" + (8 + niveau * 18) + "px";
+
+  // Les dossiers où l'on peut ranger : la racine et tous, sauf ce qui est exclu.
+  function destinations(charge) {
+    const tous = [["", "Sans dossier"], ...(etat.dossiersScripts || []).map((d) => [d, d])];
+    return tous.filter(([d]) => cibleValide(charge, enUrl(d)));
+  }
+
+  function ligneDeRangement(charge, niveau) {
+    return el("div", { class: "script rangement", style: decalage(niveau) }, [
+      el("span", { class: "taille" }, ["Ranger dans :"]),
+      ...destinations(charge).map(([d, libelle]) => el("button", { class: "discret", onclick: () => {
+        rangement = null;
+        deposer(charge, enUrl(d));
+      } }, [libelle])),
+    ]);
+  }
+
+  function ligneDeScript(sc, niveau) {
+    const effacer = el("button", { class: "discret", onclick: () => armer(effacer, () => {
+      if (editeur && editeur.nom === sc.nom) fermerEditeur();
+      go("script_supprimer", sc.nom);
+    }) }, ["Supprimer"]);
+    const charge = { sorte: "script", id: sc.nom, libelle: sc.fichier };
+    const ligne = glissable(el("div", { class: "script", style: decalage(niveau) }, [
+      el("span", { class: "nom", title: sc.nom, "data-no-i18n": "" }, [sc.fichier]),
+      el("span", { class: "taille" }, [tailleLisible(sc.octets)]),
+      ...(sc.aValider ? [el("span", { class: "taille", title: "Reçu du serveur : il ne se lance pas tant que vous ne l'avez pas lu et validé" }, ["⚠ à valider"])] : []),
+      el("button", { class: "discret", onclick: () => go("script_lire", sc.nom) }, ["Éditer"]),
+      ...(sc.aValider ? [el("button", { title: "Ouvre la version reçue : lisez-la puis validez ou refusez", onclick: () => go("script_lire", sc.nom) }, ["Lire et valider"])] : []),
+      el("button", { onclick: () => go("script_lancer", sc.nom) }, ["Lancer"]),
+      el("button", { class: "discret", title: "Changer de dossier (ou glisser la ligne sur un dossier)", onclick: () => {
+        rangement = rangement && rangement.id === sc.nom ? null : charge;
+        rendreScripts();
+      } }, ["Ranger"]),
+      effacer,
+    ]), charge);
+    return rangement && rangement.id === sc.nom ? [ligne, ligneDeRangement(charge, niveau)] : [ligne];
+  }
+
+  function champRenommage(chemin, niveau) {
+    const champ = el("input", { type: "text", "data-no-i18n": "" });
+    champ.value = dernierNom(chemin);
+    let fini = false;
+    const finir = (valider) => {
+      if (fini) return;
+      fini = true;
+      renommage = null;
+      const neuf = champ.value.trim();
+      if (valider && neuf && neuf !== dernierNom(chemin)) {
+        fermerSiOuvertDans(chemin);
+        suivreLesReplis(chemin, joindre(parentDe(chemin), neuf));
+        go("script_dossier_renommer", chemin, neuf);
+      }
+      rendreScripts();
+    };
+    champ.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finir(true); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finir(false); }
+    });
+    champ.addEventListener("blur", () => finir(true));
+    requestAnimationFrame(() => { champ.focus(); champ.select(); });
+    return el("div", { class: "script dossier", style: decalage(niveau) }, [el("span", { class: "fleche" }, ["▾"]), champ]);
+  }
+
+  // `nombre` : les scripts de tout le sous-arbre ; `vide` : ni script ni sous-dossier.
+  function enteteDeDossier(chemin, niveau, nombre, vide) {
+    if (renommage === chemin) return champRenommage(chemin, niveau);
+    const ouvert = !replies.has(chemin);
+    const effacer = el("button", { class: "discret", title: "Supprimer le dossier (vide)", onclick: () => armer(effacer, () => go("script_dossier_supprimer", chemin)) }, ["Supprimer"]);
+    const charge = { sorte: "dossier", id: chemin, libelle: dernierNom(chemin) };
+    const entete = glissable(el("div", { class: "script dossier", style: decalage(niveau), "data-depot": chemin }, [
+      el("span", { class: "fleche" }, [ouvert ? "▾" : "▸"]),
+      el("span", { class: "nom", "data-no-i18n": "", onclick: () => {
+        if (!replies.delete(chemin)) replies.add(chemin);
+        retenirReplis();
+        rendreScripts();
+      } }, [dernierNom(chemin)]),
+      el("span", { class: "taille" }, [String(nombre)]),
+      el("button", { class: "discret", title: "Renommer le dossier", onclick: () => { renommage = chemin; rendreScripts(); } }, ["Renommer"]),
+      el("button", { class: "discret", title: "Changer de dossier (ou glisser la ligne sur un dossier)", onclick: () => {
+        rangement = rangement && rangement.id === chemin ? null : charge;
+        rendreScripts();
+      } }, ["Ranger"]),
+      el("button", { class: "discret", title: "Créer un script dans ce dossier", onclick: () => {
+        nomScript.value = chemin + "/";
+        nomScript.focus();
+      } }, ["+"]),
+      profondeurDe(chemin) < MAX_PROFONDEUR
+        ? el("button", { class: "discret", title: "Créer un sous-dossier", onclick: () => {
+            nomDossierScript.value = chemin + "/";
+            nomDossierScript.focus();
+          } }, ["+ dossier"])
+        : el("span"),
+      vide ? effacer : el("span"),
+    ]), charge);
+    return rangement && rangement.id === chemin ? [entete, ligneDeRangement(charge, niveau)] : [entete];
+  }
+
+  function rendreBranche(chemin, niveau, scripts, dossiers, sortie) {
+    const dedans = scripts.filter((x) => x.dossier === chemin);
+    const enfants = dossiers.filter((d) => d.includes("/") && parentDe(d) === chemin);
+    const nombre = scripts.filter((x) => estDans(x.dossier, chemin)).length;
+    sortie.push(...[].concat(enteteDeDossier(chemin, niveau, nombre, !dedans.length && !enfants.length)));
+    if (replies.has(chemin)) return;
+    for (const sc of dedans) sortie.push(...ligneDeScript(sc, niveau + 1));
+    for (const e of enfants) rendreBranche(e, niveau + 1, scripts, dossiers, sortie);
+  }
+
+  // Ne touche PAS à l'éditeur ouvert.
+  function rendreScripts() {
+    zoneScripts.replaceChildren();
+    const scripts = etat.scripts || [];
+    const dossiers = etat.dossiersScripts || [];
+    if (!scripts.length && !dossiers.length) {
+      zoneScripts.appendChild(el("div", { class: "vide" }, [
+        "Aucun script. Donnez un nom avec son extension (.sh, .ps1, .bat, .cmd, .py ou .vbs) puis « Créer », ",
+        "ou déposez vos fichiers dans le dossier.",
+      ]));
+      return;
+    }
+    // La zone « sans dossier » n'apparaît que pendant un glisser.
+    zoneScripts.appendChild(el("div", { class: "script depot-racine", "data-depot": "." }, ["⇱ Sans dossier (déposer ici)"]));
+    const sortie = [];
+    for (const sc of scripts.filter((x) => !x.dossier)) sortie.push(...ligneDeScript(sc, 0));
+    for (const d of dossiers.filter((x) => !x.includes("/"))) rendreBranche(d, 0, scripts, dossiers, sortie);
+    for (const n of sortie) zoneScripts.appendChild(n);
+  }
+
+  // La synchronisation avec le serveur (le compte des Notes : voir `fichiers_sync.rs`).
+  function rendreSync() {
+    const zone = document.getElementById("syncScripts");
+    const s = etat.syncScripts || {};
+    const cle = JSON.stringify(s);
+    if (zone.dataset.cle === cle) return;
+    zone.dataset.cle = cle;
+    zone.replaceChildren(
+      el("button", { class: "discret" + (s.actif ? " actif" : ""), title: "Garde vos scripts et leurs dossiers identiques sur tous vos PC, par le serveur (le compte des Notes). Un script reçu doit être validé avant de se lancer.", onclick: () => go("sync_scripts") }, [(s.actif ? "✓ " : "") + "Synchroniser avec le serveur"]),
+      ...(s.actif ? [el("button", { class: "discret", onclick: () => go("sync_scripts_maintenant") }, ["Synchroniser maintenant"])] : []),
+    );
+    if (!s.actif) return;
+    let texte = "";
+    if (!s.compte) texte = "Rejoignez d'abord le serveur depuis le panneau Notes (bouton « Rejoindre »).";
+    else if (s.erreur) texte = "⚠ " + s.erreur;
+    else if (s.en_cours) texte = "synchronisation…";
+    else if (s.derniere_reussite) texte = "synchronisé à " + new Date(s.derniere_reussite).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (texte) zone.appendChild(el("span", { class: "taille", "data-no-i18n": "" }, [texte]));
+  }
+
+  function rendreInterpreteurs() {
+    const donnees = etat.interpreteurs || {};
+    const cle = JSON.stringify(donnees);
+    if (cle === dernierInterp) return;
+    dernierInterp = cle;
+    zoneInterp.replaceChildren();
+    for (const [ext, info] of Object.entries(donnees)) {
+      const champ_ = el("input", { type: "text", "data-no-i18n": "", spellcheck: "false", title: "Commande placée avant le chemin du script" });
+      champ_.value = info.valeur || "";
+      const envoyer = (valeur) => go("script_interpreteur", ext, valeur);
+      champ_.addEventListener("change", () => envoyer(champ_.value.trim()));
+      const rangee = el("div", { class: "interp" }, [el("span", { class: "ext", "data-no-i18n": "" }, ["." + ext]), champ_]);
+      for (const [libelle, valeur] of (PREREGLAGES[ext] || [])) {
+        rangee.appendChild(el("button", { class: "discret" + (info.valeur === valeur ? " actif" : ""), "data-no-i18n": "", onclick: () => envoyer(valeur) }, [libelle]));
+      }
+      rangee.appendChild(el("button", { class: "discret", title: "Revenir à la commande d'origine", onclick: () => envoyer("") }, ["Défaut"]));
+      zoneInterp.appendChild(rangee);
+    }
+  }
+
+  function fermerEditeur() {
+    editeur = null;
+    texteScript.readOnly = false;
+    editeurEl.classList.add("cache");
+  }
+
+  // Poste le texte, puis émet `script_ecrire` — le corps doit être arrivé avant
+  // que Rust ne le lise. `apres` : le verbe suivant (lancer), s'il y en a un.
+  function enregistrerScript(apres) {
+    if (!editeur) return;
+    const nom = editeur.nom;
+    poster(ROUTE_SCRIPT, texteScript.value).then(() => {
+      go("script_ecrire", nom);
+      // Deux navigations dans la même tâche se télescopent : le lancement part
+      // un instant plus tard, une fois l'écriture faite.
+      if (apres) setTimeout(() => go("script_lancer", nom), 300);
+    }, () => dire("le script n'a pas pu être envoyé", true));
+  }
+
   function rendreJournal() {
     journal.replaceChildren();
     const entrees = (etat.journal || []).slice().reverse();
@@ -501,6 +845,9 @@
   // Ne touche NI au formulaire NI à la saisie en cours.
   function rendre() {
     rendreListe();
+    rendreScripts();
+    rendreInterpreteurs();
+    rendreSync();
     rendreJournal();
   }
 
@@ -510,10 +857,70 @@
     rendreForm();
     form.scrollIntoView({ block: "nearest" });
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") go("close"); });
+  // Échap ferme le panneau — SAUF avec un script ouvert : une frappe perdue pour
+  // un geste de trop est le pire défaut d'un éditeur.
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !editeur) go("close"); });
+
+  const NOM_AVEC_EXTENSION = /\.(ps1|bat|cmd|py|vbs|sh)$/i;
+  function creerScript() {
+    let nom = nomScript.value.trim();
+    if (!nom) { dire("donnez un nom au script", true); return; }
+    if (!NOM_AVEC_EXTENSION.test(nom)) nom += ".ps1";
+    nomScript.value = "";
+    go("script_nouveau", nom);
+  }
+  document.getElementById("creerScript").addEventListener("click", creerScript);
+  const nomDossierScript = document.getElementById("nomDossierScript");
+  function creerDossierScript() {
+    const nom = nomDossierScript.value.trim();
+    if (!nom) { dire("donnez un nom au dossier", true); return; }
+    nomDossierScript.value = "";
+    go("script_dossier_nouveau", nom);
+  }
+  document.getElementById("creerDossierScript").addEventListener("click", creerDossierScript);
+  nomDossierScript.addEventListener("keydown", (e) => { if (e.key === "Enter") creerDossierScript(); });
+  nomScript.addEventListener("keydown", (e) => { if (e.key === "Enter") creerScript(); });
+  document.getElementById("dossierScript").addEventListener("click", () => go("script_dossier"));
+  document.getElementById("enregistrerScript").addEventListener("click", () => enregistrerScript(false));
+  document.getElementById("enregistrerLancer").addEventListener("click", () => enregistrerScript(true));
+  document.getElementById("fermerEditeur").addEventListener("click", fermerEditeur);
+  document.getElementById("validerRecu").addEventListener("click", () => editeur && go("script_valider", editeur.nom, editeur.empreinte));
+  document.getElementById("refuserRecu").addEventListener("click", () => editeur && go("script_refuser", editeur.nom));
+  texteScript.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const { selectionStart: debut, selectionEnd: fin, value } = texteScript;
+      texteScript.value = value.slice(0, debut) + "\t" + value.slice(fin);
+      texteScript.selectionStart = texteScript.selectionEnd = debut + 1;
+    } else if (e.key === "s" && e.ctrlKey) {
+      e.preventDefault();
+      enregistrerScript(false);
+    }
+  });
 
   window.automatisations = {
     montre() { rendre(); },
+    dire(texte, erreur) { dire(texte, erreur); },
+    // Rust a lu le script : on ouvre l'éditeur dessus.
+    fermeEditeur() { fermerEditeur(); },
+    editeScript(nom, texte, enAttente, empreinte) {
+      editeur = { nom, enAttente: !!enAttente, empreinte };
+      for (const id of ["validerRecu", "refuserRecu"]) document.getElementById(id).classList.toggle("cache", !enAttente);
+      for (const id of ["enregistrerScript", "enregistrerLancer"]) document.getElementById(id).classList.toggle("cache", !!enAttente);
+      texteScript.readOnly = !!enAttente;
+      document.getElementById("titreEditeur").textContent = nom;
+      texteScript.value = texte;
+      editeurEl.classList.remove("cache");
+      dire("");
+      editeurEl.scrollIntoView({ block: "nearest" });
+      texteScript.focus();
+    },
+    // Un geste sur le dossier a réussi ; la liste arrive par `setState`.
+    scriptFait(nom, verbe) {
+      dire(`« ${nom} » ${verbe}`);
+      // Un script tout juste créé s'ouvre dans la foulée : c'est ce qu'on veut en faire.
+      if (verbe === "créé") go("script_lire", nom);
+    },
   };
 
   let dernierJson = null;

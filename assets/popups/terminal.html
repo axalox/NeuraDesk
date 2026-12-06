@@ -957,6 +957,7 @@
     }
     renderNouveaux();
     voletCommandes.liste(state.commandes);
+    voletCommandes.scripts(state.scripts);
   };
 
   // Le volet des commandes enregistrées (voir `volet_commandes.js`) : le texte
@@ -964,6 +965,8 @@
   voletCommandes.installer({
     route: "terminal/commandes",
     go, poster,
+    // Le shell de l'onglet actif : `call` n'existe que dans cmd (voir `scripts::commande_locale`).
+    contexte: () => { const s = sessions.get(actif); return s ? s.shell : ""; },
     avant: $("fermer-panneau"),
     milieu: $("milieu"),
     cible: () => {

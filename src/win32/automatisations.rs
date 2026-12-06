@@ -235,6 +235,9 @@ pub enum Action {
     Lancer { chemin: String, arguments: String },
     /// Une commande enregistrée (le volet des terminaux, voir `win32::commandes`).
     Commande { nom: String, mode: ModeCommande },
+    /// Un script du dossier `scripts\` (voir `win32::scripts`), lancé SANS fenêtre :
+    /// une automatisation tourne sans personne devant.
+    Script { nom: String },
     Theme(ThemeVoulu),
     EclairageNocturne(LumiereVoulue),
     Notifier { titre: String, message: String, son: bool },
@@ -247,6 +250,7 @@ impl Action {
         match self {
             Action::Lancer { .. } => "lancer",
             Action::Commande { .. } => "commande",
+            Action::Script { .. } => "script",
             Action::Theme(_) => "theme",
             Action::EclairageNocturne(_) => "eclairage",
             Action::Notifier { .. } => "notifier",
@@ -623,6 +627,48 @@ pub fn tester(nom: &str) -> Result<(), String> {
     })
 }
 
+/// **UN SCRIPT A CHANGÉ DE RÉFÉRENCE** (déplacé dans un autre dossier) : les
+/// actions `Script` qui le citaient le suivent, et le fichier est réécrit. Sans
+/// cela, ranger un script casserait en silence toute automatisation qui s'en sert.
+pub fn renommer_script_cite(ancienne: &str, nouvelle: &str) {
+    suivre_les_scripts(|nom| (nom == ancienne).then(|| nouvelle.to_string()));
+}
+
+/// **UN DOSSIER DE SCRIPTS A ÉTÉ RENOMMÉ** : toutes les références `ancien/…` des
+/// actions deviennent `nouveau/…`.
+pub fn renommer_dossier_cite(ancien: &str, nouveau: &str) {
+    let prefixe = format!("{ancien}/");
+    suivre_les_scripts(|nom| nom.strip_prefix(&prefixe).map(|reste| format!("{nouveau}/{reste}")));
+}
+
+/// Réécrit, dans `autos`, les références de scripts que `nouvelle` change.
+/// Rend `true` si l'une d'elles a bougé. Pure : le fichier n'est pas touché.
+fn reecrire_les_references(autos: &mut [Automatisation], nouvelle: impl Fn(&str) -> Option<String>) -> bool {
+    let mut change = false;
+    for action in autos.iter_mut().flat_map(|a| a.actions.iter_mut()) {
+        if let Action::Script { nom } = action {
+            if let Some(neuf) = nouvelle(nom) {
+                *nom = neuf;
+                change = true;
+            }
+        }
+    }
+    change
+}
+
+/// Réécrit les références de scripts que `nouvelle` change, puis le fichier.
+fn suivre_les_scripts(nouvelle: impl Fn(&str) -> Option<String>) {
+    let ecrit = ETAT.with(|e| {
+        let mut autos = e.borrow_mut();
+        reecrire_les_references(&mut autos, nouvelle).then(|| vers_toml(&autos))
+    });
+    if let Some(texte) = ecrit {
+        if !crate::config::write_config_atomique(FICHIER, texte) {
+            crate::diag!("[automatisations] {FICHIER} n'a pas pu être écrit");
+        }
+    }
+}
+
 /// Inscrit au journal le sort d'un déclenchement.
 pub fn noter(automatisation: &str, resume: Result<String, String>) {
     MOTEUR.with(|m| m.borrow_mut().noter(automatisation, resume));
@@ -655,6 +701,11 @@ pub fn executer(action: &Action) -> Option<Result<String, String>> {
             }
             Some(Ok(format!("lancé : {chemin}")))
         }
+        Action::Script { nom } => Some(
+            crate::win32::scripts::preparer()
+                .and_then(|d| crate::win32::scripts::lancer(&d, nom, false))
+                .map(|()| format!("script lancé : {nom}")),
+        ),
         Action::Theme(voulu) => Some(match regler_le_theme(*voulu) {
             Some(true) => Ok("thème : sombre".into()),
             Some(false) => Ok("thème : clair".into()),
@@ -807,6 +858,12 @@ fn action(v: &toml::Value) -> Option<Action> {
         "lancer" => {
             let chemin = chaine(v, "chemin");
             (!chemin.is_empty()).then(|| Action::Lancer { chemin, arguments: chaine(v, "arguments") })
+        }
+        "script" => {
+            let nom = chaine(v, "nom");
+            // Un nom refusé par `scripts::nom_valide` (fichier écrit à la main)
+            // ne devient pas une action : il ne pourrait jamais se lancer.
+            crate::win32::scripts::nom_valide(&nom).is_ok().then(|| Action::Script { nom })
         }
         "commande" => {
             let nom = chaine(v, "nom");
@@ -987,6 +1044,9 @@ pub fn vers_toml(autos: &[Automatisation]) -> String {
                     t.insert("nom".into(), Value::String(nom.clone()));
                     t.insert("mode".into(), Value::String(mode.nom().into()));
                 }
+                Action::Script { nom } => {
+                    t.insert("nom".into(), Value::String(nom.clone()));
+                }
                 Action::Theme(voulu) => {
                     let mot = match voulu {
                         ThemeVoulu::Clair => "clair",
@@ -1106,6 +1166,7 @@ fn action_json(a: &Action) -> serde_json::Value {
     match a {
         Action::Lancer { chemin, arguments } => json!({ "sorte": "lancer", "chemin": chemin, "arguments": arguments }),
         Action::Commande { nom, mode } => json!({ "sorte": "commande", "nom": nom, "mode": mode.nom() }),
+        Action::Script { nom } => json!({ "sorte": "script", "nom": nom }),
         Action::Theme(voulu) => json!({
             "sorte": "theme",
             "valeur": match voulu {
@@ -1217,6 +1278,29 @@ pub fn remplacer_depuis(route: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renommer_un_dossier_de_scripts_suit_les_references_sans_toucher_aux_autres() {
+        let mut autos = vec![Automatisation {
+            nom: "x".into(),
+            actif: true,
+            declencheur: Declencheur::Demarrage,
+            conditions: Vec::new(),
+            actions: vec![
+                Action::Script { nom: "Vieux/a.sh".into() },
+                Action::Script { nom: "Vieux2/b.sh".into() },
+                Action::Script { nom: "racine.sh".into() },
+                Action::Theme(ThemeVoulu::Basculer),
+            ],
+        }];
+        let prefixe = "Vieux/";
+        let change = reecrire_les_references(&mut autos, |n| n.strip_prefix(prefixe).map(|r| format!("Neuf/{r}")));
+        assert!(change);
+        assert_eq!(autos[0].actions[0], Action::Script { nom: "Neuf/a.sh".into() });
+        assert_eq!(autos[0].actions[1], Action::Script { nom: "Vieux2/b.sh".into() }, "un dossier au nom voisin reste");
+        assert_eq!(autos[0].actions[2], Action::Script { nom: "racine.sh".into() });
+        assert!(!reecrire_les_references(&mut autos, |_| None));
+    }
 
     /// ⚠️ **LA DATE SUIT LE JOUR DE LA SEMAINE**, sans quoi deux « jours »
     /// différents porteraient la même clé de minute — et le test « le lendemain,
@@ -1505,6 +1589,7 @@ mod tests {
                 actions: vec![
                     Action::Lancer { chemin: r"C:\Outils\sauve.bat".into(), arguments: "--tout".into() },
                     Action::Commande { nom: "sauvegarde".into(), mode: ModeCommande::ArrierePlan },
+                    Action::Script { nom: "sauve du soir.ps1".into() },
                     Action::Theme(ThemeVoulu::Sombre),
                     Action::EclairageNocturne(LumiereVoulue::Allumer),
                     Action::Notifier { titre: "Sauvegarde".into(), message: "terminée".into(), son: true },

@@ -125,15 +125,38 @@ pub struct Appliquee {
 /// Applique la réponse : `envoyes` sont les objets de la requête (ils ne sont plus « à
 /// pousser » s'ils n'ont pas changé depuis). `Err` si la réponse n'est pas du bon format.
 pub fn appliquer_la_reponse(m: &mut Magasin, envoyes: &[Objet], reponse: &Value) -> Result<Appliquee, &'static str> {
-    appliquer_portee(m, envoyes, reponse, false)
+    appliquer_portee(m, envoyes, reponse, Portee::Agenda)
 }
 
 /// Comme `appliquer_la_reponse`, pour le magasin des NOTES (réponse de `/v1/notes/echanger`).
 pub fn appliquer_la_reponse_notes(m: &mut Magasin, envoyes: &[Objet], reponse: &Value) -> Result<Appliquee, &'static str> {
-    appliquer_portee(m, envoyes, reponse, true)
+    appliquer_portee(m, envoyes, reponse, Portee::Notes)
 }
 
-fn appliquer_portee(m: &mut Magasin, envoyes: &[Objet], reponse: &Value, notes: bool) -> Result<Appliquee, &'static str> {
+/// Comme `appliquer_la_reponse`, pour le magasin des FICHIERS (réponse de `/v1/fichiers/echanger`).
+pub fn appliquer_la_reponse_fichiers(m: &mut Magasin, envoyes: &[Objet], reponse: &Value) -> Result<Appliquee, &'static str> {
+    appliquer_portee(m, envoyes, reponse, Portee::Fichiers)
+}
+
+/// Les trois espaces d'objets, étanches entre eux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Portee {
+    Agenda,
+    Notes,
+    Fichiers,
+}
+
+impl Portee {
+    fn accepte(self, genre: Genre) -> bool {
+        match self {
+            Portee::Agenda => !matches!(genre, Genre::Note | Genre::Fichier),
+            Portee::Notes => genre == Genre::Note,
+            Portee::Fichiers => genre == Genre::Fichier,
+        }
+    }
+}
+
+fn appliquer_portee(m: &mut Magasin, envoyes: &[Objet], reponse: &Value, notes: Portee) -> Result<Appliquee, &'static str> {
     let recus = lire_objets_de(reponse.get("objets"), notes).ok_or("objets")?;
     let voulus = lire_ids(reponse.get("voulus")).ok_or("voulus")?;
     // Confirmer AVANT de fusionner : un objet de l'hôte qui l'emporte doit vider `a_pousser`.
@@ -150,17 +173,17 @@ pub fn confirmer_l_envoi(m: &mut Magasin, envoyes: &[Objet]) {
 // ───────────────────────────── côté hôte ─────────────────────────────
 
 fn lire_objets(v: Option<&Value>) -> Option<Vec<Objet>> {
-    lire_objets_de(v, false)
+    lire_objets_de(v, Portee::Agenda)
 }
 
 /// `notes` : on attend des NOTES (la portée des notes privées) ou, sinon, tout sauf des notes.
 /// ⛔ Les deux portées ne se mélangent jamais : un pair de l'agenda ne dépose pas de note dans le
 /// magasin partagé, et la réponse du serveur des notes ne remplit pas l'agenda.
-fn lire_objets_de(v: Option<&Value>, notes: bool) -> Option<Vec<Objet>> {
+fn lire_objets_de(v: Option<&Value>, portee: Portee) -> Option<Vec<Objet>> {
     let liste = v?.as_array().filter(|l| l.len() <= OBJETS_MAX)?;
     // Un objet mal formé fait refuser TOUTE la requête : mieux vaut une erreur visible qu'un
     // agenda qui perd en silence des morceaux.
-    liste.iter().map(|o| Objet::depuis_json(o).filter(|o| (o.genre == Genre::Note) == notes)).collect()
+    liste.iter().map(|o| Objet::depuis_json(o).filter(|o| portee.accepte(o.genre))).collect()
 }
 
 pub(crate) fn lire_ids(v: Option<&Value>) -> Option<Vec<String>> {
@@ -172,15 +195,20 @@ pub(crate) fn lire_ids(v: Option<&Value>) -> Option<Vec<String>> {
 /// de plus (`objets`) et ce qu'il veut (`voulus`). Rend aussi le nombre d'objets changés ici.
 /// `Err` : le corps n'est pas une requête valide (rien n'est alors modifié).
 pub fn traiter(m: &mut Magasin, requete: &Value) -> Result<(Value, usize), &'static str> {
-    traiter_portee(m, requete, false)
+    traiter_portee(m, requete, Portee::Agenda)
 }
 
 /// Comme `traiter`, pour un magasin de NOTES (l'hôte des notes : le serveur Python en vrai, et les tests ici).
 pub fn traiter_notes(m: &mut Magasin, requete: &Value) -> Result<(Value, usize), &'static str> {
-    traiter_portee(m, requete, true)
+    traiter_portee(m, requete, Portee::Notes)
 }
 
-fn traiter_portee(m: &mut Magasin, requete: &Value, notes: bool) -> Result<(Value, usize), &'static str> {
+/// Comme `traiter`, pour un magasin de FICHIERS (les tests ici ; le serveur Python en vrai).
+pub fn traiter_fichiers(m: &mut Magasin, requete: &Value) -> Result<(Value, usize), &'static str> {
+    traiter_portee(m, requete, Portee::Fichiers)
+}
+
+fn traiter_portee(m: &mut Magasin, requete: &Value, notes: Portee) -> Result<(Value, usize), &'static str> {
     let poussés = lire_objets_de(requete.get("objets"), notes).ok_or("objets")?;
     let resume = match requete.get("resume") {
         None | Some(Value::Null) => None,

@@ -36,6 +36,18 @@ ID_RE = re.compile(r"^[0-9a-f]{32}$")
 GENRES = ("calendrier", "evenement", "commentaire", "memo")
 # Notes privées : un autre genre, d'autres plafonds, et un propriétaire déduit du JETON (jamais du corps).
 GENRES_NOTES = ("note",)
+# Les SCRIPTS et les configurations de REMAPPAGE de touches d'un compte (un fichier = un objet « fichier »), dans leur
+# propre table : un autre espace, d'autres plafonds, le même propriétaire (déduit du JETON). Valeurs partagées avec
+# Rust (`fichiers_sync.rs`).
+GENRES_FICHIERS = ("fichier",)
+FICHIER_MAX = 320 * 1024  # octets du JSON canonique d'un objet (un script pèse au plus 256 Ko)
+FICHIERS_MAX = 2000  # objets (pierres tombales et dossiers compris) par compte
+FICHIERS_OCTETS_MAX = 64 * 1024 * 1024
+FICHIER_FAMILLES = ("script", "touches")
+FICHIER_REF_MAX = 300
+FICHIER_NIVEAUX_MAX = 5  # 4 dossiers + le fichier
+FICHIER_SEGMENT_INTERDIT = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
+ESPACES = {"notes": "notes", "fichiers": "fichiers"}  # liste blanche : le nom d'une table ne vient jamais d'ailleurs
 # OCTETS (UTF-8) du JSON canonique d'une note, pas des caractères : 8000 caractères tout en emoji pèsent 32 000 octets.
 # Valeur partagée avec Rust et l'appli web (`cas_de_notes.json`, vérifiée par les trois suites de tests).
 NOTE_MAX = 32 * 1024
@@ -155,6 +167,8 @@ def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
         return None
     if genre == "note" and not images_valides(donnees):
         return None
+    if genre == "fichier" and not fichier_valide(donnees):
+        return None
     supprime = v.get("supprime", False)
     if not isinstance(supprime, bool):
         supprime = False
@@ -162,6 +176,26 @@ def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
     auteur = auteur[:60] if isinstance(auteur, str) else ""
     return {"id": ident, "genre": genre, "calendrier": cal, "donnees": donnees,
             "modifie": modifie, "supprime": supprime, "auteur": auteur}
+
+
+def fichier_valide(donnees):
+    """Un script, une configuration ou un dossier : `{famille, ref}` (+ `contenu` pour un fichier, `dossier: true` pour un dossier).
+    Le serveur ne lit JAMAIS ce contenu comme du code ; il refuse seulement ce qui ne pourrait pas être un nom sûr."""
+    if not isinstance(donnees, dict) or not set(donnees) <= {"famille", "ref", "contenu", "dossier"}:
+        return False
+    if donnees.get("famille") not in FICHIER_FAMILLES:
+        return False
+    ref = donnees.get("ref")
+    if not isinstance(ref, str) or not 0 < len(ref) <= FICHIER_REF_MAX:
+        return False
+    segments = ref.split("/")
+    if len(segments) > FICHIER_NIVEAUX_MAX or any(
+            not seg or seg in (".", "..") or seg != seg.strip() or seg.endswith(".") or FICHIER_SEGMENT_INTERDIT.search(seg)
+            for seg in segments):
+        return False
+    if donnees.get("dossier") is True:
+        return "contenu" not in donnees
+    return "dossier" not in donnees and isinstance(donnees.get("contenu"), str)
 
 
 def images_valides(donnees):
@@ -217,6 +251,8 @@ class Base:
         self.cx.execute("CREATE TABLE IF NOT EXISTS objets (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
         self.cx.execute("CREATE TABLE IF NOT EXISTS notes (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
                         "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
+        self.cx.execute("CREATE TABLE IF NOT EXISTS fichiers (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
+                        "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
         self.cx.execute("CREATE TABLE IF NOT EXISTS utilisateurs (nom TEXT PRIMARY KEY, "
                         "empreinte TEXT NOT NULL UNIQUE, cree INTEGER NOT NULL)")
         self.cx.execute("CREATE TABLE IF NOT EXISTS images (proprietaire TEXT NOT NULL, nom TEXT NOT NULL, "
@@ -267,26 +303,26 @@ class Base:
             ligne = self.cx.execute("SELECT octets FROM images WHERE proprietaire = ? AND nom = ?", (proprietaire, nom)).fetchone()
         return bytes(ligne[0]) if ligne else None
 
-    def tous(self, proprietaire=None):
-        """L'agenda partagé (proprietaire None) ou les SEULES notes de ce propriétaire."""
+    def tous(self, proprietaire=None, espace="notes"):
+        """L'agenda partagé (proprietaire None) ou les SEULS objets de ce propriétaire dans cet espace (notes, fichiers)."""
         if proprietaire is None:
             lignes = self.cx.execute("SELECT id, json FROM objets")
         else:
-            lignes = self.cx.execute("SELECT id, json FROM notes WHERE proprietaire = ?", (proprietaire,))
+            lignes = self.cx.execute("SELECT id, json FROM %s WHERE proprietaire = ?" % ESPACES[espace], (proprietaire,))
         return {i: json.loads(j) for i, j in lignes}
 
-    def ecrire(self, objets, proprietaire=None):
+    def ecrire(self, objets, proprietaire=None, espace="notes"):
         if proprietaire is None:
             self.cx.executemany("INSERT OR REPLACE INTO objets (id, json) VALUES (?, ?)",
                                 [(o["id"], json.dumps(o, ensure_ascii=False)) for o in objets])
         else:
-            self.cx.executemany("INSERT OR REPLACE INTO notes (proprietaire, id, json) VALUES (?, ?, ?)",
+            self.cx.executemany("INSERT OR REPLACE INTO %s (proprietaire, id, json) VALUES (?, ?, ?)" % ESPACES[espace],
                                 [(proprietaire, o["id"], json.dumps(o, ensure_ascii=False)) for o in objets])
         self.cx.commit()
 
-    def effacer(self, ids, proprietaire):
-        """Efface physiquement ces objets des notes de ce propriétaire (les pierres tombales trop vieilles)."""
-        self.cx.executemany("DELETE FROM notes WHERE proprietaire = ? AND id = ?", [(proprietaire, i) for i in ids])
+    def effacer(self, ids, proprietaire, espace="notes"):
+        """Efface physiquement ces objets de ce propriétaire (les pierres tombales trop vieilles)."""
+        self.cx.executemany("DELETE FROM %s WHERE proprietaire = ? AND id = ?" % ESPACES[espace], [(proprietaire, i) for i in ids])
         self.cx.commit()
 
     # --- comptes : on ne garde QUE l'empreinte SHA-256 du jeton (aléatoire, donc sans sel) ---
@@ -301,7 +337,8 @@ class Base:
             raise ValueError("nom")
         jeton = secrets.token_urlsafe(32)
         with VERROU:
-            if self.cx.execute("SELECT 1 FROM notes WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone():
+            if (self.cx.execute("SELECT 1 FROM notes WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()
+                    or self.cx.execute("SELECT 1 FROM fichiers WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()):
                 raise ValueError("des notes de ce nom existent encore : purgez-les d'abord")
             try:
                 self.cx.execute("INSERT INTO utilisateurs (nom, empreinte, cree) VALUES (?, ?, ?)",
@@ -332,6 +369,7 @@ class Base:
         with VERROU:
             cur = self.cx.execute("DELETE FROM notes WHERE proprietaire = ?", (nom,))
             self.cx.execute("DELETE FROM images WHERE proprietaire = ?", (nom,))
+            self.cx.execute("DELETE FROM fichiers WHERE proprietaire = ?", (nom,))
             self.cx.commit()
             return cur.rowcount
 
@@ -365,12 +403,15 @@ def ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms=None):
     base.ramasser_les_images(proprietaire, referencees, int(maintenant))
 
 
-def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None):
+def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None, espace="notes"):
     """`agenda_echange::traiter` : renvoie la réponse, ou lève ValueError (rien n'est modifié).
 
     `proprietaire` None = l'agenda partagé ; sinon les notes de CE compte, et rien d'autre.
     Les pierres tombales de ce compte plus vieilles que TOMBE_JOURS sont purgées (jamais celles de l'agenda partagé)."""
-    donnees_max = 4 * TEXTE_MAX if proprietaire is None else NOTE_MAX
+    fichiers = espace == "fichiers" and proprietaire is not None
+    donnees_max = 4 * TEXTE_MAX if proprietaire is None else (FICHIER_MAX if fichiers else NOTE_MAX)
+    objets_max = FICHIERS_MAX if fichiers else NOTES_MAX
+    octets_plafond = FICHIERS_OCTETS_MAX if fichiers else NOTES_OCTETS_MAX
     if not isinstance(requete, dict):
         raise ValueError("requete")
     poussés = requete.get("objets")
@@ -395,7 +436,7 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None)
             lues[ident] = e
 
     with VERROU:
-        existants = base.tous(proprietaire)
+        existants = base.tous(proprietaire, espace)
         avant = len(existants)
         octets_avant = sum(taille_octets(o["donnees"]) for o in existants.values()) if proprietaire is not None and nets else 0
         a_ecrire = []
@@ -410,19 +451,19 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None)
             a_purger = [i for i, o in existants.items() if o["supprime"] and o["modifie"] < horizon]
             for ident in a_purger:
                 del existants[ident]
-            if len(existants) > max(avant, NOTES_MAX):
+            if len(existants) > max(avant, objets_max):
                 raise ValueError("quota")
             if nets:
                 octets = sum(taille_octets(o["donnees"]) for o in existants.values())
-                if octets > NOTES_OCTETS_MAX and octets > octets_avant:
+                if octets > octets_plafond and octets > octets_avant:
                     raise ValueError("quota")
         # Rien n'est écrit avant d'avoir tout vérifié : une requête refusée ne purge rien non plus.
         a_ecrire = [o for o in a_ecrire if o["id"] in existants]
         if a_ecrire:
-            base.ecrire(a_ecrire, proprietaire)
+            base.ecrire(a_ecrire, proprietaire, espace)
         if a_purger:
-            base.effacer(a_purger, proprietaire)
-        if proprietaire is not None:
+            base.effacer(a_purger, proprietaire, espace)
+        if proprietaire is not None and not fichiers:
             ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms)
         if lues is None:
             return {"objets": [], "voulus": []}
@@ -532,11 +573,19 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
                 if not hmac.compare_digest(fourni.encode("utf-8"), attendu.encode("utf-8")):
                     return self.refuser_le_jeton()
                 proprietaire, genres = None, GENRES
+                espace = "notes"
             elif self.path == "/v1/notes/echanger":  # notes privées : jeton PERSONNEL, jamais celui du groupe
                 proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
                 if proprietaire is None:
                     return self.refuser_le_jeton()
                 genres = GENRES_NOTES
+                espace = "notes"
+            elif self.path == "/v1/fichiers/echanger":  # scripts + remappages : jeton PERSONNEL, espace à part
+                proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+                if proprietaire is None:
+                    return self.refuser_le_jeton()
+                genres = GENRES_FICHIERS
+                espace = "fichiers"
             elif self.path == "/v1/notes/images/manquantes":  # lesquelles de ces images le serveur n'a-t-il pas ?
                 proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
                 if proprietaire is None:
@@ -555,7 +604,7 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             if requete is None:
                 return
             try:
-                reponse = traiter(base, requete, proprietaire, genres)
+                reponse = traiter(base, requete, proprietaire, genres, espace=espace)
             except ValueError as e:
                 return self.repondre(400, {"erreur": str(e) or "json"})
             self.repondre(200, reponse)

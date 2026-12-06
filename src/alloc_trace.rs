@@ -94,7 +94,7 @@ fn actif() -> bool {
 
 /// Journalise une allocation au-dessus du seuil, **avec sa pile d'appel**.
 #[inline]
-fn tracer(taille: usize) {
+fn tracer(taille: usize, adresse: *mut u8) {
     if taille < SEUIL.load(Ordering::Relaxed) || !actif() {
         return;
     }
@@ -111,7 +111,30 @@ fn tracer(taille: usize) {
         // La pile est prise AVANT de formater : `format!` alloue, et la
         // réentrance élaguerait la pile si on la prenait après.
         let pile = std::backtrace::Backtrace::force_capture();
-        crate::diag!("[alloc] #{rang} — {taille} octets\n{pile}");
+        // ⭐ L'ADRESSE RELIE UNE RÉGION DE `VirtualQueryEx` À SON AUTEUR : sans elle, on devine
+        // d'après la taille (la sonde de résidence avait nommé les blocs « d'ombre » sur ce seul
+        // indice, et la protection `0x404` le contredisait).
+        crate::diag!("[alloc] #{rang} — {taille} octets @0x{:x}\n{pile}", adresse as usize);
+        garde.set(false);
+    });
+}
+
+/// Les libérations journalisables : sans elles, impossible de savoir ce qui est ENCORE VIVANT.
+static LIBERATIONS_RESTANTES: AtomicUsize = AtomicUsize::new(4000);
+
+/// Journalise la libération d'un gros bloc (sans pile : l'adresse suffit à fermer l'allocation).
+#[inline]
+fn tracer_liberation(taille: usize, adresse: *mut u8) {
+    if taille < SEUIL.load(Ordering::Relaxed) || !actif() || LIBERATIONS_RESTANTES.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    DEDANS.with(|garde| {
+        if garde.get() {
+            return;
+        }
+        garde.set(true);
+        LIBERATIONS_RESTANTES.fetch_sub(1, Ordering::Relaxed);
+        crate::diag!("[free] {taille} octets @0x{:x}", adresse as usize);
         garde.set(false);
     });
 }
@@ -119,18 +142,19 @@ fn tracer(taille: usize) {
 unsafe impl GlobalAlloc for Traceur {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let pointeur = unsafe { System.alloc(layout) };
-        tracer(layout.size());
+        tracer(layout.size(), pointeur);
         pointeur
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         let pointeur = unsafe { System.alloc_zeroed(layout) };
-        tracer(layout.size());
+        tracer(layout.size(), pointeur);
         pointeur
     }
 
     unsafe fn dealloc(&self, pointeur: *mut u8, layout: Layout) {
         unsafe { System.dealloc(pointeur, layout) };
+        tracer_liberation(layout.size(), pointeur);
     }
 
     /// ⚠️ **`realloc` EST LE CHEMIN DES `Vec` QUI GRANDISSENT** — un tampon
@@ -138,7 +162,11 @@ unsafe impl GlobalAlloc for Traceur {
     /// que `alloc` manquerait précisément ce qu'on cherche.
     unsafe fn realloc(&self, pointeur: *mut u8, layout: Layout, nouvelle: usize) -> *mut u8 {
         let rendu = unsafe { System.realloc(pointeur, layout, nouvelle) };
-        tracer(nouvelle);
+        // L'ancien bloc est libéré (ou déplacé) : on le ferme, puis on ouvre le nouveau.
+        if rendu != pointeur {
+            tracer_liberation(layout.size(), pointeur);
+        }
+        tracer(nouvelle, rendu);
         rendu
     }
 }

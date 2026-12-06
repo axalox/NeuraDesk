@@ -24,7 +24,16 @@
 //   avant      l'élément de la barre du haut avant lequel poser le bouton ;
 //   milieu     le conteneur en ligne où le volet se range à droite ;
 //   cible()    le libellé du terminal qui recevrait la commande, ou null ;
-//   envoyer(texte, executer)  true si la commande est partie.
+//   envoyer(texte, executer)  true si la commande est partie ;
+//   contexte() (facultatif) un texte que Rust reçoit avec « script » — le shell
+//              de l'onglet actif pour un terminal local, rien pour le SSH.
+//
+// ⭐ LES SCRIPTS (DEMANDE EXPLICITE, 2026-12-06) : « accès aux scripts depuis les
+// terminaux et les serveurs ssh ». Le dossier `scripts\` de l'applet
+// Automatisations est listé SOUS les commandes (`state.scripts`, via
+// `voletCommandes.scripts`). Un clic émet `script <nom> [contexte]` ; Rust
+// compose la ligne (chemin local, ou le script lui-même en document ici pour un
+// serveur) et la rend par `voletCommandes.envoyerScript(texte)`.
 (function () {
   const CLE_REPLIS = "commandes-dossiers-replies";
   let o = null;
@@ -39,6 +48,7 @@
   let aConfirmer = "";
   let replies = new Set();
   try { replies = new Set(JSON.parse(localStorage.getItem(CLE_REPLIS) || "[]")); } catch (_) {}
+  let scriptsDuDossier = [];
   let volet, bouton, corpsListe, champRecherche, ligneCible;
 
   function el(tag, attrs, enfants) {
@@ -87,6 +97,29 @@
       rendreListe();
       setTimeout(() => { if (aConfirmer === cle) { aConfirmer = ""; rendreListe(); } }, 3000);
     });
+  }
+
+  function dire(texte) {
+    if (!ligneCible) return;
+    ligneCible.textContent = texte;
+    ligneCible.classList.add("alerte");
+    setTimeout(() => { ligneCible.classList.remove("alerte"); rendreCible(); }, 3500);
+  }
+
+  // `niveau` : la profondeur du dossier du script (0 : à la racine).
+  function lanceurDeScript(s, niveau = 0) {
+    return el("div", {
+      class: "vc-commande script",
+      style: niveau ? "margin-left:" + (niveau * 12 + 2) + "px" : "",
+      title: s.nom + "\n\nClic : lancer dans le terminal actif",
+      onclick: () => {
+        if (!o.cible()) { dire("Aucun terminal actif"); return; }
+        o.go("script", s.nom, ...(o.contexte ? [o.contexte()] : []));
+      },
+    }, [el("div", { class: "vc-ligne" }, [
+      el("span", { class: "vc-nom code" }, [s.fichier || s.nom]),
+      el("span", { class: "vc-badge", title: "Script" }, ["▶"]),
+    ])]);
   }
 
   function rendreCible() {
@@ -204,6 +237,44 @@
       if (!ouvert) continue;
       if (!contenu.length && !filtre) lignes.push(el("div", { class: "vc-vide dans-dossier" }, ["Dossier vide — « + » pour y ranger une commande."]));
       for (const [c, i] of contenu) lignes.push(ligneCommande(c, i));
+    }
+    const scriptsVisibles = scriptsDuDossier.filter((s) => !filtre || s.nom.toLowerCase().includes(filtre));
+    if (scriptsVisibles.length) {
+      lignes.push(el("div", { class: "vc-vide" }, ["Scripts"]));
+      for (const s of scriptsVisibles.filter((x) => !x.dossier)) lignes.push(lanceurDeScript(s));
+      // L'ARBRE des dossiers de scripts : chaque dossier qui a un script visible,
+      // et tous ses ancêtres. Repliables comme ceux des commandes (la clé porte
+      // « s: » : un dossier de commandes du même nom reste à part).
+      const chemins = new Set();
+      for (const x of scriptsVisibles) {
+        const morceaux = x.dossier ? x.dossier.split("/") : [];
+        for (let i = 1; i <= morceaux.length; i++) chemins.add(morceaux.slice(0, i).join("/"));
+      }
+      // Le père avant ses fils, ses scripts avant le dossier frère suivant.
+      const ordre = [...chemins].sort((a, b) => {
+        const A = a.toLowerCase().split("/"), B = b.toLowerCase().split("/");
+        for (let i = 0; i < Math.min(A.length, B.length); i++) if (A[i] !== B[i]) return A[i] < B[i] ? -1 : 1;
+        return A.length - B.length;
+      });
+      const dansArbre = (x, chemin) => x.dossier === chemin || x.dossier.startsWith(chemin + "/");
+      for (const chemin of ordre) {
+        const morceaux = chemin.split("/");
+        // Un ancêtre replié cache tout son arbre (sauf pendant une recherche).
+        const cache = !filtre && morceaux.slice(0, -1).some((_, i) => replies.has("s:" + morceaux.slice(0, i + 1).join("/")));
+        if (cache) continue;
+        const cle = "s:" + chemin;
+        const ouvert = !!filtre || !replies.has(cle);
+        lignes.push(el("div", {
+          class: "vc-dossier",
+          style: morceaux.length > 1 ? "margin-left:" + ((morceaux.length - 1) * 12) + "px" : "",
+          onclick: () => { if (replies.has(cle)) replies.delete(cle); else replies.add(cle); retenirReplis(); rendreListe(); },
+        }, [
+          el("span", { class: "vc-fleche" }, [ouvert ? "▾" : "▸"]),
+          el("span", { class: "vc-nom", title: chemin }, ["📁 " + morceaux[morceaux.length - 1]]),
+          el("span", { class: "vc-compte" }, [String(scriptsVisibles.filter((x) => x.dossier && dansArbre(x, chemin)).length)]),
+        ]));
+        if (ouvert) for (const x of scriptsVisibles.filter((y) => y.dossier === chemin)) lignes.push(lanceurDeScript(x, morceaux.length));
+      }
     }
     if (!lignes.length) {
       lignes.push(el("div", { class: "vc-vide" }, [
@@ -382,5 +453,17 @@
     },
     // Le terminal actif a changé.
     cible: rendreCible,
+    // Les scripts du dossier de l'applet Automatisations.
+    scripts(liste) {
+      const n = (liste || []).slice();
+      if (JSON.stringify(n) === JSON.stringify(scriptsDuDossier)) return;
+      scriptsDuDossier = n;
+      if (!edition && saisieDossier === null) rendre();
+    },
+    // Rust a composé la ligne : elle part comme une commande exécutée.
+    envoyerScript(texte) {
+      if (!o.envoyer(texte, true)) dire("Aucun terminal actif");
+    },
+    dire,
   };
 })();

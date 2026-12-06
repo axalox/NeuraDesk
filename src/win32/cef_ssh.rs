@@ -101,6 +101,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     // L'échelle d'écran × le réglage « Taille du contenu » du panneau.
     CONTENT_SCALE.with(|c| c.set(content_scale * crate::win32::taille_panneaux::facteur("ssh")));
     PAYLOAD.with(|c| *c.borrow_mut() = None);
+    crate::win32::scripts::relever();
     cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
     push_state();
 }
@@ -168,6 +169,7 @@ fn etat_json(serveurs: &ssh_serveurs::Serveurs) -> serde_json::Value {
     json!({
         "serveurs": liste,
         "commandes": crate::win32::commandes::json(),
+        "scripts": crate::win32::scripts::json_pour_le_volet(true),
         "contentScale": CONTENT_SCALE.with(Cell::get),
         // LA POLICE DES TERMINAUX — la MÊME que `cef_terminal` (voir
         // `ui::style::police_des_terminaux`) : une session SSH est un terminal, et
@@ -386,6 +388,8 @@ pub fn dispatch_actions() {
                 cef_data::prendre("ssh/vignettes"),
             ),
             ["commandes"] => crate::win32::commandes::remplacer_depuis("ssh/commandes"),
+            // Le script lui-même part dans la session, en document ici (voir `scripts::commande_distante`).
+            ["script", nom] => crate::win32::scripts::envoyer_dans_le_volet(&SLOT, crate::win32::scripts::commande_distante(nom)),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }
