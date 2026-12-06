@@ -3551,7 +3551,7 @@
       // sélectionnés (voir `reglages-structure-key-oubliee`). PAS le niveau de charge ni les curseurs :
       // une page reconstruite en pleine saisie d'un nom perdrait le texte.
       batterie: state.batterieReglages ? JSON.stringify(state.batterieReglages.appareils.map((a) => [a.cle, a.nom, a.nomPerso, a.masque, a.present])) : "",
-      touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.dossiersTouches, state.touches.enPlus, touchesRecuOuvert, (state.touches.recus || []).map((r) => r.empreinte), state.touches.sync && [state.touches.sync.actif, state.touches.sync.compte, state.touches.sync.erreur], [...touchesReplis], touchesRangement, touchesRenommage, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
+      touches: state.touches ? JSON.stringify([state.touches.mode, state.touches.active, state.touches.configurations, state.touches.dossiersTouches, state.touches.enPlus, touchesRecuOuvert, (state.touches.recus || []).map((r) => r.empreinte), state.touches.sync && [state.touches.sync.actif, state.touches.sync.compte, state.touches.sync.erreur, state.touches.sync.en_cours, state.touches.sync.derniere_reussite], [...touchesReplis], touchesRangement, touchesRenommage, state.touches.regles, state.touches.captureEn, state.touches.prise, state.touches.message, state.touches.appletMasquee, state.touches.ecartees, state.touches.programmes, touchesBrouillon.portee, touchesBrouillon.repetition, touchesListeOuverte, touchesBrouillon.programme, touchesModification, touchesBrouillon.boucle, touchesAideSequence, touchesBrouillon.double, touchesBrouillon.interruption, touchesBrouillon.couche, touchesBrouillon.bascule, state.touches.enregistrement, state.touches.enregistre]) : "",
         langue: state.langue + "/" + state.langueAuProchain,
         verrousAffiche: state.verrous.affiche,
         // ⛔ Les polices recommandées des terminaux : « Installer » → « en cours » → « installée »
@@ -4776,7 +4776,12 @@
           el("button", { type: "button", class: "action", id: "touches-sync", title: "Garde vos configurations et leurs dossiers identiques sur tous vos PC, par le serveur (le compte des Notes). La configuration principale et les « aussi actives » restent propres à chaque PC.", onclick: () => go("touches-sync") }, [(sync.actif ? "✓ " : "") + "Synchroniser avec le serveur"]),
           ...(sync.actif ? [el("button", { type: "button", class: "action", id: "touches-sync-maintenant", onclick: () => go("touches-sync-maintenant") }, ["Synchroniser maintenant"])] : []),
           ...(sync.actif && !sync.compte ? [el("span", { class: "hint" }, ["Rejoignez d'abord le serveur depuis le panneau Notes (bouton « Rejoindre »)."])] : []),
-          ...(sync.actif && sync.compte && sync.erreur ? [el("span", { class: "hint", "data-no-i18n": "" }, ["⚠ " + sync.erreur])] : []),
+          ...(sync.actif && sync.compte ? [el("span", { class: "hint", id: "touches-sync-etat", "data-no-i18n": "" }, [
+            sync.erreur ? "⚠ " + sync.erreur
+              : sync.en_cours ? "synchronisation…"
+              : sync.derniere_reussite ? "✓ synchronisé à " + new Date(sync.derniere_reussite).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+              : "pas encore synchronisé",
+          ])] : []),
         ]));
         box.appendChild(el("p", { class: "hint" }, ["● est la configuration principale (celle qu'on modifie) ; « Aussi active » en allume d'autres EN MÊME TEMPS : leurs règles s'ajoutent, et si une même touche est prise deux fois (même portée, même couche), la principale puis la première cochée gagnent. Les dossiers rangent les configurations (jusqu'à 4 niveaux) : glissez une configuration ou un dossier sur un dossier, ou utilisez « Ranger ». Un dossier non vide ne se supprime pas."]));
 
