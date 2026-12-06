@@ -3394,6 +3394,7 @@
         ];
     // L'index de la règle en cours de modification (null = on en ajoute une nouvelle).
     let touchesModification = null;
+    let raccourcisBrouillon = { lire: null, mp3: null };
     let touchesBrouillon = { nom: "", de: "", vers: "", portee: "partout", programme: "", repetition: "maintien", maintenu: "", texte: "", sequence: "", boucle: false, double: false, tenu: "", delai: "200", interruption: true, couche: "", bascule: false };
     function ttsBouton(libelle, id, verbe, desactive) {
       const bouton = el("button", { type: "button", class: "action", id }, [libelle]);
@@ -3443,6 +3444,7 @@
         el("button", { type: "button", class: "action", id: "tts-lire", onclick: () => { const t = champ.value.trim().slice(0, TTS_TEXTE_MAX); if (t) go("tts-lire", t); } }, ["Lire"]),
         el("button", { type: "button", class: "action", id: "tts-taire", onclick: () => go("tts-taire") }, ["Arrêter"]),
         el("button", { type: "button", class: "action", id: "tts-mp3", title: "Enregistrer la lecture de ce texte dans un fichier MP3", onclick: () => { const t = champ.value.trim().slice(0, TTS_TEXTE_MAX); if (t) go("tts-mp3", t); } }, ["Enregistrer en MP3"]),
+        el("button", { type: "button", class: "action", id: "tts-mp3-presse-papiers", title: "Enregistrer en MP3 le texte actuellement dans le presse-papiers (sans limite de longueur)", onclick: () => go("tts-mp3-presse-papiers") }, ["MP3 du presse-papiers"]),
       ]));
       const mp3 = (state.lectureVoixChoix || {}).mp3 || { etat: "aucun" };
       if (mp3.etat === "encours") box.appendChild(el("p", { class: "hint", id: "tts-mp3-etat" }, ["Enregistrement en cours…"]));
@@ -4530,6 +4532,7 @@
         if (state.lectureVoixChoix && t.voix.some((v) => v.etat === "installe")) ttsChoix(box, t, state.lectureVoixChoix);
         box.appendChild(el("h3", {}, ["Voix disponibles"]));
         box.appendChild(el("p", { class: "hint" }, ["Chaque voix s'installe et se désinstalle séparément (environ 20 Mo chacune ; les voix Kitten, environ 30 Mo pour la première d'une langue, 18 Mo ensuite ; l'anglais en demande environ 57 Mo pour la première)."]));
+        box.appendChild(el("p", { class: "hint" }, ["Les voix Jessica et Pierre (jeu « upmc ») viennent de marytts/upmc-jessica-data et marytts/upmc-pierre-data, sous licence CC BY-SA 4.0."]));
         for (const langue of t.langues) {
           const voix = t.voix.filter((v) => v.langue === langue.code);
           if (!voix.length) continue;
@@ -4672,6 +4675,28 @@
           ]));
         });
         if (t.ecartees && t.ecartees.length) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, ["Règles écartées au chargement : " + t.ecartees.join(" ; ")]));
+
+        // ⭐ LES RACCOURCIS DE LA LECTURE (voir `win32::raccourci_lecture`) : surligner un texte dans
+        // N'IMPORTE quelle application puis le lire, ou l'enregistrer en MP3.
+        const rc = (state.lectureVoixChoix || {}).raccourcis;
+        if (rc) {
+          if (raccourcisBrouillon.lire === null) { raccourcisBrouillon.lire = rc.lire; raccourcisBrouillon.mp3 = rc.mp3; }
+          const libelleEtat = { actif: "actif", desactive: "désactivé", pris: "refusé : déjà pris par une autre application", invalide: "refusé : combinaison illisible" };
+          box.appendChild(el("h3", {}, ["Raccourcis de la lecture à voix haute"]));
+          box.appendChild(el("p", { class: "hint" }, ["Dans n'importe quelle application : surlignez un texte, puis appuyez sur le raccourci. « Lire » le dit à voix haute ; « MP3 » l'enregistre dans le dossier Musique, sous-dossier NeuraDesk, et Windows annonce la fin. Écrivez une combinaison comme Ctrl+Alt+L (avec au moins Ctrl, Alt, Maj ou Win), ou « aucun » pour désactiver. Actifs seulement si l'applet « Lecture à voix haute » est allumée."]));
+          const ligneRaccourci = (cle, id, titre, etat) => {
+            const c = el("input", { type: "text", class: "zone-name", id, spellcheck: "false", "data-no-i18n": "" });
+            c.value = raccourcisBrouillon[cle];
+            c.addEventListener("input", () => { raccourcisBrouillon[cle] = c.value; });
+            return el("div", { class: "row" }, [el("span", {}, [titre]), c, el("span", { class: "hint" }, [libelleEtat[etat] || ""])]);
+          };
+          box.appendChild(ligneRaccourci("lire", "touches-raccourci-lire", "Lire la sélection", rc.etatLire));
+          box.appendChild(ligneRaccourci("mp3", "touches-raccourci-mp3", "Enregistrer la sélection en MP3", rc.etatMp3));
+          box.appendChild(el("div", { class: "row" }, [
+            el("button", { type: "button", class: "action", id: "touches-raccourcis-appliquer", onclick: () => go("tts-raccourcis", raccourcisBrouillon.lire.trim() || "aucun", raccourcisBrouillon.mp3.trim() || "aucun") }, ["Appliquer les raccourcis"]),
+          ]));
+          if (rc.erreur) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, ["⚠ " + rc.erreur]));
+        }
 
         box.appendChild(el("h3", {}, ["Nouvelle règle"]));
         if (t.enregistre) {

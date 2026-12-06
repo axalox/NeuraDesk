@@ -4654,3 +4654,16 @@ Installer la voix {} ({} Mo) pour écouter	Install the {} voice ({} MB) to liste
 Réessayer : installer la voix {} ({} Mo) pour écouter	Retry: install the {} voice ({} MB) to listen
 Installation… {} %	Installing… {} %
 Télécharge la voix : elle sert aussi à la lecture à voix haute	Downloads the voice: it is also used for reading aloud
+Les voix Jessica et Pierre (jeu « upmc ») viennent de marytts/upmc-jessica-data et marytts/upmc-pierre-data, sous licence CC BY-SA 4.0.	The Jessica and Pierre voices ("upmc" set) come from marytts/upmc-jessica-data and marytts/upmc-pierre-data, under the CC BY-SA 4.0 licence.
+MP3 du presse-papiers	Clipboard to MP3
+Enregistrer en MP3 le texte actuellement dans le presse-papiers (sans limite de longueur)	Save the text currently in the clipboard as an MP3 (no length limit)
+le presse-papiers ne contient pas de texte	the clipboard holds no text
+Lire ce texte à voix haute (4 000 caractères au plus)	Read this text aloud (4,000 characters at most)
+Enregistrer la lecture de ce texte en MP3, sans limite de longueur	Save the reading of this text as an MP3, with no length limit
+Raccourcis de la lecture à voix haute	Read-aloud shortcuts
+Dans n'importe quelle application : surlignez un texte, puis appuyez sur le raccourci. « Lire » le dit à voix haute ; « MP3 » l'enregistre dans le dossier Musique, sous-dossier NeuraDesk, et Windows annonce la fin. Écrivez une combinaison comme Ctrl+Alt+L (avec au moins Ctrl, Alt, Maj ou Win), ou « aucun » pour désactiver. Actifs seulement si l'applet « Lecture à voix haute » est allumée.	In any application: highlight some text, then press the shortcut. “Read” speaks it aloud; “MP3” saves it in the Music folder, in a NeuraDesk subfolder, and Windows announces when it is done. Type a combination such as Ctrl+Alt+L (with at least Ctrl, Alt, Shift or Win), or “aucun” to turn it off. Active only while the “Read aloud” applet is on.
+Lire la sélection	Read the selection
+Enregistrer la sélection en MP3	Save the selection as MP3
+Appliquer les raccourcis	Apply the shortcuts
+refusé : déjà pris par une autre application	refused: already used by another application
+refusé : combinaison illisible	refused: unreadable combination

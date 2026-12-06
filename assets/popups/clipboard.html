@@ -753,6 +753,16 @@
       if (entry.kind === "text") {
         actions.appendChild(el("button", {
           class: "action",
+          title: "Lire ce texte à voix haute (4 000 caractères au plus)",
+          onclick: () => go("lire", entry.index),
+        }, ["Lire"]));
+        actions.appendChild(el("button", {
+          class: "action",
+          title: "Enregistrer la lecture de ce texte en MP3, sans limite de longueur",
+          onclick: () => go("mp3", entry.index),
+        }, ["MP3"]));
+        actions.appendChild(el("button", {
+          class: "action",
           title: "Afficher ce texte en QR code, pour le lire avec un téléphone",
           onclick: () => {
             if (qrs[entry.index]) { delete qrs[entry.index]; renderPreview(); } else go("qr", entry.index);

@@ -168,6 +168,11 @@ static EN_COURS: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = 
 /// Nettoie un texte avant de le lire : espaces compactés, longueur bornée (à la frontière d'un
 /// caractère). Rend `None` s'il ne reste rien à dire. PUR.
 pub fn preparer_texte(texte: &str) -> Option<String> {
+    nettoyer_texte(texte).map(|t| t.chars().take(CARACTERES_MAX).collect())
+}
+
+/// Le même nettoyage, SANS borne de longueur (l'enregistrement MP3 découpe en blocs). PUR.
+fn nettoyer_texte(texte: &str) -> Option<String> {
     // ⭐ LES SAUTS DE LIGNE SONT GARDÉS : ils font une pause (voir `lecture_voix_pauses`), et une puce
     // ou un vers sans point final se lirait sinon d'une traite. Les espaces d'une ligne sont
     // compactés ; plusieurs lignes vides n'en font qu'une (un paragraphe) ; ni début ni fin vides.
@@ -187,7 +192,65 @@ pub fn preparer_texte(texte: &str) -> Option<String> {
     if !compact.chars().any(char::is_alphanumeric) {
         return None;
     }
-    Some(compact.chars().take(CARACTERES_MAX).collect())
+    Some(compact)
+}
+
+/// Taille d'un bloc synthétisé d'un seul tenant pour un long texte.
+const BLOC_MP3: usize = 3000;
+/// Au-delà, on refuse : ≈ 4 h de parole, déjà plus qu'un livre court.
+const CARACTERES_MP3_MAX: usize = 300_000;
+
+/// **DÉCOUPE UN LONG TEXTE EN BLOCS** de `max` caractères au plus, aux fins de ligne d'abord, puis
+/// aux fins de phrase, puis aux espaces, et en dernier recours à la longueur exacte. Aucun
+/// caractère n'est perdu ni inventé (hors les sauts de ligne qui séparent les blocs). PUR.
+pub fn decouper_en_blocs(texte: &str, max: usize) -> Vec<String> {
+    let max = max.max(1);
+    let mut blocs: Vec<String> = Vec::new();
+    let mut courant = String::new();
+    let mut taille = 0usize;
+    for ligne in texte.lines() {
+        for piece in couper_ligne(ligne, max) {
+            let n = piece.chars().count();
+            if taille > 0 && taille + 1 + n > max {
+                blocs.push(std::mem::take(&mut courant));
+                taille = 0;
+            }
+            if taille > 0 {
+                courant.push('\n');
+                taille += 1;
+            }
+            courant.push_str(&piece);
+            taille += n;
+        }
+    }
+    if !courant.is_empty() {
+        blocs.push(courant);
+    }
+    blocs
+}
+
+/// Une ligne coupée en morceaux de `max` caractères au plus (phrase, puis espace, puis longueur).
+fn couper_ligne(ligne: &str, max: usize) -> Vec<String> {
+    let c: Vec<char> = ligne.chars().collect();
+    let mut morceaux = Vec::new();
+    let mut debut = 0;
+    while c.len() - debut > max {
+        let fenetre = &c[debut..debut + max];
+        let coupe = (1..fenetre.len())
+            .rev()
+            .find(|&i| fenetre[i].is_whitespace() && matches!(fenetre[i - 1], '.' | '!' | '?' | '…'))
+            .or_else(|| (1..fenetre.len()).rev().find(|&i| fenetre[i].is_whitespace()))
+            .unwrap_or(max);
+        morceaux.push(c[debut..debut + coupe].iter().collect::<String>().trim_end().to_string());
+        debut += coupe;
+        while debut < c.len() && c[debut].is_whitespace() {
+            debut += 1;
+        }
+    }
+    if debut < c.len() {
+        morceaux.push(c[debut..].iter().collect());
+    }
+    morceaux
 }
 
 /// Le texte à dire d'une note Markdown : sans images, sans marques (`#`, `>`, `*`, `` ` ``, cases à
@@ -417,19 +480,86 @@ pub fn nom_mp3_propose(texte: &str) -> String {
     if debut.is_empty() { "lecture".to_string() } else { debut }
 }
 
+/// Choisit les deux raccourcis globaux (`aucun` = pas de raccourci). ⛔ Rien n'est écrit si l'un des
+/// deux est illisible ou si les deux sont identiques ; l'erreur est montrée dans la page.
+pub fn choisir_raccourcis(lire: &str, mp3: &str) {
+    let (lire, mp3) = (lire.trim(), mp3.trim());
+    if let Err(e) = crate::win32::raccourci_lecture::verifier_les_choix(lire, mp3) {
+        *verrou(&ERREUR_RACCOURCIS) = Some(e);
+        return;
+    }
+    *verrou(&ERREUR_RACCOURCIS) = None;
+    modifier(|r| {
+        r.raccourci_lire = Some(lire.to_string());
+        r.raccourci_mp3 = Some(mp3.to_string());
+        true
+    });
+    crate::win32::raccourci_lecture::recharger();
+}
+
+static ERREUR_RACCOURCIS: Mutex<Option<String>> = Mutex::new(None);
+
+/// Montre une erreur d'enregistrement MP3 à la page (rien n'a démarré).
+pub fn signaler_echec_mp3(message: &str) {
+    *verrou(&MP3) = Essai::Echec(message.to_string());
+}
+
 /// **ENREGISTRE LE TEXTE EN MP3** dans `chemin`, avec la voix de sa langue. Rend tout de suite :
 /// la synthèse (≈ 0,13 × la durée du son) et l'encodage se font sur un fil à part, et la page lit
 /// l'avancement dans `etat_json`. Sans effet si un enregistrement est déjà en cours.
 /// ⛔ Le fichier est écrit à côté PUIS renommé : un enregistrement interrompu ne laisse pas un
 /// `.mp3` tronqué sous le nom voulu.
 pub fn enregistrer_mp3(texte: &str, chemin: std::path::PathBuf) {
-    let Some(texte) = preparer_texte(texte) else {
+    lancer_mp3(texte, chemin, false);
+}
+
+/// **LA SÉLECTION D'UNE AUTRE APPLICATION EN MP3** (raccourci global, voir `raccourci_lecture`) :
+/// le fichier va dans `Musique\NeuraDesk`, nommé d'après les premiers mots, et un toast annonce la fin
+/// (un clic ouvre le fichier, un bouton le dossier). Pas de boîte de dialogue : elle prendrait le
+/// premier plan à l'application où l'on lit.
+pub fn enregistrer_selection_mp3(texte: &str) {
+    let Some(dossier) = crate::win32::ssh::local::dossier_connu(&windows::Win32::UI::Shell::FOLDERID_Music)
+        .or_else(|| Some(crate::win32::ssh::local::dossier_documents()))
+        .map(|d| d.join("NeuraDesk"))
+    else {
+        return;
+    };
+    if let Err(e) = std::fs::create_dir_all(&dossier) {
+        crate::win32::bulle::notifier("MP3 impossible", &format!("dossier « {} » : {e}", dossier.display()));
+        return;
+    }
+    let nom = nom_mp3_propose(texte);
+    let mut chemin = dossier.join(format!("{nom}.mp3"));
+    for n in 2..1000 {
+        if !chemin.exists() {
+            break;
+        }
+        chemin = dossier.join(format!("{nom} ({n}).mp3"));
+    }
+    lancer_mp3(texte, chemin, true);
+}
+
+/// `avis` : annonce la fin (réussite ou échec) par un toast — pour le raccourci, que personne ne
+/// regarde dans les Réglages.
+fn lancer_mp3(texte: &str, chemin: std::path::PathBuf, avis: bool) {
+    let Some(texte) = nettoyer_texte(texte) else {
         *verrou(&MP3) = Essai::Echec("le texte est vide".to_string());
         return;
     };
+    if texte.chars().count() > CARACTERES_MP3_MAX {
+        let message = format!("texte trop long : {CARACTERES_MP3_MAX} caractères au plus");
+        if avis {
+            crate::win32::bulle::notifier("MP3 impossible", &message);
+        }
+        *verrou(&MP3) = Essai::Echec(message);
+        return;
+    }
     {
         let mut etat = verrou(&MP3);
         if *etat == Essai::EnCours {
+            if avis {
+                crate::win32::bulle::notifier("MP3 déjà en cours", "Un enregistrement est déjà en cours : attendez sa fin.");
+            }
             return;
         }
         *etat = Essai::EnCours;
@@ -440,6 +570,9 @@ pub fn enregistrer_mp3(texte: &str, chemin: std::path::PathBuf) {
             Ok(m) => crate::diag!("[tts] mp3 : {m}"),
             Err(e) => crate::diag!("[tts] ⛔ mp3 : {e}"),
         }
+        if avis {
+            annoncer_le_mp3(&resultat, &chemin);
+        }
         *verrou(&MP3) = match resultat {
             Ok(m) => Essai::Termine(m),
             Err(e) => Essai::Echec(e),
@@ -447,13 +580,52 @@ pub fn enregistrer_mp3(texte: &str, chemin: std::path::PathBuf) {
     });
 }
 
+fn annoncer_le_mp3(resultat: &Result<String, String>, chemin: &std::path::Path) {
+    use crate::win32::bulle;
+    match resultat {
+        Ok(message) => {
+            let fichier = bulle::url_de_fichier(chemin);
+            let dossier = chemin.parent().map(bulle::url_de_fichier).unwrap_or_default();
+            let mut boutons = vec![bulle::Lien { libelle: "Ouvrir", url: &fichier }];
+            if !dossier.is_empty() {
+                boutons.push(bulle::Lien { libelle: "Ouvrir le dossier", url: &dossier });
+            }
+            bulle::notifier_avec_liens("Lecture enregistrée en MP3", message, Some(&fichier), &boutons);
+        }
+        Err(erreur) => {
+            bulle::notifier("MP3 impossible", erreur);
+        }
+    }
+}
+
 fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String> {
     let precedente = verrou(&DERNIERE_LANGUE).clone();
     let langue = crate::win32::lecture_voix_langue::langue_effective(texte, precedente.as_deref(), crate::ui::langue::courante().code());
     let id = reglages().voix_pour(&langue, &installation::voix_installees()).ok_or("aucune voix installée")?;
-    let audio = synthetiser(&id, texte)?;
+    // Un bloc après l'autre : la synthèse et l'encodage restent bornés quelle que soit la longueur.
+    let mut flux: Option<(crate::win32::tts_mp3::Flux, u32)> = None;
+    let mut echantillons_total = 0usize;
+    let blocs = decouper_en_blocs(texte, BLOC_MP3);
+    for (i, bloc) in blocs.iter().enumerate() {
+        let audio = synthetiser(&id, bloc)?;
+        if flux.is_none() {
+            flux = Some((crate::win32::tts_mp3::Flux::nouveau(audio.hz)?, audio.hz));
+        }
+        let (encodeur, hz) = flux.as_mut().ok_or("encodeur MP3 indisponible")?;
+        if audio.hz != *hz {
+            return Err("la voix a changé de fréquence en cours de route".to_string());
+        }
+        if i > 0 {
+            let silence = vec![0.0f32; *hz as usize * crate::win32::lecture_voix_pauses::PAUSE_LIGNE_MS as usize / 1000];
+            encodeur.ajouter(&silence)?;
+            echantillons_total += silence.len();
+        }
+        encodeur.ajouter(&audio.echantillons)?;
+        echantillons_total += audio.echantillons.len();
+    }
     *verrou(&DERNIERE_LANGUE) = Some(langue);
-    let mp3 = crate::win32::tts_mp3::encoder_mp3(&audio.echantillons, audio.hz)?;
+    let (encodeur, hz) = flux.ok_or("aucun son à enregistrer")?;
+    let mp3 = encodeur.terminer()?;
     let mut temporaire = chemin.as_os_str().to_owned();
     temporaire.push(".neuf");
     let temporaire = std::path::PathBuf::from(temporaire);
@@ -462,7 +634,7 @@ fn ecrire_le_mp3(texte: &str, chemin: &std::path::Path) -> Result<String, String
         let _ = std::fs::remove_file(&temporaire);
         format!("création de « {} » : {e}", chemin.display())
     })?;
-    let secondes = audio.echantillons.len() as f32 / audio.hz as f32;
+    let secondes = echantillons_total as f32 / hz as f32;
     Ok(format!("Enregistré : {} ({secondes:.0} s, {} Ko).", chemin.display(), mp3.len() / 1024))
 }
 
@@ -746,7 +918,16 @@ pub fn etat_json() -> Value {
         Essai::Termine(m) => json!({ "etat": "termine", "message": m }),
         Essai::Echec(e) => json!({ "etat": "echec", "message": e }),
     };
+    let etats = crate::win32::raccourci_lecture::etats();
+    let raccourcis = json!({
+        "lire": crate::win32::raccourci_lecture::effectif(&r.raccourci_lire, crate::win32::raccourci_lecture::DEFAUT_LIRE).unwrap_or_else(|| "aucun".to_string()),
+        "mp3": crate::win32::raccourci_lecture::effectif(&r.raccourci_mp3, crate::win32::raccourci_lecture::DEFAUT_MP3).unwrap_or_else(|| "aucun".to_string()),
+        "etatLire": etats[0],
+        "etatMp3": etats[1],
+        "erreur": verrou(&ERREUR_RACCOURCIS).clone(),
+    });
     json!({
+        "raccourcis": raccourcis,
         "mp3": mp3,
         "allumee": est_allumee(),
         "pressePapiers": r.lire_le_presse_papiers,
@@ -943,6 +1124,32 @@ mod tests {
         enregistrer_mp3("  ", std::path::PathBuf::from("inutile.mp3"));
         assert!(matches!(&*verrou(&MP3), Essai::Echec(_)));
         *verrou(&MP3) = Essai::Aucun;
+    }
+
+    #[test]
+    fn un_long_texte_est_coupe_en_blocs_sans_rien_perdre() {
+        let paragraphe = "Une phrase assez longue pour compter. Une autre phrase la suit ! Et une troisieme ? Oui.";
+        let texte = std::iter::repeat(paragraphe).take(200).collect::<Vec<_>>().join("
+
+");
+        let blocs = decouper_en_blocs(&texte, 500);
+        assert!(blocs.len() > 10);
+        assert!(blocs.iter().all(|b| b.chars().count() <= 500), "un bloc dépasse la borne");
+        let mots = |s: &str| s.split_whitespace().count();
+        assert_eq!(blocs.iter().map(|b| mots(b)).sum::<usize>(), mots(&texte), "des mots ont disparu");
+    }
+
+    #[test]
+    fn une_ligne_sans_espace_est_coupee_a_la_longueur_exacte() {
+        let blocs = decouper_en_blocs(&"x".repeat(1050), 500);
+        assert_eq!(blocs.iter().map(|b| b.chars().count()).collect::<Vec<_>>(), vec![500, 500, 50]);
+    }
+
+    #[test]
+    fn une_ligne_trop_longue_est_coupee_de_preference_a_une_fin_de_phrase() {
+        let blocs = decouper_en_blocs("Premiere phrase ici. Deuxieme phrase la suite", 30);
+        assert_eq!(blocs[0], "Premiere phrase ici.");
+        assert!(decouper_en_blocs("", 10).is_empty());
     }
 
     #[test]

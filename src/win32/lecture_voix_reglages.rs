@@ -37,6 +37,9 @@ pub struct Reglages {
     pub sans_notifications: bool,
     /// Applications (identifiant Windows) dont les notifications NE sont PAS lues.
     pub apps_muettes: Vec<String>,
+    /// Les raccourcis globaux (voir `raccourci_lecture`) : `None` = le défaut, `aucun` = désactivé.
+    pub raccourci_lire: Option<String>,
+    pub raccourci_mp3: Option<String>,
 }
 
 fn ligne_valide(valeur: &str) -> bool {
@@ -62,6 +65,10 @@ pub fn analyser(texte: &str) -> Reglages {
             r.sans_notifications = valeur == "non";
         } else if cle == "muette" && !r.apps_muettes.iter().any(|a| a == valeur) {
             r.apps_muettes.push(valeur.to_string());
+        } else if cle == "raccourci_lire" {
+            r.raccourci_lire = Some(valeur.to_string());
+        } else if cle == "raccourci_mp3" {
+            r.raccourci_mp3 = Some(valeur.to_string());
         } else if cle == "presse_papiers" {
             r.lire_le_presse_papiers = valeur == "oui";
         } else if cle == "sortie" && !r.sorties.iter().any(|s| s == valeur) {
@@ -91,6 +98,12 @@ pub fn serialiser(r: &Reglages) -> String {
     }
     for app in &r.apps_muettes {
         sortie.push_str(&format!("muette={app}\n"));
+    }
+    if let Some(c) = &r.raccourci_lire {
+        sortie.push_str(&format!("raccourci_lire={c}\n"));
+    }
+    if let Some(c) = &r.raccourci_mp3 {
+        sortie.push_str(&format!("raccourci_mp3={c}\n"));
     }
     sortie
 }
@@ -208,6 +221,13 @@ pub fn enregistrer(r: &Reglages) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_raccourcis_choisis_survivent_au_rechargement() {
+        let r = Reglages { raccourci_lire: Some("Ctrl+Maj+Y".into()), raccourci_mp3: Some("aucun".into()), ..Reglages::default() };
+        assert_eq!(analyser(&serialiser(&r)), r);
+        assert_eq!(analyser("").raccourci_lire, None, "rien d'écrit : le défaut");
+    }
 
     fn ids(liste: &[&str]) -> Vec<String> {
         liste.iter().map(|s| s.to_string()).collect()

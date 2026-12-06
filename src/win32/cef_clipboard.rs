@@ -242,6 +242,8 @@ pub fn dispatch_actions(clipboard_history: &mut Vec<ClipboardEntry>) {
             ["select", index] => handle_select(clipboard_history, index),
             ["copy", index] => handle_copy(clipboard_history, index),
             ["save", index] => handle_save(clipboard_history, index),
+            ["lire", index] => handle_lire(clipboard_history, index),
+            ["mp3", index] => handle_mp3(clipboard_history, index),
             ["delete", index] => handle_delete(clipboard_history, index),
             // ⭐ UN QUART DE TOUR d'une image (demande 2026-11-08) : `sens` =
             // `droite` ou `gauche`.
@@ -351,6 +353,30 @@ fn handle_save(history: &[ClipboardEntry], index: &str) {
     let Some(entry) = history.get(index) else { return };
     let Some(hwnd) = cef_popup::hwnd(&SLOT) else { return };
     save_entry(hwnd, entry);
+}
+
+/// **LIT À VOIX HAUTE** le texte d'une entrée (geste explicite : marche même lecture éteinte).
+fn handle_lire(history: &[ClipboardEntry], index: &str) {
+    let Ok(index) = index.parse::<usize>() else { return };
+    if let Some(ClipboardEntry::Text(texte)) = history.get(index) {
+        let _ = crate::win32::lecture_voix::lire_sur_demande(texte);
+    }
+}
+
+/// **ENREGISTRE EN MP3** le texte d'une entrée, en entier (découpé en blocs, voir
+/// `lecture_voix::enregistrer_mp3`). La boîte « Enregistrer sous » est modale : `SAVING` empêche la
+/// visionneuse de se refermer pendant qu'elle a le focus.
+fn handle_mp3(history: &[ClipboardEntry], index: &str) {
+    let Ok(index) = index.parse::<usize>() else { return };
+    let Some(ClipboardEntry::Text(texte)) = history.get(index) else { return };
+    let Some(hwnd) = cef_popup::hwnd(&SLOT) else { return };
+    let nom = crate::win32::lecture_voix::nom_mp3_propose(texte);
+    SAVING.with(|flag| flag.set(true));
+    let chemin = crate::win32::file_dialog::enregistrer_sous(hwnd, "Enregistrer la lecture en MP3", &nom, "mp3", "MP3");
+    SAVING.with(|flag| flag.set(false));
+    if let Some(chemin) = chemin {
+        crate::win32::lecture_voix::enregistrer_mp3(texte, chemin);
+    }
 }
 
 fn handle_delete(history: &mut Vec<ClipboardEntry>, index: &str) {

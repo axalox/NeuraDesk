@@ -1921,6 +1921,22 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     }
                 }
             }
+            ["tts-mp3-presse-papiers"] => {
+                // Le texte est lu ICI, au moment du clic : le presse-papiers peut avoir changé
+                // depuis l'affichage de la page.
+                match crate::win32::clipboard::read_text().filter(|t| !t.trim().is_empty()) {
+                    None => crate::win32::lecture_voix::signaler_echec_mp3("le presse-papiers ne contient pas de texte"),
+                    Some(texte) => {
+                        if let Some(proprietaire) = dialogue_possible() {
+                            let nom = crate::win32::lecture_voix::nom_mp3_propose(&texte);
+                            if let Some(chemin) = crate::win32::file_dialog::enregistrer_sous(proprietaire, "Enregistrer la lecture en MP3", &nom, "mp3", "MP3") {
+                                crate::win32::lecture_voix::enregistrer_mp3(&texte, chemin);
+                            }
+                        }
+                    }
+                }
+            }
+            ["tts-raccourcis", lire, mp3] => crate::win32::lecture_voix::choisir_raccourcis(&percent_decode(lire), &percent_decode(mp3)),
             ["tts-taire"] => crate::win32::lecture_voix::faire_taire(),
             ["tts-allumer"] => crate::win32::lecture_voix::allumer_ou_eteindre(),
             ["police-terminal", nom] => {
@@ -6821,7 +6837,7 @@ mod tests {
         verbes.dedup();
         assert_eq!(
             verbes,
-            ["allumer", "annuler", "app", "desinstaller", "ecouter", "installer", "installer-voix", "lire", "mp3", "notifications", "presse-papiers", "repli", "sortie", "taire", "tout-desinstaller", "voix"],
+            ["allumer", "annuler", "app", "desinstaller", "ecouter", "installer", "installer-voix", "lire", "mp3", "mp3-presse-papiers", "notifications", "presse-papiers", "raccourcis", "repli", "sortie", "taire", "tout-desinstaller", "voix"],
             "la page n'émet pas les verbes attendus"
         );
         for verbe in &verbes {

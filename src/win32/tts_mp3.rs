@@ -19,29 +19,55 @@ fn en_i16(echantillons: &[f32]) -> Vec<i16> {
         .collect()
 }
 
+/// Un encodeur MP3 qui reçoit le son MORCEAU PAR MORCEAU : un long texte n'a jamais son audio
+/// entier en mémoire (un `f32` par échantillon pèse 80 Mo par heure, le MP3 à 64 kb/s 28 Mo).
+pub struct Flux {
+    encodeur: mp3lame_encoder::Encoder,
+    mp3: Vec<u8>,
+}
+
+impl Flux {
+    pub fn nouveau(hz: u32) -> Result<Self, String> {
+        let mut builder = Builder::new().ok_or("encodeur MP3 indisponible")?;
+        builder.set_num_channels(1).map_err(|e| format!("canaux : {e}"))?;
+        builder.set_sample_rate(hz).map_err(|e| format!("fréquence {hz} Hz : {e}"))?;
+        builder.set_brate(DEBIT).map_err(|e| format!("débit : {e}"))?;
+        builder.set_quality(Quality::Good).map_err(|e| format!("qualité : {e}"))?;
+        let encodeur = builder.build().map_err(|e| format!("initialisation de l'encodeur : {e}"))?;
+        Ok(Self { encodeur, mp3: Vec::new() })
+    }
+
+    /// Encode un morceau de son (mono, à la fréquence donnée à `nouveau`).
+    pub fn ajouter(&mut self, echantillons: &[f32]) -> Result<(), String> {
+        if echantillons.is_empty() {
+            return Ok(());
+        }
+        let pcm = en_i16(echantillons);
+        self.mp3.reserve(mp3lame_encoder::max_required_buffer_size(pcm.len()));
+        let ecrit = self.encodeur.encode(MonoPcm(&pcm), self.mp3.spare_capacity_mut()).map_err(|e| format!("encodage : {e}"))?;
+        // SAFETY : `encode` vient d'écrire `ecrit` octets au début de la capacité réservée.
+        unsafe { self.mp3.set_len(self.mp3.len() + ecrit) };
+        Ok(())
+    }
+
+    /// Termine le flux et rend le fichier MP3 complet (en-tête LAME compris).
+    pub fn terminer(mut self) -> Result<Vec<u8>, String> {
+        self.mp3.reserve(7200); // la fin du flux : LAME en garantit au plus 7200 octets
+        let fin = self.encodeur.flush::<FlushNoGap>(self.mp3.spare_capacity_mut()).map_err(|e| format!("fin du flux : {e}"))?;
+        // SAFETY : idem pour `flush`.
+        unsafe { self.mp3.set_len(self.mp3.len() + fin) };
+        Ok(self.mp3)
+    }
+}
+
 /// Encode de l'audio mono en un fichier MP3 complet (en-tête LAME compris).
 pub fn encoder_mp3(echantillons: &[f32], hz: u32) -> Result<Vec<u8>, String> {
     if echantillons.is_empty() {
         return Err("aucun son à enregistrer".to_string());
     }
-    let mut builder = Builder::new().ok_or("encodeur MP3 indisponible")?;
-    builder.set_num_channels(1).map_err(|e| format!("canaux : {e}"))?;
-    builder.set_sample_rate(hz).map_err(|e| format!("fréquence {hz} Hz : {e}"))?;
-    builder.set_brate(DEBIT).map_err(|e| format!("débit : {e}"))?;
-    builder.set_quality(Quality::Good).map_err(|e| format!("qualité : {e}"))?;
-    let mut encodeur = builder.build().map_err(|e| format!("initialisation de l'encodeur : {e}"))?;
-
-    let pcm = en_i16(echantillons);
-    let mut sortie: Vec<u8> = Vec::new();
-    sortie.reserve(mp3lame_encoder::max_required_buffer_size(pcm.len()));
-    let ecrit = encodeur.encode(MonoPcm(&pcm), sortie.spare_capacity_mut()).map_err(|e| format!("encodage : {e}"))?;
-    // SAFETY : `encode` vient d'écrire `ecrit` octets au début de la capacité réservée.
-    unsafe { sortie.set_len(sortie.len() + ecrit) };
-    sortie.reserve(7200); // la fin du flux : LAME en garantit au plus 7200 octets
-    let fin = encodeur.flush::<FlushNoGap>(sortie.spare_capacity_mut()).map_err(|e| format!("fin du flux : {e}"))?;
-    // SAFETY : idem pour `flush`.
-    unsafe { sortie.set_len(sortie.len() + fin) };
-    Ok(sortie)
+    let mut flux = Flux::nouveau(hz)?;
+    flux.ajouter(echantillons)?;
+    flux.terminer()
 }
 
 #[cfg(test)]
