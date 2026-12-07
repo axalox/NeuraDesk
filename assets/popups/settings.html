@@ -5297,6 +5297,10 @@
           ]));
           box.appendChild(el("div", { class: "row", style: "margin-block: var(--espace-bloc, 12px);" }, [
             el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie aléatoire"]),
+            el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard-clair", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie claire aléatoire"]),
+            el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard-sombre", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie sombre aléatoire"]),
+            el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard-colore", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie très colorée aléatoire"]),
+            el("button", { class: "action", onclick: () => go("harmonie-barres", "hasard-triade", "1") }, [el("span", { class: "ico ico-dice-five" }), " Harmonie triadique aléatoire"]),
           ]));
         }
         // ⭐ **LES FAMILLES CLAIR / SOMBRE** (voir `color::FAMILLES_THEMES`) —

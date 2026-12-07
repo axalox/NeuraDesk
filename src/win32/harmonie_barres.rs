@@ -158,6 +158,36 @@ impl Reglages {
     }
 }
 
+impl Reglages {
+    /// 🌈 Un tirage TRÈS COLORÉ : écarts de teinte et part d'accent poussés vers le
+    /// haut de leurs curseurs, pour que les barres, la zone centrale et le texte
+    /// prennent des teintes bien distinctes. `actif` ne change pas.
+    pub fn tres_colore(self) -> Self {
+        let entre = |min: f32, max: f32| min + color::random_unit() * (max - min);
+        Self {
+            actif: self.actif,
+            teinte: entre(0.7 * color::HARMONIE_TEINTE_MAX, color::HARMONIE_TEINTE_MAX),
+            luminosite: entre(2.0, 0.5 * LUMINOSITE_MAX),
+            accent: entre(70.0, ACCENT_MAX),
+            texte: entre(40.0, 90.0),
+            centre: entre(6.0, CENTRE_MAX),
+            centre_teinte: entre(0.6 * CENTRE_TEINTE_MAX, CENTRE_TEINTE_MAX),
+        }
+        .bornes()
+    }
+}
+
+/// 🌈 Une couleur de fond VIVE (forte saturation), sombre ou claire selon `clair`.
+pub fn fond_colore_au_hasard(clair: bool) -> [f32; 3] {
+    let teinte = color::random_unit() * 360.0;
+    let (saturation, luminosite) = if clair {
+        (0.65 + color::random_unit() * 0.25, 0.68 + color::random_unit() * 0.08)
+    } else {
+        (0.6 + color::random_unit() * 0.3, 0.28 + color::random_unit() * 0.1)
+    };
+    color::hsl_to_rgb(teinte, saturation, luminosite)
+}
+
 /// 🎲 Une couleur de FOND tirée au hasard pour les barres : sombre, ou claire si le
 /// thème l'est, sur laquelle `Reglages::barres` bâtit les quatre barres.
 pub fn fond_au_hasard(clair: bool) -> [f32; 3] {

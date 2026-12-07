@@ -2062,7 +2062,8 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     ("texte", Ok(v)) => harmonie::modifier(|r| r.texte = v),
                     ("centre", Ok(v)) => harmonie::modifier(|r| r.centre = v),
                     ("centre-teinte", Ok(v)) => harmonie::modifier(|r| r.centre_teinte = v),
-                    ("hasard", _) => harmonie::modifier(|r| *r = r.au_hasard()),
+                    ("hasard" | "hasard-clair" | "hasard-sombre", _) => harmonie::modifier(|r| *r = r.au_hasard()),
+                    ("hasard-colore" | "hasard-triade", _) => harmonie::modifier(|r| *r = r.tres_colore()),
                     (autre, _) => return eprintln!("[neuradesk][cef] harmonie des barres illisible : {autre:?} {valeur:?}"),
                 };
                 config::save_harmonie_barres(&retenus.serialiser());
@@ -2071,8 +2072,68 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 // 2026-11-29 : tirer seulement des écarts, c'était ne rien changer à
                 // l'écran) : une NOUVELLE couleur de base est tirée, puis harmonisée sur
                 // les quatre barres et la zone centrale.
-                if *nom == "hasard" {
-                    poser_barres(refs, harmonie::fond_au_hasard(color::mode_clair()));
+                if matches!(*nom, "hasard" | "hasard-clair" | "hasard-sombre" | "hasard-colore" | "hasard-triade") {
+                    // ⭐ ET LE THÈME S'APPLIQUE PARTOUT (retour du 2026-12-07 : seules les
+                    // barres changeaient) : la couleur tirée devient la base commune, posée
+                    // aux panneaux et aux menus comme `["theme", "random"]`. Le mode
+                    // clair/sombre, lui, reste celui de l'utilisateur.
+                    // Les trois variantes (2026-12-07) : `hasard-clair` et `hasard-sombre`
+                    // IMPOSENT le mode ; `hasard-colore` garde le mode et tire un fond vif.
+                    let clair = match *nom {
+                        "hasard-clair" => true,
+                        "hasard-sombre" => false,
+                        _ => color::mode_clair(),
+                    };
+                    let base = if matches!(*nom, "hasard-colore" | "hasard-triade") {
+                        harmonie::fond_colore_au_hasard(clair)
+                    } else {
+                        harmonie::fond_au_hasard(clair)
+                    };
+                    let (saturation, luminosite) = forces_du_theme();
+                    apply_theme(refs, color::ajuster_theme(base, saturation, luminosite));
+                    set_light_mode(clair);
+                    with_data(|d| d.theme_base_color = base);
+                    config::save_theme_base_color(base);
+                    if matches!(*nom, "hasard-colore" | "hasard-triade") {
+                        // 🌈 COULEURS COMPLÉMENTAIRES : l'accent du thème devient l'opposée
+                        // de la base (+180°) AVANT de poser les barres, qui se mêlent à lui.
+                        // Panneaux, zone centrale et point prennent la même opposée.
+                        let opposee = color::complementaire_lisible(base, clair);
+                        // 🔺 « TRIADE » : en plus de l'opposée, les deux triadiques (+120°,
+                        // +240°) — les panneaux alternent entre les trois, la zone centrale
+                        // et le point prennent chacun une triadique. Sans triade, tout
+                        // reste sur l'opposée.
+                        let [tri_a, tri_b] = if *nom == "hasard-triade" {
+                            color::triadiques_lisibles(base, clair)
+                        } else {
+                            [opposee, opposee]
+                        };
+                        let cycle = [opposee, tri_a, tri_b];
+                        color::set_accent_du_theme(Some(opposee));
+                        poser_bases_uniformes(base, Some(opposee));
+                        for (i, (window, target)) in accents_du_panneau(refs).into_iter().enumerate() {
+                            let palette = cycle[i % cycle.len()];
+                            target.palette = Some(palette);
+                            config::save_window_palette_accent(window, palette);
+                            with_data(|d| {
+                                d.theme_bases.insert(window, (base, Some(palette)));
+                            });
+                        }
+                        poser_barres(refs, base);
+                        let [r, g, b] = tri_b;
+                        refs.dock.set_running_dot_color(Some([r, g, b, 1.0]));
+                        config::save_running_dot_color(Some([r, g, b, 1.0]));
+                        with_data(|d| {
+                            d.theme_bases.insert("running_dot", (tri_b, None));
+                            d.theme_bases.insert("centre_haut", (tri_a, None));
+                        });
+                        config::save_ombre_centre_haut(&crate::win32::centre_haut::poser_couleur(
+                            color::ajuster_theme(tri_a, saturation, luminosite),
+                        ));
+                    } else {
+                        poser_bases_uniformes(base, None);
+                        poser_barres(refs, base);
+                    }
                 } else {
                     poser_barres_courantes(refs);
                 }
@@ -2667,6 +2728,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 config::save_running_dot_shape(shape.as_str());
             }
             ["running-dot-color", "auto"] => {
+                enregistrer_base_manuelle("running_dot");
                 refs.dock.set_running_dot_color(None);
                 config::save_running_dot_color(None);
                 crate::ui::dock::set_indicateur_degrade(false);
@@ -4165,7 +4227,9 @@ fn poser_centre_haut(haut: [f32; 3], saturation: f32, luminosite: f32) {
     } else if let Some(accent) = color::accent_du_theme() {
         accent
     } else {
-        return;
+        // Ni harmonie ni accent : la zone suit la barre du haut, au lieu de
+        // garder la couleur d'un thème précédent.
+        haut
     };
     with_data(|d| {
         d.theme_bases.insert("centre_haut", (base, None));
@@ -4194,7 +4258,7 @@ fn enregistrer_base_manuelle(cible: &str) {
     let connu = FENETRES_ACCENT
         .iter()
         .chain(BARRES.iter().map(|(_, n)| n))
-        .chain(std::iter::once(&"centre_haut"))
+        .chain([&"centre_haut", &"running_dot"])
         .copied()
         .find(|&w| w == nom);
     if let Some(window) = connu {
@@ -4260,6 +4324,15 @@ fn reappliquer_forces(refs: &mut SettingsRefs, saturation: f32, luminosite: f32)
         saturation,
         luminosite,
     )));
+    // Le point « application ouverte » : seulement tant qu'il porte l'accent du
+    // thème (base présente — un choix manuel la retire, voir
+    // `enregistrer_base_manuelle`).
+    if let Some((accent, _)) = with_data(|d| d.theme_bases.get("running_dot").copied()) {
+        let [r, g, b] = color::ajuster_theme(accent, saturation, luminosite);
+        let couleur = Some([r, g, b, 1.0]);
+        refs.dock.set_running_dot_color(couleur);
+        config::save_running_dot_color(couleur);
+    }
     // Le menu suit la surface commune du thème (pas de personnalisation par menu ici).
     let surface = color::ajuster_theme(surface_base_courante(), saturation, luminosite);
     menu::set_menu_accent_rgb(surface);
@@ -4292,6 +4365,20 @@ fn apply_theme(refs: &mut SettingsRefs, rgb: [f32; 3]) {
     }
     menu::set_menu_accent_rgb(rgb);
     config::save_window_accent("popup", rgb, false);
+    // ⭐ LE THÈME S'APPLIQUE PARTOUT : une couleur individuelle de menu, posée
+    // à la main avant, masquait la surface du thème (demande 2026-12-07). Les
+    // menus reviennent à la couleur partagée, qui vient d'être posée ci-dessus.
+    for key in menu::MENU_COLOR_KEYS {
+        menu::clear_menu_color(key);
+    }
+    // Idem pour le point « application ouverte » : un thème sans accent
+    // (aléatoire, fond d'écran, couleur libre) le rend à « auto » au lieu de
+    // garder celui de la dernière famille. `apply_famille` le repose ensuite.
+    refs.dock.set_running_dot_color(None);
+    config::save_running_dot_color(None);
+    with_data(|d| {
+        d.theme_bases.remove("running_dot");
+    });
     // Tout thème est SOMBRE, sauf « Windows clair » qui repose le mode clair
     // juste après (voir `apply_windows_theme`) — et aucun ne suit Windows,
     // sauf les deux thèmes Windows.
@@ -4410,7 +4497,11 @@ fn apply_famille(refs: &mut SettingsRefs, id: &str, light: bool) {
         config::write_config(FICHIER_FAMILLE, famille.id.to_string());
     }
     apply_theme(refs, surface);
-    let accent = accent_de(&famille);
+    // ⭐ L'accent BRUT sert de base aux curseurs ; ce qui est POSÉ passe, lui
+    // aussi, par les forces du thème (avant, seule la surface les respectait :
+    // palettes, zone centrale et point restaient à la couleur brute).
+    let accent_brut = accent_de(&famille);
+    let accent = color::ajuster_theme(accent_brut, saturation, luminosite);
     for (window, target) in accents_du_panneau(refs) {
         target.palette = Some(accent);
         config::save_window_palette_accent(window, accent);
@@ -4433,12 +4524,15 @@ fn apply_famille(refs: &mut SettingsRefs, id: &str, light: bool) {
     // Base de chaque panneau : surface pour le fond, accent pour la palette —
     // un curseur bougé ensuite les ré-échelonne tous les deux depuis là, sans
     // repasser par `apply_famille` (voir `reappliquer_forces`).
-    poser_bases_uniformes(surface_base, Some(accent));
+    poser_bases_uniformes(surface_base, Some(accent_brut));
+    with_data(|d| {
+        d.theme_bases.insert("running_dot", (accent_brut, None));
+    });
     set_light_mode(light);
     // Après `set_light_mode` : l'adoucissement de la barre (donc la zone centrale) en dépend.
     poser_barres(refs, surface_base);
     set_windows_theme_active(true);
-    color::set_accent_du_theme(Some(accent));
+    color::set_accent_du_theme(Some(accent_brut));
 }
 
 /// L'accent d'une famille ; « Windows » prend celui du système, avec pour

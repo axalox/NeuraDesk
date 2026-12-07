@@ -779,6 +779,25 @@ pub fn accent_de_repli(surface: [f32; 3]) -> [f32; 3] {
     hsl_to_rgb((h + 45.0).rem_euclid(360.0), s.max(0.55), 0.5)
 }
 
+/// 🌈 **LA COMPLÉMENTAIRE D'UNE SURFACE** (teinte + 180°) : vive, de clarté moyenne,
+/// et toujours lisible contre `surface` (`rendre_lisible`). Sert d'accent à
+/// l'harmonie « très colorée » : barres, zone centrale, panneaux et point suivent
+/// ce couple de couleurs opposées.
+pub fn complementaire_lisible(surface: [f32; 3], clair: bool) -> [f32; 3] {
+    let (h, s, _) = rgb_to_hsl(surface);
+    let l = if clair { 0.42 } else { 0.55 };
+    rendre_lisible(hsl_to_rgb((h + 180.0).rem_euclid(360.0), s.max(0.65), l), surface)
+}
+
+/// 🔺 **LES DEUX COULEURS TRIADIQUES D'UNE SURFACE** (teinte + 120° et + 240°) : vives,
+/// de clarté moyenne, lisibles contre `surface`. Avec la complémentaire, elles
+/// donnent à l'harmonie « triade » quatre teintes réparties sur le cercle.
+pub fn triadiques_lisibles(surface: [f32; 3], clair: bool) -> [[f32; 3]; 2] {
+    let (h, s, _) = rgb_to_hsl(surface);
+    let l = if clair { 0.42 } else { 0.55 };
+    [120.0, 240.0].map(|d| rendre_lisible(hsl_to_rgb((h + d).rem_euclid(360.0), s.max(0.65), l), surface))
+}
+
 /// ⭐ **LA PART D'ACCENT DU THÈME DANS LES BARRES ELLES-MÊMES** — DEMANDE EXPLICITE
 /// (2026-11-29) : « une part d'accent dans la couleur des barres, avec des barres de
 /// couleurs différentes induites par le thème » (et non dans les ombres : celles-ci
