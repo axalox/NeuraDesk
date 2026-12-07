@@ -204,6 +204,12 @@ pub mod media;
 pub mod memoire;
 pub mod menu;
 pub mod minuteur;
+pub mod calcul_analyse;
+pub mod calcul_complexe;
+pub mod calcul_eval;
+pub mod calcul_fonctions;
+pub mod calcul_nombre;
+pub mod calcul_symbolique;
 pub mod calculatrice;
 /// **OÙ L'ON ÉCRIT** — la dernière fenêtre étrangère retenue et la frappe qui s'y
 /// adresse. Partagé par les DEUX fenêtres qui écrivent (caractères, kaomojis) : la

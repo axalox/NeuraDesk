@@ -329,6 +329,7 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 # traducteur de wgpu. ⛔ `wgsl-in` n'est PAS utilisé, mais naga 30 ne compile pas
 # `glsl-in` sans lui (`apply_default_interpolation` est derrière `spv-in`/`wgsl-in`).
 naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in", "hlsl-out"] }
+astro-float-num = { version = "0.3.7", default-features = false, features = ["std"] }
 
 # Compile `NeuraDeskIcon/NeuraDesk.rc` (voir `build.rs`) pour donner à
 # `neuradesk.exe` sa propre icône (Explorateur/barre des tâches/Alt-Tab) —

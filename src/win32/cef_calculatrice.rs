@@ -13,7 +13,10 @@
 //! - `ready` — la page a chargé (voir `PAYLOAD`)
 //! - `close`
 //! - `calculer/<expression>`
-//! - `angle/<deg|rad>`
+//! - `angle/<deg|rad|grad|turn>`
+//! - `chiffres/<n>`, `notation/<auto|sci|ing>`, `base/<dec|hex|oct|bin>`
+//! - `tracer/<xmin>/<xmax>/<expression>[/<expression>…]` (jusqu'à 3 courbes)
+//! - `oublier/<nom>` (une variable ou une fonction de l'utilisateur)
 //! - `historique-supprimer/<index>`, `historique-vider`
 
 use std::cell::{Cell, RefCell};
@@ -24,6 +27,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
+use crate::win32::calcul_eval::CONSTANTES;
+use crate::win32::calcul_nombre::{Base, Notation};
 use crate::win32::calculatrice::{self, Angle, Calculatrice};
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 
@@ -34,6 +39,9 @@ thread_local! {
     /// `cef_minuteur::PAYLOAD` : vidée à l'ouverture ET au `ready`.
     static PAYLOAD: RefCell<Option<String>> = const { RefCell::new(None) };
 }
+
+/// Au-delà, les abscisses n'ont plus de sens à l'écran.
+const LARGEUR_MAX: f64 = 1e12;
 
 const SPEC: PopupSpec = PopupSpec {
     class_name: w!("NeuraDeskCefCalculatriceWindow"),
@@ -101,8 +109,30 @@ fn etat_json(c: &Calculatrice) -> serde_json::Value {
         };
         json!({ "numero": d.numero, "expression": d.expression, "resultat": resultat, "erreur": erreur })
     });
+    let variables: Vec<serde_json::Value> =
+        c.definitions.variables.iter().map(|(nom, brut)| json!({ "nom": nom, "valeur": c.afficher_variable(brut) })).collect();
+    let fonctions: Vec<serde_json::Value> = c
+        .definitions
+        .fonctions
+        .iter()
+        .map(|(nom, f)| json!({ "nom": nom, "definition": format!("{nom}({}) = {}", f.parametres.join(" ; "), f.corps) }))
+        .collect();
+    let constantes: Vec<serde_json::Value> =
+        CONSTANTES.iter().map(|(nom, _, titre)| json!({ "nom": nom, "titre": titre })).collect();
+    let trace = c.trace.as_ref().map(|t| {
+        let courbes: Vec<serde_json::Value> =
+            t.courbes.iter().map(|k| json!({ "expression": k.expression, "y": k.y, "erreur": k.erreur })).collect();
+        json!({ "numero": t.numero, "xmin": t.xmin, "xmax": t.xmax, "courbes": courbes })
+    });
     json!({
+        "trace": trace,
         "historique": historique,
+        "variables": variables,
+        "fonctions": fonctions,
+        "constantes": constantes,
+        "chiffres": c.reglages.chiffres,
+        "notation": c.reglages.notation.nom(),
+        "base": c.reglages.base.nom(),
         "angle": c.angle.nom(),
         "dernier": dernier,
         "contentScale": CONTENT_SCALE.with(Cell::get),
@@ -139,6 +169,28 @@ pub fn dispatch_actions() {
                 Some(angle) => calculatrice::modifier(|c| c.angle = angle),
                 None => crate::diag!("[calculatrice] unité d'angle inconnue : {nom:?}"),
             },
+            ["chiffres", n] => match n.parse::<usize>() {
+                Ok(n) => calculatrice::modifier(|c| c.regler_chiffres(n)),
+                Err(_) => crate::diag!("[calculatrice] nombre de chiffres illisible : {n:?}"),
+            },
+            ["notation", nom] => match Notation::depuis_nom(nom) {
+                Some(notation) => calculatrice::modifier(|c| c.reglages.notation = notation),
+                None => crate::diag!("[calculatrice] notation inconnue : {nom:?}"),
+            },
+            ["base", nom] => match Base::depuis_nom(nom) {
+                Some(base) => calculatrice::modifier(|c| c.reglages.base = base),
+                None => crate::diag!("[calculatrice] base inconnue : {nom:?}"),
+            },
+            ["tracer", xmin, xmax, expressions @ ..] if !expressions.is_empty() => {
+                match (xmin.parse::<f64>(), xmax.parse::<f64>()) {
+                    (Ok(a), Ok(b)) if a.is_finite() && b.is_finite() && a < b && b - a < LARGEUR_MAX => {
+                        let expressions: Vec<String> = expressions.iter().map(|e| e.to_string()).collect();
+                        calculatrice::modifier_sans_enregistrer(|c| c.tracer(a, b, &expressions));
+                    }
+                    _ => crate::diag!("[calculatrice] bornes du tracé refusées : {xmin:?} {xmax:?}"),
+                }
+            }
+            ["oublier", nom] => calculatrice::modifier(|c| c.oublier_variable(nom)),
             ["historique-supprimer", index] => match index.parse::<usize>() {
                 Ok(index) => calculatrice::modifier(|c| c.supprimer(index)),
                 Err(_) => crate::diag!("[calculatrice] index illisible : {index:?}"),

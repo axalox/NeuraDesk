@@ -4712,3 +4712,72 @@ Harmonie claire aléatoire	Random light harmony
 Harmonie sombre aléatoire	Random dark harmony
 Harmonie très colorée aléatoire	Random very colorful harmony
 Harmonie triadique aléatoire	Random triadic harmony
+Angles en grades (400 pour un tour)	Angles in gradians (400 per turn)
+Angles en tours	Angles in turns
+TOUR	TURN
+Plus de fonctions, de constantes et de bases	More functions, constants and bases
+Écriture décimale, scientifique au-delà de 1e15	Decimal notation, scientific beyond 1e15
+Notation scientifique : 1,2345e4	Scientific notation: 1,2345e4
+Notation ingénieur : exposant multiple de 3	Engineering notation: exponent a multiple of 3
+Chiffres significatifs affichés (6 à 100)	Significant digits shown (6 to 100)
+chiffres	digits
+Résultats entiers en décimal	Integer results in decimal
+Résultats entiers en hexadécimal : 0xFF	Integer results in hexadecimal: 0xFF
+Résultats entiers en octal : 0o17	Integer results in octal: 0o17
+Résultats entiers en binaire : 0b1010	Integer results in binary: 0b1010
+Sinus hyperbolique	Hyperbolic sine
+Cosinus hyperbolique	Hyperbolic cosine
+Tangente hyperbolique	Hyperbolic tangent
+Arc sinus	Arcsine
+Arc cosinus	Arccosine
+Arc tangente	Arctangent
+Sécante	Secant
+Cosécante	Cosecant
+Cotangente	Cotangent
+Racine cubique	Cube root
+PGCD : gcd(12;18)	GCD: gcd(12;18)
+PPCM : lcm(4;6)	LCM: lcm(4;6)
+Reste : 17 mod 5	Remainder: 17 mod 5
+Combinaisons : binomial(5;2)	Combinations: binomial(5;2)
+Arrangements : perm(5;2)	Permutations: perm(5;2)
+Moyenne : average(1;2;3)	Mean: average(1;2;3)
+Médiane	Median
+Écart type (population)	Standard deviation (population)
+Plus petit	Smallest
+Plus grand	Largest
+Fonction gamma	Gamma function
+Fonction d'erreur	Error function
+arrondi	round
+round(x;décimales)	round(x;decimals)
+ET bit à bit	Bitwise AND
+OU bit à bit	Bitwise OR
+Décalage à gauche	Shift left
+Décalage à droite	Shift right
+Sépare les arguments	Separates arguments
+Variables et fonctions	Variables and functions
+Insérer dans le calcul	Insert into the calculation
+Oublier	Forget
+Nombre d'or	Golden ratio
+Vitesse de la lumière, m/s	Speed of light, m/s
+Constante de Planck, J·s	Planck constant, J·s
+Constante de Boltzmann, J/K	Boltzmann constant, J/K
+Nombre d'Avogadro, 1/mol	Avogadro constant, 1/mol
+Charge élémentaire, C	Elementary charge, C
+Constante des gaz parfaits, J/(mol·K)	Gas constant, J/(mol·K)
+Constante gravitationnelle, m³/(kg·s²)	Gravitational constant, m³/(kg·s²)
+Pesanteur normale, m/s²	Standard gravity, m/s²
+Plusieurs arguments : « gcd(12;18) », « round(3,14159;2) », « average(1;2;3) » — le « ; » sépare, la virgule reste décimale. Variables : « x = 5 », fonctions : « f(x) = x^2+1 ». Bases : 0xFF, 0b1010, « 12 and 10 », « 1 << 4 ». Complexes : « (3+4j)*(1-2j) », « sqrt(-4+0j) ». Calcul : « diff(x^2; x) » → 2x et « integral(x^2; x) » → x^3/3 (formules, sans la constante C, seuls sur la ligne) ; « diff(x^2; x; 3) » et « integral(sin(x); x; 0; π) » (valeurs)	Several arguments: “gcd(12;18)”, “round(3,14159;2)”, “average(1;2;3)” — “;” separates, the comma stays decimal. Variables: “x = 5”, functions: “f(x) = x^2+1”. Bases: 0xFF, 0b1010, “12 and 10”, “1 << 4”. Complex: “(3+4j)*(1-2j)”, “sqrt(-4+0j)”. Calculus: “diff(x^2; x)” → 2x and “integral(x^2; x)” → x^3/3 (formulas, without the constant C, alone on the line); “diff(x^2; x; 3)” and “integral(sin(x); x; 0; π)” (values)
+Unité imaginaire : 3+4j	Imaginary unit: 3+4j
+Partie réelle	Real part
+Partie imaginaire	Imaginary part
+Conjugué	Conjugate
+Argument (angle) d'un complexe	Argument (angle) of a complex number
+Dérivée : diff(x^2; x) donne la formule, diff(x^2; x; 3) la valeur en 3	Derivative: diff(x^2; x) gives the formula, diff(x^2; x; 3) the value at 3
+Intégrale : integral(x^2; x) donne la primitive, integral(sin(x); x; 0; π) la valeur	Integral: integral(x^2; x) gives the antiderivative, integral(sin(x); x; 0; π) the value
+Tracer des courbes	Plot curves
+Courbes	Curves
+Recentrer la vue	Reset the view
+Recentrer	Reset
+f(x), par exemple x^2	f(x), for example x^2
+autre courbe	another curve
+Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)	Wheel: zoom · drag: pan · “diff(x^2; x)” can be plotted too · defined functions: f(x)

@@ -5,7 +5,12 @@
 
   ÉTAT REÇU (window.setState) :
     { historique: [{ expression, resultat }]  — le plus récent en premier,
-      angle: "deg" | "rad",
+      variables: [{ nom, valeur }], fonctions: [{ nom, definition }],
+      constantes: [{ nom, titre }],
+      chiffres: 6..100, notation: "auto" | "sci" | "ing",
+      base: "dec" | "hex" | "oct" | "bin",
+      angle: "deg" | "rad" | "grad" | "turn",
+      trace: { numero, xmin, xmax, courbes: [{ expression, y: [nombre | null], erreur }] } | null,
       dernier: { numero, expression, resultat, erreur } | null,
       contentScale }
 
@@ -83,6 +88,21 @@
   #message { min-height: 18px; font-size: 13px; text-align: right; }
   #message.erreur { color: rgb(255, 130, 120); }
 
+  .ligne.cassable { flex-wrap: wrap; }
+  #chiffres { width: 54px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1))); color: inherit; border: none; border-radius: var(--nd-rayon-controle); padding: 5px 6px; font: inherit; text-align: right; }
+  #fonctions-plus { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
+  #fonctions-plus button { padding: 5px 0; font-size: 12px; }
+  .def { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; margin-bottom: 3px; border-radius: var(--nd-rayon-controle); background: rgba(var(--popup-accent-rgb), calc(0.14 * var(--popup-fond-alpha, 1))); font-size: 13px; }
+  .def .texte { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; text-align: left; padding: 1px 4px; }
+  .def .suppr { background: none; opacity: calc(.5 * max(1, var(--popup-alpha, 1))); padding: 2px 6px; }
+  .def .suppr:hover { background: none; opacity: 1; }
+  #graphique { margin-bottom: 14px; }
+  #toile { display: block; width: 100%; height: 280px; border-radius: var(--nd-rayon-controle); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1))); touch-action: none; cursor: grab; }
+  #toile.saisie { cursor: grabbing; }
+  .courbe-champ { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .courbe-champ .pastille { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+  .courbe-champ input { flex: 1 1 auto; min-width: 0; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1))); color: inherit; border: none; border-radius: var(--nd-rayon-controle); padding: 5px 8px; font: inherit; }
+  .courbe-champ .erreur { font-size: 11px; color: rgb(255, 130, 120); }
   .ligne { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
   .ligne .pousse { flex: 1 1 auto; }
 
@@ -139,23 +159,54 @@
       <input id="champ" type="text" spellcheck="false" autocomplete="off" placeholder="0">
       <div id="message"></div>
     </div>
-    <div class="ligne">
+    <div class="ligne cassable">
       <button id="angle-deg" title="Angles en degrés">DEG</button>
       <button id="angle-rad" title="Angles en radians">RAD</button>
+      <button id="angle-grad" title="Angles en grades (400 pour un tour)">GRAD</button>
+      <button id="angle-turn" title="Angles en tours">TOUR</button>
       <span class="pousse"></span>
+      <button id="plus-bouton" title="Plus de fonctions, de constantes et de bases">f(x)</button>
+      <button id="graph-bouton" title="Tracer des courbes">y(x)</button>
+    </div>
+    <div id="options" class="cache">
+      <div class="ligne cassable">
+        <button id="notation-auto" title="Écriture décimale, scientifique au-delà de 1e15">Auto</button>
+        <button id="notation-sci" title="Notation scientifique : 1,2345e4">Sci</button>
+        <button id="notation-ing" title="Notation ingénieur : exposant multiple de 3">Ing</button>
+        <span class="pousse"></span>
+        <label title="Chiffres significatifs affichés (6 à 100)">chiffres <input id="chiffres" type="number" min="6" max="100" step="1"></label>
+      </div>
+      <div class="ligne cassable">
+        <button id="base-dec" title="Résultats entiers en décimal">DEC</button>
+        <button id="base-hex" title="Résultats entiers en hexadécimal : 0xFF">HEX</button>
+        <button id="base-oct" title="Résultats entiers en octal : 0o17">OCT</button>
+        <button id="base-bin" title="Résultats entiers en binaire : 0b1010">BIN</button>
+      </div>
+      <div id="fonctions-plus"></div>
     </div>
     <!-- Rempli par le script à partir de TOUCHES. -->
     <div id="pave"></div>
     <div class="aide">Entrée calcule · Échap efface · un clic dans l'historique réinsère le calcul ou le résultat</div>
+    <div class="aide">Plusieurs arguments : « gcd(12;18) », « round(3,14159;2) », « average(1;2;3) » — le « ; » sépare, la virgule reste décimale. Variables : « x = 5 », fonctions : « f(x) = x^2+1 ». Bases : 0xFF, 0b1010, « 12 and 10 », « 1 << 4 ». Complexes : « (3+4j)*(1-2j) », « sqrt(-4+0j) ». Calcul : « diff(x^2; x) » → 2x et « integral(x^2; x) » → x^3/3 (formules, sans la constante C, seuls sur la ligne) ; « diff(x^2; x; 3) » et « integral(sin(x); x; 0; π) » (valeurs)</div>
     <div class="aide">Conversions : « 12 in en cm », « 90 km/h en m/s », « 100 °C en °F », « 1 Gio en Mo », « 100 € en $ » (taux BCE du jour)</div>
   </section>
 
   <section id="cote">
+    <div id="graphique" class="cache">
+      <div class="ligne">
+        <h2 class="pousse" style="margin: 0">Courbes</h2>
+        <button id="graph-reset" title="Recentrer la vue">Recentrer</button>
+      </div>
+      <div id="graph-champs"></div>
+      <canvas id="toile"></canvas>
+      <div class="aide">Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)</div>
+    </div>
     <div class="ligne">
       <h2 class="pousse" style="margin: 0">Historique</h2>
       <button id="vider" onclick="go('historique-vider')" title="Effacer tout l'historique">Effacer</button>
     </div>
     <div id="historique"></div>
+    <div id="definitions"></div>
   </section>
 </main>
 
@@ -208,7 +259,8 @@
   let resultatAffiche = false;
 
   function inserer(texte) {
-    if (resultatAffiche && !CONTINUE.has(texte)) champ.value = "";
+    const suite = CONTINUE.has(texte) || texte.startsWith(" ") || texte === ";";
+    if (resultatAffiche && !suite) champ.value = "";
     resultatAffiche = false;
     const debut = champ.selectionStart ?? champ.value.length;
     const fin = champ.selectionEnd ?? champ.value.length;
@@ -259,10 +311,282 @@
     }, [etiquette]));
   }
 
-  document.getElementById("angle-deg").addEventListener("click", () => go("angle", "deg"));
-  document.getElementById("angle-rad").addEventListener("click", () => go("angle", "rad"));
-  for (const id of ["angle-deg", "angle-rad", "vider"]) {
-    document.getElementById(id).addEventListener("mousedown", (e) => e.preventDefault());
+  const GROUPES = [["angle", ["deg", "rad", "grad", "turn"]], ["notation", ["auto", "sci", "ing"]], ["base", ["dec", "hex", "oct", "bin"]]];
+  // ⚠️ Un verbe LITTÉRAL par `go(...)` : le test de parité de `cef_calculatrice` les lit tels quels.
+  for (const valeur of GROUPES[0][1]) document.getElementById(`angle-${valeur}`).addEventListener("click", () => go("angle", valeur));
+  for (const valeur of GROUPES[1][1]) document.getElementById(`notation-${valeur}`).addEventListener("click", () => go("notation", valeur));
+  for (const valeur of GROUPES[2][1]) document.getElementById(`base-${valeur}`).addEventListener("click", () => go("base", valeur));
+  const chiffresChamp = document.getElementById("chiffres");
+  chiffresChamp.addEventListener("change", () => {
+    const n = Math.round(Number(chiffresChamp.value));
+    if (Number.isFinite(n)) go("chiffres", String(Math.min(100, Math.max(6, n))));
+  });
+  const options = document.getElementById("options");
+  document.getElementById("plus-bouton").addEventListener("click", () => options.classList.toggle("cache"));
+  for (const bouton of document.querySelectorAll("#calcul .ligne button, #vider")) {
+    bouton.addEventListener("mousedown", (e) => e.preventDefault());
+  }
+
+  // [étiquette, texte inséré, titre] — les fonctions que le pavé n'a pas de place pour montrer.
+  const PLUS = [
+    ["sinh", "sinh(", "Sinus hyperbolique"], ["cosh", "cosh(", "Cosinus hyperbolique"], ["tanh", "tanh(", "Tangente hyperbolique"],
+    ["asin", "asin(", "Arc sinus"], ["acos", "acos(", "Arc cosinus"], ["atan", "atan(", "Arc tangente"],
+    ["sec", "sec(", "Sécante"], ["csc", "csc(", "Cosécante"], ["cot", "cot(", "Cotangente"], ["∛", "cbrt(", "Racine cubique"],
+    ["gcd", "gcd(", "PGCD : gcd(12;18)"], ["lcm", "lcm(", "PPCM : lcm(4;6)"], ["mod", " mod ", "Reste : 17 mod 5"],
+    ["nCr", "binomial(", "Combinaisons : binomial(5;2)"], ["nPr", "perm(", "Arrangements : perm(5;2)"],
+    ["moy", "average(", "Moyenne : average(1;2;3)"], ["méd", "median(", "Médiane"], ["σ", "stddev(", "Écart type (population)"],
+    ["min", "min(", "Plus petit"], ["max", "max(", "Plus grand"],
+    ["Γ", "gamma(", "Fonction gamma"], ["erf", "erf(", "Fonction d'erreur"], ["arrondi", "round(", "round(x;décimales)"],
+    ["and", " and ", "ET bit à bit"], ["or", " or ", "OU bit à bit"], ["xor", " xor ", "OU exclusif"],
+    ["j", "j", "Unité imaginaire : 3+4j"], ["re", "re(", "Partie réelle"], ["im", "im(", "Partie imaginaire"],
+    ["conj", "conj(", "Conjugué"], ["arg", "arg(", "Argument (angle) d'un complexe"],
+    ["d/dx", "diff(", "Dérivée : diff(x^2; x) donne la formule, diff(x^2; x; 3) la valeur en 3"], ["∫", "integral(", "Intégrale : integral(x^2; x) donne la primitive, integral(sin(x); x; 0; π) la valeur"],
+    ["<<", " << ", "Décalage à gauche"], [">>", " >> ", "Décalage à droite"], [";", ";", "Sépare les arguments"],
+  ];
+  const plus = document.getElementById("fonctions-plus");
+  for (const [etiquette, texte, titre] of PLUS) {
+    plus.appendChild(el("button", {
+      title: titre,
+      onmousedown: (e) => e.preventDefault(),
+      onclick: () => inserer(texte),
+    }, [etiquette]));
+  }
+
+
+  // ---- LES COURBES ----
+  // Rust échantillonne (`tracer`) ; la page ne fait que DESSINER ce qu'elle reçoit
+  // et redemande quand la fenêtre de x change. ⚠️ Un `go("tracer", …)` LITTÉRAL.
+  const graphique = document.getElementById("graphique");
+  const toile = document.getElementById("toile");
+  const champsGraph = document.getElementById("graph-champs");
+  const VUE_DEFAUT = { xmin: -10, xmax: 10, ymin: -6, ymax: 6 };
+  const vue = { ...VUE_DEFAUT };
+  let ajusterY = true;
+  let trace = null;
+  let minuteur = null;
+  const CHAMPS_DEFAUT = ["sin(x)", "", ""];
+  const entrees = CHAMPS_DEFAUT.map((valeur, i) => {
+    const input = el("input", { type: "text", spellcheck: "false", placeholder: i === 0 ? "f(x), par exemple x^2" : "autre courbe" });
+    input.value = valeur;
+    const pastille = el("span", { class: "pastille" }, []);
+    const erreur = el("span", { class: "erreur" }, []);
+    champsGraph.appendChild(el("div", { class: "courbe-champ" }, [pastille, input, erreur]));
+    input.addEventListener("input", () => { ajusterY = true; demanderTrace(120); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); demanderTrace(0); }
+      e.stopPropagation();
+    });
+    return { input, pastille, erreur };
+  });
+
+  function couleurs() {
+    const style = getComputedStyle(document.documentElement);
+    const lire = (nom, defaut) => (style.getPropertyValue(nom).trim() || defaut);
+    const accent = lire("--popup-accent-solid-rgb", "120, 160, 255");
+    return { fg: lire("--popup-fg-rgb", "255, 255, 255"), courbes: [`rgb(${accent})`, "#ffb347", "#6ee7a0"] };
+  }
+
+  function demanderTrace(delai) {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(() => {
+      const expressions = entrees.map((e) => e.input.value.trim()).filter(Boolean);
+      if (!expressions.length) { trace = null; dessiner(); return; }
+      go("tracer", String(vue.xmin), String(vue.xmax), ...expressions);
+    }, delai);
+  }
+
+  // Un pas « rond » (1, 2, 5 × 10ⁿ) pour une graduation.
+  function pasRond(etendue, cibles) {
+    const brut = etendue / cibles;
+    const puissance = Math.pow(10, Math.floor(Math.log10(brut)));
+    const m = brut / puissance;
+    return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * puissance;
+  }
+
+  function nombreCourt(v) {
+    if (Math.abs(v) < 1e-12) return "0";
+    const t = Math.abs(v) >= 1e6 || Math.abs(v) < 1e-4 ? v.toExponential(1) : String(Number(v.toPrecision(6)));
+    return t.replace(".", ",");
+  }
+
+  function dessiner() {
+    if (graphique.classList.contains("cache")) return;
+    const W = toile.clientWidth;
+    const H = toile.clientHeight;
+    if (!W || !H) return;
+    // ⚠️ `zoom` du corps : la taille VISUELLE (rect) n'est pas la taille de mise en page.
+    const rect = toile.getBoundingClientRect();
+    const f = (rect.width * (window.devicePixelRatio || 1)) / W;
+    toile.width = Math.max(1, Math.round(W * f));
+    toile.height = Math.max(1, Math.round(H * f));
+    const c = toile.getContext("2d");
+    c.setTransform(f, 0, 0, f, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const { fg, courbes } = couleurs();
+    const sx = (x) => ((x - vue.xmin) / (vue.xmax - vue.xmin)) * W;
+    const sy = (y) => H - ((y - vue.ymin) / (vue.ymax - vue.ymin)) * H;
+
+    c.font = "11px sans-serif";
+    c.lineWidth = 1;
+    const pasX = pasRond(vue.xmax - vue.xmin, 8);
+    const pasY = pasRond(vue.ymax - vue.ymin, 6);
+    const axeX = Math.min(Math.max(sy(0), 0), H);
+    const axeY = Math.min(Math.max(sx(0), 0), W);
+    for (let x = Math.ceil(vue.xmin / pasX) * pasX; x <= vue.xmax; x += pasX) {
+      const px = Math.round(sx(x)) + 0.5;
+      c.strokeStyle = `rgba(${fg}, 0.10)`;
+      c.beginPath(); c.moveTo(px, 0); c.lineTo(px, H); c.stroke();
+      if (Math.abs(x) > pasX / 2) {
+        c.fillStyle = `rgba(${fg}, 0.6)`;
+        c.textAlign = "center";
+        c.fillText(nombreCourt(x), px, Math.min(axeX + 13, H - 3));
+      }
+    }
+    for (let y = Math.ceil(vue.ymin / pasY) * pasY; y <= vue.ymax; y += pasY) {
+      const py = Math.round(sy(y)) + 0.5;
+      c.strokeStyle = `rgba(${fg}, 0.10)`;
+      c.beginPath(); c.moveTo(0, py); c.lineTo(W, py); c.stroke();
+      if (Math.abs(y) > pasY / 2) {
+        c.fillStyle = `rgba(${fg}, 0.6)`;
+        c.textAlign = axeY > W - 40 ? "right" : "left";
+        c.fillText(nombreCourt(y), axeY > W - 40 ? axeY - 4 : axeY + 4, py - 3);
+      }
+    }
+    c.strokeStyle = `rgba(${fg}, 0.45)`;
+    c.beginPath(); c.moveTo(0, Math.round(axeX) + 0.5); c.lineTo(W, Math.round(axeX) + 0.5); c.stroke();
+    c.beginPath(); c.moveTo(Math.round(axeY) + 0.5, 0); c.lineTo(Math.round(axeY) + 0.5, H); c.stroke();
+
+    if (!trace) return;
+    c.lineWidth = 2;
+    c.lineJoin = "round";
+    trace.courbes.forEach((courbe, k) => {
+      const n = courbe.y.length;
+      if (n < 2) return;
+      c.strokeStyle = courbes[k % courbes.length];
+      c.beginPath();
+      let stylo = false;
+      let precedent = 0;
+      for (let i = 0; i < n; i++) {
+        const y = courbe.y[i];
+        if (y === null) { stylo = false; continue; }
+        const px = sx(trace.xmin + ((trace.xmax - trace.xmin) * i) / (n - 1));
+        const py = Math.max(-1e5, Math.min(1e5, sy(y)));
+        // Un saut de plus de deux hauteurs d'un point au suivant est une asymptote : on ne relie pas.
+        if (stylo && Math.abs(py - precedent) > H * 2) stylo = false;
+        if (stylo) c.lineTo(px, py); else c.moveTo(px, py);
+        stylo = true;
+        precedent = py;
+      }
+      c.stroke();
+    });
+  }
+
+  // L'échelle verticale s'ajuste sur les valeurs reçues (les 3 % extrêmes écartés :
+  // `1/x` ne doit pas écraser le reste).
+  function ajusterEchelleY() {
+    const valeurs = [];
+    for (const courbe of trace.courbes) for (const y of courbe.y) if (y !== null) valeurs.push(y);
+    if (!valeurs.length) return;
+    valeurs.sort((a, b) => a - b);
+    let bas = valeurs[Math.floor(valeurs.length * 0.03)];
+    let haut = valeurs[Math.ceil(valeurs.length * 0.97) - 1];
+    if (!(haut > bas)) { bas -= 1; haut += 1; }
+    const marge = (haut - bas) * 0.15;
+    vue.ymin = bas - marge;
+    vue.ymax = haut + marge;
+  }
+
+  function appliquerTrace(t) {
+    trace = t;
+    t.courbes.forEach((courbe, k) => {
+      if (entrees[k]) entrees[k].erreur.textContent = courbe.erreur || "";
+    });
+    entrees.forEach((e, k) => { if (k >= t.courbes.length) e.erreur.textContent = ""; });
+    if (ajusterY) { ajusterEchelleY(); ajusterY = false; }
+    dessiner();
+  }
+
+  function positionDansLaToile(e) {
+    const rect = toile.getBoundingClientRect();
+    return [((e.clientX - rect.left) * toile.clientWidth) / rect.width, ((e.clientY - rect.top) * toile.clientHeight) / rect.height];
+  }
+
+  let saisie = null;
+  toile.addEventListener("pointerdown", (e) => {
+    toile.setPointerCapture(e.pointerId);
+    toile.classList.add("saisie");
+    const [px, py] = positionDansLaToile(e);
+    saisie = { px, py };
+  });
+  toile.addEventListener("pointermove", (e) => {
+    if (!saisie) return;
+    const [px, py] = positionDansLaToile(e);
+    const W = toile.clientWidth;
+    const H = toile.clientHeight;
+    const dx = ((px - saisie.px) / W) * (vue.xmax - vue.xmin);
+    const dy = ((py - saisie.py) / H) * (vue.ymax - vue.ymin);
+    vue.xmin -= dx; vue.xmax -= dx;
+    vue.ymin += dy; vue.ymax += dy;
+    saisie = { px, py };
+    ajusterY = false;
+    dessiner();
+  });
+  const finDeSaisie = () => {
+    if (!saisie) return;
+    saisie = null;
+    toile.classList.remove("saisie");
+    demanderTrace(0);
+  };
+  toile.addEventListener("pointerup", finDeSaisie);
+  toile.addEventListener("pointercancel", finDeSaisie);
+  toile.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const [px, py] = positionDansLaToile(e);
+    const facteur = Math.exp(Math.max(-200, Math.min(200, e.deltaY)) * 0.0015);
+    const x = vue.xmin + (px / toile.clientWidth) * (vue.xmax - vue.xmin);
+    const y = vue.ymax - (py / toile.clientHeight) * (vue.ymax - vue.ymin);
+    vue.xmin = x - (x - vue.xmin) * facteur; vue.xmax = x + (vue.xmax - x) * facteur;
+    vue.ymin = y - (y - vue.ymin) * facteur; vue.ymax = y + (vue.ymax - y) * facteur;
+    ajusterY = false;
+    dessiner();
+    demanderTrace(150);
+  }, { passive: false });
+
+  document.getElementById("graph-bouton").addEventListener("click", () => {
+    graphique.classList.toggle("cache");
+    if (!graphique.classList.contains("cache")) { ajusterY = true; demanderTrace(0); }
+  });
+  document.getElementById("graph-reset").addEventListener("click", () => {
+    Object.assign(vue, VUE_DEFAUT);
+    ajusterY = true;
+    demanderTrace(0);
+  });
+  document.getElementById("graph-bouton").addEventListener("mousedown", (e) => e.preventDefault());
+  document.getElementById("graph-reset").addEventListener("mousedown", (e) => e.preventDefault());
+  new ResizeObserver(() => dessiner()).observe(toile);
+  entrees.forEach((e, k) => { e.pastille.style.background = couleurs().courbes[k % 3]; });
+
+  function renderDefinitions() {
+    const zone = document.getElementById("definitions");
+    zone.replaceChildren();
+    const lignes = [
+      ...state.variables.map((v) => [v.nom, `${v.nom} = ${v.valeur}`, v.nom]),
+      ...state.fonctions.map((f) => [f.nom, f.definition, f.nom + "("]),
+    ];
+    const constantes = state.constantes || [];
+    if (lignes.length) zone.appendChild(el("h2", { style: "margin: 12px 0 6px" }, ["Variables et fonctions"]));
+    for (const [nom, texte, insertion] of lignes) {
+      zone.appendChild(el("div", { class: "def" }, [
+        el("button", { class: "texte", title: "Insérer dans le calcul", onmousedown: (e) => e.preventDefault(), onclick: () => inserer(insertion) }, [texte]),
+        el("button", { class: "suppr", title: "Oublier", onmousedown: (e) => e.preventDefault(), onclick: () => go("oublier", nom) }, ["✕"]),
+      ]));
+    }
+    zone.appendChild(el("h2", { style: "margin: 12px 0 6px" }, ["Constantes"]));
+    const rangee = el("div", { style: "display: flex; flex-wrap: wrap; gap: 4px" }, []);
+    for (const c of constantes) {
+      rangee.appendChild(el("button", { title: c.titre, onmousedown: (e) => e.preventDefault(), onclick: () => inserer(c.nom) }, [c.nom]));
+    }
+    zone.appendChild(rangee);
   }
 
   champ.addEventListener("input", () => {
@@ -344,10 +668,11 @@
     }
   }
 
-  let state = { historique: [], angle: "deg", dernier: null, contentScale: 1 };
+  let state = { trace: null, historique: [], variables: [], fonctions: [], constantes: [], chiffres: 20, notation: "auto", base: "dec", angle: "deg", dernier: null, contentScale: 1 };
   let dernierJson = null;
   // `undefined` = aucun état reçu encore (voir l'en-tête).
   let numeroVu;
+  let traceVue = 0;
 
   window.setState = function (next) {
     const json = JSON.stringify(next);
@@ -355,16 +680,27 @@
     dernierJson = json;
     state = next;
     document.documentElement.style.setProperty("--text-scale", state.contentScale || 1);
-    document.getElementById("angle-deg").classList.toggle("actif", state.angle === "deg");
-    document.getElementById("angle-rad").classList.toggle("actif", state.angle === "rad");
+    for (const [verbe, valeurs] of GROUPES) {
+      for (const valeur of valeurs) {
+        document.getElementById(`${verbe}-${valeur}`).classList.toggle("actif", state[verbe] === valeur);
+      }
+    }
+    if (document.activeElement !== chiffresChamp) chiffresChamp.value = state.chiffres;
     const numero = state.dernier ? state.dernier.numero : 0;
     if (numeroVu !== undefined && numero !== numeroVu && state.dernier) appliquerDernier(state.dernier);
     numeroVu = numero;
+    const numeroTrace = state.trace ? state.trace.numero : 0;
+    if (state.trace && numeroTrace !== traceVue && !graphique.classList.contains("cache")) appliquerTrace(state.trace);
+    traceVue = numeroTrace;
     renderHistorique();
-    champ.focus();
+    renderDefinitions();
+    // Le focus ne quitte pas un champ de courbe ni les chiffres que l'on tape.
+    const actif = document.activeElement;
+    if (!(actif && actif.tagName === "INPUT" && actif !== champ)) champ.focus();
   };
 
   renderHistorique();
+  renderDefinitions();
   go("ready");
 </script>
 </body>

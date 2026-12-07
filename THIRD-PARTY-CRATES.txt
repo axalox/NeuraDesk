@@ -9,7 +9,7 @@ mention des licences MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
 CDLA-Permissive-2.0 et bzip2-1.0.6 de ces paquets.
 
 
-Liste générée depuis Cargo.lock — 348 paquets.
+Liste générée depuis Cargo.lock — 366 paquets.
 
 PAQUET · VERSION · LICENCE DÉCLARÉE
   adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0
@@ -28,12 +28,15 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   anyhow 1.0.105 — MIT OR Apache-2.0
   argon2 0.6.0 — MIT OR Apache-2.0
   arrayvec 0.7.9 — MIT OR Apache-2.0
+  astro-float-num 0.3.7 — MIT
   autocfg 1.5.1 — Apache-2.0 OR MIT
   base16ct 1.0.0 — Apache-2.0 OR MIT
   base64 0.23.1 — MIT OR Apache-2.0
   base64ct 1.8.3 — Apache-2.0 OR MIT
   bcrypt-pbkdf 0.11.0 — MIT OR Apache-2.0
   bit-set 0.10.0 — Apache-2.0 OR MIT
+  bit-set 0.8.0 — Apache-2.0 OR MIT
+  bit-vec 0.8.0 — Apache-2.0 OR MIT
   bit-vec 0.9.1 — Apache-2.0 OR MIT
   bitflags 2.13.2 — MIT OR Apache-2.0
   blake2 0.11.0 — MIT OR Apache-2.0
@@ -94,12 +97,14 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   ecdsa 0.17.0 — Apache-2.0 OR MIT
   ed25519 3.0.0 — Apache-2.0 OR MIT
   ed25519-dalek 3.0.0 — BSD-3-Clause
+  either 1.19.0 — MIT OR Apache-2.0
   elliptic-curve 0.14.3 — Apache-2.0 OR MIT
   embed-resource 3.0.12 — MIT
   encode_unicode 1.0.0 — Apache-2.0 OR MIT
   enum_dispatch 0.3.13 — MIT OR Apache-2.0
   equivalent 1.0.3 — Apache-2.0 OR MIT
   errno 0.3.15 — MIT OR Apache-2.0
+  fancy-regex 0.14.0 — MIT
   fdeflate 0.3.7 — MIT OR Apache-2.0
   ff 0.14.0 — MIT/Apache-2.0
   fiat-crypto 0.3.0 — MIT OR Apache-2.0 OR BSD-1-Clause
@@ -154,10 +159,12 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   indicatif 0.18.6 — MIT
   inout 0.2.6 — MIT OR Apache-2.0
   is_terminal_polyfill 1.70.2 — MIT OR Apache-2.0
+  itertools 0.10.5 — MIT/Apache-2.0
   itoa 1.0.19 — MIT OR Apache-2.0
   js-sys 0.3.107 — MIT OR Apache-2.0
   keccak 0.2.2 — Apache-2.0 OR MIT
   kem 0.3.0 — Apache-2.0 OR MIT
+  lazy_static 1.5.1 — MIT OR Apache-2.0
   libbz2-rs-sys 0.2.7 — bzip2-1.0.6
   libc 0.2.191 — MIT OR Apache-2.0
   libloading 0.9.1 — ISC
@@ -167,6 +174,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   litrs 1.1.0 — MIT OR Apache-2.0
   lock_api 0.4.14 — MIT OR Apache-2.0
   log 0.4.35 — MIT OR Apache-2.0
+  matrixmultiply 0.3.11 — MIT/Apache-2.0
   md5 0.8.1 — Apache-2.0 OR MIT
   memchr 2.8.3 — Unlicense OR MIT
   miniz_oxide 0.8.9 — MIT OR Zlib OR Apache-2.0
@@ -179,9 +187,11 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   mp3lame-sys 0.2.0 — LGPL-3.0
   naga 30.0.2 — MIT OR Apache-2.0
   naga-types 30.0.2 — MIT OR Apache-2.0
+  ndarray 0.17.2 — MIT OR Apache-2.0
   nix 0.31.4 — MIT
   nix 0.32.0 — MIT
   num-bigint 0.5.1 — MIT OR Apache-2.0
+  num-complex 0.4.6 — MIT OR Apache-2.0
   num-conv 0.2.2 — MIT OR Apache-2.0
   num-integer 0.1.47 — MIT OR Apache-2.0
   num-traits 0.2.19 — MIT OR Apache-2.0
@@ -189,6 +199,8 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   objc2-encode 4.1.0 — MIT
   once_cell 1.21.4 — MIT OR Apache-2.0
   once_cell_polyfill 1.70.2 — MIT OR Apache-2.0
+  ort 2.0.0-rc.15 — MIT OR Apache-2.0
+  ort-sys 2.0.0-rc.15 — MIT OR Apache-2.0
   p256 0.14.0 — Apache-2.0 OR MIT
   p384 0.14.0 — Apache-2.0 OR MIT
   p521 0.14.0 — Apache-2.0 OR MIT
@@ -208,6 +220,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   poly1305 0.9.1 — Apache-2.0 OR MIT
   polyval 0.7.3 — Apache-2.0 OR MIT
   portable-atomic 1.15.0 — Apache-2.0 OR MIT
+  portable-atomic-util 0.2.8 — Apache-2.0 OR MIT
   potential_utf 0.1.6 — Unicode-3.0
   powerfmt 0.2.1 — MIT OR Apache-2.0
   pp-rs 0.2.1 — BSD-3-Clause
@@ -221,6 +234,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   r-efi 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
   rand 0.10.4 — MIT OR Apache-2.0
   rand_core 0.10.1 — MIT OR Apache-2.0
+  rawpointer 0.2.1 — MIT/Apache-2.0
   redox_syscall 0.5.18 — MIT
   regex 1.13.2 — MIT OR Apache-2.0
   regex-automata 0.4.19 — MIT OR Apache-2.0
@@ -282,6 +296,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   time-core 0.1.9 — MIT OR Apache-2.0
   time-macros 0.2.32 — MIT OR Apache-2.0
   tinystr 0.8.5 — Unicode-3.0
+  tinyvec 1.13.3 — Zlib OR Apache-2.0 OR MIT
   tokio 1.54.1 — MIT
   tokio-macros 2.7.2 — MIT
   tokio-util 0.7.20 — MIT
@@ -289,9 +304,12 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   toml_datetime 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
   toml_parser 1.1.7+spec-1.1.0 — MIT OR Apache-2.0
   toml_writer 1.2.0+spec-1.1.0 — MIT OR Apache-2.0
+  tracing 0.1.44 — MIT
+  tracing-core 0.1.36 — MIT
   typed-path 0.13.0 — MIT OR Apache-2.0
   typenum 1.20.1 — MIT OR Apache-2.0
   unicode-ident 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
+  unicode-normalization 0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0
   unicode-width 0.2.3 — MIT OR Apache-2.0
   unicode-xid 0.2.6 — MIT OR Apache-2.0
   unit-prefix 0.5.2 — MIT
@@ -361,7 +379,7 @@ PAQUET · VERSION · LICENCE DÉCLARÉE
   zune-core 0.5.3 — MIT OR Apache-2.0 OR Zlib
   zune-jpeg 0.5.15 — MIT OR Apache-2.0 OR Zlib
 
-TEXTES DE LICENCE COLLECTÉS (206 distincts)
+TEXTES DE LICENCE COLLECTÉS (213 distincts)
 
 Chaque texte est celui que le crate livre lui-même ; la liste des
 paquets qui l'emploient est sous chaque bloc.
@@ -595,7 +613,7 @@ limitations under the License.
 
 --- Texte L3 ---
 
-Employé par : adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, fs-err 3.3.2, group 0.14.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.18, portable-atomic 1.15.0, proc-macro2 1.0.107, quote 1.0.47, rsa 0.10.0, rustc-hash 1.1.0, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, zmij 1.0.23
+Employé par : adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, fs-err 3.3.2, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.18, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro2 1.0.107, quote 1.0.47, rsa 0.10.0, rustc-hash 1.1.0, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, zmij 1.0.23
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -1535,7 +1553,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L18 ---
 
-Employé par : arrayvec 0.7.9, autocfg 1.5.1, base64 0.23.1, bcrypt-pbkdf 0.11.0, bitflags 2.13.2, bumpalo 3.20.4, bzip2 0.6.1, cc 1.12.0, cfg-if 1.0.5, cmake 0.1.58, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, equivalent 1.0.3, errno 0.3.15, ff 0.14.0, filetime 0.2.30, find-msvc-tools 0.1.16, flate2 1.1.11, form_urlencoded 1.2.3, fs-err 3.3.2, group 0.14.0, hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, js-sys 0.3.107, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, pkg-config 0.3.34, png 0.18.1, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rsa 0.10.0, rustc-hash 1.1.0, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, tar 0.4.46, unicode-width 0.2.3, unicode-xid 0.2.6, url 2.5.9, version_check 0.9.5, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, xattr 1.7.0
+Employé par : arrayvec 0.7.9, autocfg 1.5.1, base64 0.23.1, bcrypt-pbkdf 0.11.0, bitflags 2.13.2, bumpalo 3.20.4, bzip2 0.6.1, cc 1.12.0, cfg-if 1.0.5, cmake 0.1.58, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, ff 0.14.0, filetime 0.2.30, find-msvc-tools 0.1.16, flate2 1.1.11, form_urlencoded 1.2.3, fs-err 3.3.2, group 0.14.0, hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, itertools 0.10.5, js-sys 0.3.107, lazy_static 1.5.1, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, matrixmultiply 0.3.11, ndarray 0.17.2, num-bigint 0.5.1, num-complex 0.4.6, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, pkg-config 0.3.34, png 0.18.1, rawpointer 0.2.1, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rsa 0.10.0, rustc-hash 1.1.0, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, tar 0.4.46, unicode-normalization 0.1.26, unicode-width 0.2.3, unicode-xid 0.2.6, url 2.5.9, version_check 0.9.5, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, xattr 1.7.0
 
 ```
 Apache License
@@ -1934,7 +1952,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L25 ---
 
-Employé par : bit-set 0.10.0, bit-vec 0.9.1
+Employé par : bit-set 0.10.0, bit-set 0.8.0, bit-vec 0.8.0, bit-vec 0.9.1
 
 ```
 Apache License
@@ -2174,7 +2192,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L27 ---
 
-Employé par : bit-vec 0.9.1
+Employé par : bit-set 0.8.0, bit-vec 0.8.0, bit-vec 0.9.1
 
 ```
 Copyright (c) 2023 The Rust Project Developers
@@ -2206,7 +2224,7 @@ DEALINGS IN THE SOFTWARE.
 
 --- Texte L28 ---
 
-Employé par : bitflags 2.13.2, log 0.4.35, num-bigint 0.5.1, num-integer 0.1.47, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
+Employé par : bitflags 2.13.2, log 0.4.35, num-bigint 0.5.1, num-complex 0.4.6, num-integer 0.1.47, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -2452,7 +2470,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 --- Texte L35 ---
 
-Employé par : bytemuck 1.25.2
+Employé par : bytemuck 1.25.2, tinyvec 1.13.3
 
 ```
 Copyright (c) 2019 Daniel "Lokathor" Gee.
@@ -3134,7 +3152,7 @@ Apache License
 
 --- Texte L45 ---
 
-Employé par : cmov 0.5.4, codespan-reporting 0.13.1, crypto-primes 0.7.2, ctutils 0.4.8, encode_unicode 1.0.0, qrcode 0.14.1, russh-sftp 3.0.1, serdect 0.4.3, static_assertions 1.1.0, ureq 3.5.2, ureq-proto 0.7.1, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.3, zune-jpeg 0.5.15
+Employé par : cmov 0.5.4, codespan-reporting 0.13.1, crypto-primes 0.7.2, ctutils 0.4.8, encode_unicode 1.0.0, ort 2.0.0-rc.15, ort-sys 2.0.0-rc.15, qrcode 0.14.1, russh-sftp 3.0.1, serdect 0.4.3, static_assertions 1.1.0, tinyvec 1.13.3, ureq 3.5.2, ureq-proto 0.7.1, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.3, zune-jpeg 0.5.15
 
 ```
 Apache License
@@ -5068,6 +5086,38 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Texte L75 ---
 
+Employé par : either 1.19.0, itertools 0.10.5, rawpointer 0.2.1
+
+```
+Copyright (c) 2015
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+--- Texte L76 ---
+
 Employé par : elliptic-curve 0.14.3, p256 0.14.0, p521 0.14.0, password-hash 0.6.1
 
 ```
@@ -5098,7 +5148,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L76 ---
+--- Texte L77 ---
 
 Employé par : embed-resource 3.0.12
 
@@ -5126,7 +5176,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L77 ---
+--- Texte L78 ---
 
 Employé par : encode_unicode 1.0.0
 
@@ -5150,7 +5200,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE
 ```
 
---- Texte L78 ---
+--- Texte L79 ---
 
 Employé par : enum_dispatch 0.3.13
 
@@ -5178,7 +5228,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L79 ---
+--- Texte L80 ---
 
 Employé par : equivalent 1.0.3
 
@@ -5210,7 +5260,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L80 ---
+--- Texte L81 ---
 
 Employé par : errno 0.3.15
 
@@ -5242,9 +5292,37 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L81 ---
+--- Texte L82 ---
 
-Employé par : fdeflate 0.3.7, half 2.7.1, image 0.25.10, image-webp 0.2.4, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.18, portable-atomic 1.15.0, time 0.3.55, time-core 0.1.9, time-macros 0.2.32
+Employé par : fancy-regex 0.14.0
+
+```
+The MIT License
+
+Copyright 2015 The Fancy Regex Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+--- Texte L83 ---
+
+Employé par : fdeflate 0.3.7, half 2.7.1, image 0.25.10, image-webp 0.2.4, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.18, portable-atomic 1.15.0, portable-atomic-util 0.2.8, time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 
 ```
 Apache License
@@ -5425,7 +5503,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
---- Texte L82 ---
+--- Texte L84 ---
 
 Employé par : fdeflate 0.3.7, image 0.25.10, image-webp 0.2.4
 
@@ -5457,7 +5535,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L83 ---
+--- Texte L85 ---
 
 Employé par : ff 0.14.0
 
@@ -5485,7 +5563,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L84 ---
+--- Texte L86 ---
 
 Employé par : fiat-crypto 0.3.0
 
@@ -5507,7 +5585,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L85 ---
+--- Texte L87 ---
 
 Employé par : fiat-crypto 0.3.0
 
@@ -5537,7 +5615,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L86 ---
+--- Texte L88 ---
 
 Employé par : fiat-crypto 0.3.0
 
@@ -5565,7 +5643,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L87 ---
+--- Texte L89 ---
 
 Employé par : flate2 1.1.11
 
@@ -5597,7 +5675,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L88 ---
+--- Texte L90 ---
 
 Employé par : foldhash 0.1.5, foldhash 0.2.0
 
@@ -5623,7 +5701,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
---- Texte L89 ---
+--- Texte L91 ---
 
 Employé par : form_urlencoded 1.2.3
 
@@ -5655,7 +5733,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L90 ---
+--- Texte L92 ---
 
 Employé par : futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34
 
@@ -5864,7 +5942,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L91 ---
+--- Texte L93 ---
 
 Employé par : futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34
 
@@ -5897,7 +5975,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L92 ---
+--- Texte L94 ---
 
 Employé par : getrandom 0.2.17, getrandom 0.4.3
 
@@ -6105,7 +6183,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L93 ---
+--- Texte L95 ---
 
 Employé par : getrandom 0.2.17
 
@@ -6138,7 +6216,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L94 ---
+--- Texte L96 ---
 
 Employé par : getrandom 0.4.3
 
@@ -6171,7 +6249,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L95 ---
+--- Texte L97 ---
 
 Employé par : half 2.7.1
 
@@ -6197,7 +6275,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L96 ---
+--- Texte L98 ---
 
 Employé par : hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.17.2
 
@@ -6229,9 +6307,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L97 ---
+--- Texte L99 ---
 
-Employé par : heck 0.5.0, unicode-width 0.2.3, unicode-xid 0.2.6
+Employé par : heck 0.5.0, unicode-normalization 0.1.26, unicode-width 0.2.3, unicode-xid 0.2.6
 
 ```
 Copyright (c) 2015 The Rust Project Developers
@@ -6261,7 +6339,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L98 ---
+--- Texte L100 ---
 
 Employé par : hex 0.4.3
 
@@ -6288,7 +6366,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L99 ---
+--- Texte L101 ---
 
 Employé par : hex-literal 1.1.0
 
@@ -6321,7 +6399,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L100 ---
+--- Texte L102 ---
 
 Employé par : hidapi 2.6.7
 
@@ -6344,7 +6422,7 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L101 ---
+--- Texte L103 ---
 
 Employé par : hkdf 0.13.0
 
@@ -6377,7 +6455,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L102 ---
+--- Texte L104 ---
 
 Employé par : hmac 0.13.0
 
@@ -6409,7 +6487,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L103 ---
+--- Texte L105 ---
 
 Employé par : http 1.5.0
 
@@ -6617,7 +6695,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L104 ---
+--- Texte L106 ---
 
 Employé par : http 1.5.0
 
@@ -6649,7 +6727,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L105 ---
+--- Texte L107 ---
 
 Employé par : httparse 1.10.1
 
@@ -6675,7 +6753,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L106 ---
+--- Texte L108 ---
 
 Employé par : iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 
@@ -6883,7 +6961,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L107 ---
+--- Texte L109 ---
 
 Employé par : iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 
@@ -6915,7 +6993,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L108 ---
+--- Texte L110 ---
 
 Employé par : icu_collections 2.4.0, icu_locale_core 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
 
@@ -6968,7 +7046,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
---- Texte L109 ---
+--- Texte L111 ---
 
 Employé par : idna 1.1.0, percent-encoding 2.3.2, url 2.5.9
 
@@ -7000,7 +7078,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L110 ---
+--- Texte L112 ---
 
 Employé par : idna_adapter 1.2.2
 
@@ -7032,7 +7110,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L111 ---
+--- Texte L113 ---
 
 Employé par : indexmap 2.14.2
 
@@ -7064,7 +7142,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L112 ---
+--- Texte L114 ---
 
 Employé par : inout 0.2.6
 
@@ -7097,7 +7175,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L113 ---
+--- Texte L115 ---
 
 Employé par : keccak 0.2.2, zeroize 1.9.2
 
@@ -7129,7 +7207,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L114 ---
+--- Texte L116 ---
 
 Employé par : kem 0.3.0
 
@@ -7149,7 +7227,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L115 ---
+--- Texte L117 ---
 
 Employé par : libbz2-rs-sys 0.2.7
 
@@ -7203,7 +7281,7 @@ bzip2/libbzip2 version 1.1.0 of 6 September 2010
 --------------------------------------------------------------------------
 ```
 
---- Texte L116 ---
+--- Texte L118 ---
 
 Employé par : libc 0.2.191
 
@@ -7235,7 +7313,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L117 ---
+--- Texte L119 ---
 
 Employé par : libloading 0.9.1
 
@@ -7254,7 +7332,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
---- Texte L118 ---
+--- Texte L120 ---
 
 Employé par : libm 0.2.16
 
@@ -7519,7 +7597,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ```
 
---- Texte L119 ---
+--- Texte L121 ---
 
 Employé par : litrs 1.1.0
 
@@ -7551,7 +7629,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L120 ---
+--- Texte L122 ---
 
 Employé par : lock_api 0.4.14, parking_lot_core 0.9.12, rustc_version 0.4.1
 
@@ -7583,7 +7661,41 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L121 ---
+--- Texte L123 ---
+
+Employé par : matrixmultiply 0.3.11
+
+```
+Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
+Copyirhgt (c) 2018 R. Janis Goldschmidt
+Copyright (c) 2021 DutchGhost [constparse.rs]
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+--- Texte L124 ---
 
 Employé par : md5 0.8.1
 
@@ -7639,7 +7751,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 ```
 
---- Texte L122 ---
+--- Texte L125 ---
 
 Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
 
@@ -7671,7 +7783,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L123 ---
+--- Texte L126 ---
 
 Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
 
@@ -7702,7 +7814,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L124 ---
+--- Texte L127 ---
 
 Employé par : miniz_oxide 0.8.9, miniz_oxide 0.9.1
 
@@ -7723,7 +7835,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
---- Texte L125 ---
+--- Texte L128 ---
 
 Employé par : mio 1.2.5
 
@@ -7749,7 +7861,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L126 ---
+--- Texte L129 ---
 
 Employé par : ml-kem 0.3.4, module-lattice 0.2.4
 
@@ -7775,7 +7887,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L127 ---
+--- Texte L130 ---
 
 Employé par : moxcms 0.8.1, pxfm 0.1.30
 
@@ -7983,7 +8095,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L128 ---
+--- Texte L131 ---
 
 Employé par : moxcms 0.8.1, pxfm 0.1.30
 
@@ -8016,7 +8128,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L129 ---
+--- Texte L132 ---
 
 Employé par : mp3lame-encoder 0.3.0, mp3lame-sys 0.2.0
 
@@ -8188,7 +8300,41 @@ permanent authorization for you to choose that version for the
 Library.
 ```
 
---- Texte L130 ---
+--- Texte L133 ---
+
+Employé par : ndarray 0.17.2
+
+```
+Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
+			  Jim Turner,
+			  and ndarray developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+--- Texte L134 ---
 
 Employé par : nix 0.31.4, nix 0.32.0
 
@@ -8216,7 +8362,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L131 ---
+--- Texte L135 ---
 
 Employé par : num-conv 0.2.2
 
@@ -8242,7 +8388,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L132 ---
+--- Texte L136 ---
+
+Employé par : ort 2.0.0-rc.15, ort-sys 2.0.0-rc.15
+
+```
+MIT License
+
+Copyright (c) 2023-2026 pyke.io
+Copyright (c) 2020 Nicolas Bigaouette
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+--- Texte L137 ---
 
 Employé par : p384 0.14.0
 
@@ -8274,7 +8449,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L133 ---
+--- Texte L138 ---
 
 Employé par : pbkdf2 0.13.0
 
@@ -8307,7 +8482,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L134 ---
+--- Texte L139 ---
 
 Employé par : pem-rfc7468 1.0.0
 
@@ -8339,7 +8514,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L135 ---
+--- Texte L140 ---
 
 Employé par : png 0.18.1
 
@@ -8371,7 +8546,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L136 ---
+--- Texte L141 ---
 
 Employé par : poly1305 0.9.1
 
@@ -8403,7 +8578,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L137 ---
+--- Texte L142 ---
 
 Employé par : powerfmt 0.2.1
 
@@ -8611,7 +8786,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L138 ---
+--- Texte L143 ---
 
 Employé par : powerfmt 0.2.1
 
@@ -8637,7 +8812,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L139 ---
+--- Texte L144 ---
 
 Employé par : pp-rs 0.2.1
 
@@ -8673,7 +8848,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L140 ---
+--- Texte L145 ---
 
 Employé par : primefield 0.14.0
 
@@ -8705,7 +8880,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L141 ---
+--- Texte L146 ---
 
 Employé par : primeorder 0.14.0
 
@@ -8737,7 +8912,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L142 ---
+--- Texte L147 ---
 
 Employé par : qrcode 0.14.1
 
@@ -8762,7 +8937,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L143 ---
+--- Texte L148 ---
 
 Employé par : quick-error 2.0.1
 
@@ -8788,7 +8963,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L144 ---
+--- Texte L149 ---
 
 Employé par : rand 0.10.4
 
@@ -8971,7 +9146,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
---- Texte L145 ---
+--- Texte L150 ---
 
 Employé par : rand 0.10.4
 
@@ -9004,7 +9179,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L146 ---
+--- Texte L151 ---
 
 Employé par : rand_core 0.10.1
 
@@ -9198,7 +9373,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ```
 
---- Texte L147 ---
+--- Texte L152 ---
 
 Employé par : rand_core 0.10.1
 
@@ -9230,7 +9405,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L148 ---
+--- Texte L153 ---
 
 Employé par : redox_syscall 0.5.18
 
@@ -9259,7 +9434,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L149 ---
+--- Texte L154 ---
 
 Employé par : ring 0.17.14
 
@@ -9275,7 +9450,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ```
 
---- Texte L150 ---
+--- Texte L155 ---
 
 Employé par : ring 0.17.14
 
@@ -9553,7 +9728,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L151 ---
+--- Texte L156 ---
 
 Employé par : ring 0.17.14
 
@@ -9573,7 +9748,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
---- Texte L152 ---
+--- Texte L157 ---
 
 Employé par : rustls 0.23.46
 
@@ -9595,7 +9770,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
---- Texte L153 ---
+--- Texte L158 ---
 
 Employé par : rustls 0.23.46
 
@@ -9627,7 +9802,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L154 ---
+--- Texte L159 ---
 
 Employé par : rustls-pki-types 1.16.0
 
@@ -9835,7 +10010,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L155 ---
+--- Texte L160 ---
 
 Employé par : rustls-pki-types 1.16.0
 
@@ -9867,7 +10042,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L156 ---
+--- Texte L161 ---
 
 Employé par : rustls-webpki 0.103.17
 
@@ -9893,7 +10068,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
---- Texte L157 ---
+--- Texte L162 ---
 
 Employé par : salsa20 0.11.0
 
@@ -9926,7 +10101,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L158 ---
+--- Texte L163 ---
 
 Employé par : scopeguard 1.2.0
 
@@ -9958,7 +10133,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L159 ---
+--- Texte L164 ---
 
 Employé par : serdect 0.4.3
 
@@ -9986,7 +10161,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L160 ---
+--- Texte L165 ---
 
 Employé par : sha1 0.11.0, sha2 0.11.2
 
@@ -10021,7 +10196,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L161 ---
+--- Texte L166 ---
 
 Employé par : sha1_smol 1.0.1
 
@@ -10088,7 +10263,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L162 ---
+--- Texte L167 ---
 
 Employé par : sha3 0.12.0
 
@@ -10124,7 +10299,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L163 ---
+--- Texte L168 ---
 
 Employé par : shake 0.1.0, sponge-cursor 0.1.0
 
@@ -10156,7 +10331,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L164 ---
+--- Texte L169 ---
 
 Employé par : shlex 2.0.1
 
@@ -10176,7 +10351,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L165 ---
+--- Texte L170 ---
 
 Employé par : shlex 2.0.1
 
@@ -10204,7 +10379,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L166 ---
+--- Texte L171 ---
 
 Employé par : simd-adler32 0.3.10
 
@@ -10232,7 +10407,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L167 ---
+--- Texte L172 ---
 
 Employé par : slab 0.4.12
 
@@ -10264,7 +10439,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L168 ---
+--- Texte L173 ---
 
 Employé par : smallvec 1.16.6
 
@@ -10296,7 +10471,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L169 ---
+--- Texte L174 ---
 
 Employé par : stable_deref_trait 1.2.1
 
@@ -10328,7 +10503,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L170 ---
+--- Texte L175 ---
 
 Employé par : static_assertions 1.1.0
 
@@ -10356,7 +10531,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L171 ---
+--- Texte L176 ---
 
 Employé par : steam-vdf-parser 0.1.2
 
@@ -10553,7 +10728,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L172 ---
+--- Texte L177 ---
 
 Employé par : steam-vdf-parser 0.1.2
 
@@ -10579,7 +10754,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L173 ---
+--- Texte L178 ---
 
 Employé par : strsim 0.11.1
 
@@ -10609,7 +10784,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L174 ---
+--- Texte L179 ---
 
 Employé par : subtle 2.6.1
 
@@ -10645,7 +10820,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L175 ---
+--- Texte L180 ---
 
 Employé par : synstructure 0.14.0
 
@@ -10659,7 +10834,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L176 ---
+--- Texte L181 ---
 
 Employé par : tar 0.4.46
 
@@ -10691,7 +10866,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L177 ---
+--- Texte L182 ---
 
 Employé par : time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 
@@ -10717,7 +10892,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L178 ---
+--- Texte L183 ---
+
+Employé par : tinyvec 1.13.3
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+--- Texte L184 ---
 
 Employé par : tokio 1.54.1, tokio-util 0.7.20
 
@@ -10745,7 +10932,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L179 ---
+--- Texte L185 ---
 
 Employé par : tokio-macros 2.7.2
 
@@ -10774,7 +10961,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L180 ---
+--- Texte L186 ---
+
+Employé par : tracing 0.1.44, tracing-core 0.1.36
+
+```
+Copyright (c) 2019 Tokio Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+--- Texte L187 ---
 
 Employé par : typenum 1.20.1
 
@@ -10982,7 +11201,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
---- Texte L181 ---
+--- Texte L188 ---
 
 Employé par : typenum 1.20.1
 
@@ -11010,9 +11229,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L182 ---
+--- Texte L189 ---
 
-Employé par : unicode-ident 1.0.27
+Employé par : unicode-ident 1.0.27, unicode-normalization 0.1.26
 
 ```
 UNICODE LICENSE V3
@@ -11056,7 +11275,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
---- Texte L183 ---
+--- Texte L190 ---
 
 Employé par : unit-prefix 0.5.2
 
@@ -11084,7 +11303,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L184 ---
+--- Texte L191 ---
 
 Employé par : universal-hash 0.6.1
 
@@ -11116,7 +11335,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L185 ---
+--- Texte L192 ---
 
 Employé par : untrusted 0.9.0
 
@@ -11136,7 +11355,7 @@ Employé par : untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
---- Texte L186 ---
+--- Texte L193 ---
 
 Employé par : ureq 3.5.2
 
@@ -11164,7 +11383,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L187 ---
+--- Texte L194 ---
 
 Employé par : ureq-proto 0.7.1
 
@@ -11178,7 +11397,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L188 ---
+--- Texte L195 ---
 
 Employé par : utf8_iter 1.1.0, utf_types 1.0.0
 
@@ -11210,7 +11429,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L189 ---
+--- Texte L196 ---
 
 Employé par : utf8parse 0.2.2
 
@@ -11242,7 +11461,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L190 ---
+--- Texte L197 ---
 
 Employé par : version_check 0.9.5
 
@@ -11268,7 +11487,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L191 ---
+--- Texte L198 ---
 
 Employé par : vswhom 0.1.0, vswhom-sys 0.1.3
 
@@ -11296,7 +11515,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L192 ---
+--- Texte L199 ---
 
 Employé par : web-time 1.1.0
 
@@ -11504,7 +11723,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L193 ---
+--- Texte L200 ---
 
 Employé par : web-time 1.1.0
 
@@ -11532,7 +11751,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L194 ---
+--- Texte L201 ---
 
 Employé par : webpki-roots 1.0.12
 
@@ -11600,7 +11819,7 @@ of Data, including for example machine learning models and models'
 insights.
 ```
 
---- Texte L195 ---
+--- Texte L202 ---
 
 Employé par : windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.52.6, windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6, windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.52.6, windows_x86_64_gnullvm 0.52.6, windows_x86_64_msvc 0.52.6
 
@@ -11628,7 +11847,7 @@ MIT License
     SOFTWARE
 ```
 
---- Texte L196 ---
+--- Texte L203 ---
 
 Employé par : winnow 0.7.15, winnow 1.0.5
 
@@ -11653,7 +11872,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L197 ---
+--- Texte L204 ---
 
 Employé par : winreg 0.56.0
 
@@ -11679,7 +11898,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
---- Texte L198 ---
+--- Texte L205 ---
 
 Employé par : wnaf 0.14.1
 
@@ -11712,7 +11931,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L199 ---
+--- Texte L206 ---
 
 Employé par : xattr 1.7.0
 
@@ -11744,7 +11963,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L200 ---
+--- Texte L207 ---
 
 Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
@@ -11952,7 +12171,7 @@ Apache License
    limitations under the License.
 ```
 
---- Texte L201 ---
+--- Texte L208 ---
 
 Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
@@ -11983,7 +12202,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
---- Texte L202 ---
+--- Texte L209 ---
 
 Employé par : zerocopy 0.8.66, zerocopy-derive 0.8.66
 
@@ -12015,7 +12234,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
---- Texte L203 ---
+--- Texte L210 ---
 
 Employé par : zip 9.9.0
 
@@ -12043,7 +12262,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L204 ---
+--- Texte L211 ---
 
 Employé par : zlib-rs 0.6.9
 
@@ -12069,7 +12288,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
---- Texte L205 ---
+--- Texte L212 ---
 
 Employé par : zune-core 0.5.3, zune-jpeg 0.5.15
 
@@ -12097,7 +12316,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
---- Texte L206 ---
+--- Texte L213 ---
 
 Employé par : zune-core 0.5.3, zune-jpeg 0.5.15
 

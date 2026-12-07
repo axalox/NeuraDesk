@@ -4,41 +4,24 @@
 //! DEMANDE EXPLICITE (2026-09-26) : « une applet de calculatrice proposant les
 //! fonctions principales avec un historique permettant de récupérer les
 //! valeurs ou calculs écrits pour les réutiliser ».
+//! DEMANDE EXPLICITE (2026-12-07) : s'inspirer de SpeedCrunch et intégrer la
+//! HAUTE PRÉCISION (voir `calcul_nombre`).
 //!
-//! **L'ÉVALUATION VIT ICI, PAS DANS LA PAGE** : pas d'`eval` JavaScript sur une
-//! saisie, et la grammaire se teste. La page envoie l'expression telle
-//! qu'écrite ; Rust rend le résultat, ou une erreur en français.
-//!
-//! LA GRAMMAIRE (priorités croissantes) :
-//! - `+ -` ; `a ± b%` vaut `a ± a×b/100` (la convention des calculatrices :
-//!   `200 + 10%` = 220) ; un `%` ailleurs divise par 100 ;
-//! - `* / × ÷` et la multiplication IMPLICITE (`2π`, `3(1+1)`, `2 sin 30`) ;
-//! - `-` et `+` unaires — `-2^2` = −4, comme en mathématiques ;
-//! - `^`, associatif à droite (`2^3^2` = 512) ;
-//! - les suffixes `!`, `%`, `²` ;
-//! - nombres (virgule OU point décimal, exposant `1,5e3`), parenthèses,
-//!   `√`, fonctions `sqrt sin cos tan asin acos atan ln log abs exp`,
-//!   constantes `π pi e` et `ans` (le dernier résultat).
-//!
-//! La VIRGULE est le séparateur décimal affiché (voir `formater`) : aucune
-//! fonction ne prend deux arguments, elle n'a donc pas d'autre sens, et un
-//! résultat repris de l'historique se relit tel quel.
-//!
-//! L'historique est rangé dans `%APPDATA%\NeuraDesk\calculatrice.toml`, le plus
-//! récent en premier, borné à `HISTORIQUE_MAX` entrées.
+//! L'évaluateur est dans `calcul_eval`, les fonctions dans `calcul_fonctions`,
+//! les nombres dans `calcul_nombre`. Ce module porte l'HISTORIQUE, les
+//! définitions de l'utilisateur et les réglages d'affichage, rangés dans
+//! `%APPDATA%\NeuraDesk\calculatrice.toml`.
 
 use std::cell::RefCell;
 
 use crate::config;
+pub use crate::win32::calcul_eval::{Definition, Definitions, FonctionUtilisateur, Reglages};
+use crate::win32::calcul_eval::{afficher_brut, calculer_ligne, echantillonner, evaluer_simple, formater_f64, formule_de};
+use crate::win32::calcul_nombre::{borner_chiffres, Base, Notation};
 
 const FICHIER: &str = "calculatrice.toml";
 /// Au-delà, les plus anciennes entrées tombent.
 pub const HISTORIQUE_MAX: usize = 200;
-/// Chiffres significatifs gardés à l'affichage — assez pour un calcul du
-/// quotidien, assez peu pour que `0,1 + 0,2` rende `0,3`.
-const CHIFFRES_SIGNIFICATIFS: usize = 12;
-/// Le plus grand entier dont la factorielle tient dans un `f64`.
-const FACTORIELLE_MAX: f64 = 170.0;
 
 /// L'unité des fonctions trigonométriques.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -46,6 +29,9 @@ pub enum Angle {
     #[default]
     Degres,
     Radians,
+    /// Le grade : 400 pour un tour.
+    Grades,
+    Tours,
 }
 
 impl Angle {
@@ -53,6 +39,8 @@ impl Angle {
         match self {
             Angle::Degres => "deg",
             Angle::Radians => "rad",
+            Angle::Grades => "grad",
+            Angle::Tours => "turn",
         }
     }
 
@@ -60,342 +48,22 @@ impl Angle {
         match nom {
             "deg" => Some(Angle::Degres),
             "rad" => Some(Angle::Radians),
+            "grad" => Some(Angle::Grades),
+            "turn" => Some(Angle::Tours),
             _ => None,
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// L'ÉVALUATEUR
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq)]
-enum Jeton {
-    Nombre(f64),
-    Nom(String),
-    Op(char),
-    Ouvrante,
-    Fermante,
-}
-
-fn est_operateur(c: char) -> bool {
-    matches!(c, '+' | '-' | '−' | '*' | '×' | '·' | '/' | '÷' | '^' | '!' | '%' | '²' | '√')
-}
-
-/// Découpe `texte` en jetons. Les opérateurs typographiques (`−`, `×`, `÷`)
-/// sont ramenés à leur forme ASCII.
-fn decouper(texte: &str) -> Result<Vec<Jeton>, String> {
-    let chars: Vec<char> = texte.chars().collect();
-    let mut jetons = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c.is_whitespace() {
-            i += 1;
-        } else if c.is_ascii_digit() || ((c == ',' || c == '.') && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
-            let debut = i;
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == ',' || chars[i] == '.') {
-                i += 1;
-            }
-            // Un exposant : `e` suivi d'un chiffre, ou d'un signe PUIS d'un
-            // chiffre. Sinon `2e` est « 2 × e ».
-            if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
-                let signe = matches!(chars.get(i + 1), Some('+' | '-'));
-                let premier = if signe { i + 2 } else { i + 1 };
-                if chars.get(premier).is_some_and(char::is_ascii_digit) {
-                    i = premier;
-                    while i < chars.len() && chars[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                }
-            }
-            let brut: String = chars[debut..i].iter().collect::<String>().replace(',', ".");
-            if brut.matches('.').count() > 1 {
-                return Err(format!("nombre mal formé : {}", chars[debut..i].iter().collect::<String>()));
-            }
-            jetons.push(Jeton::Nombre(brut.parse().map_err(|_| format!("nombre mal formé : {brut}"))?));
-        } else if c.is_alphabetic() && c != '²' {
-            let debut = i;
-            while i < chars.len() && chars[i].is_alphabetic() {
-                i += 1;
-            }
-            jetons.push(Jeton::Nom(chars[debut..i].iter().collect::<String>().to_lowercase()));
-        } else if c == '(' {
-            jetons.push(Jeton::Ouvrante);
-            i += 1;
-        } else if c == ')' {
-            jetons.push(Jeton::Fermante);
-            i += 1;
-        } else if est_operateur(c) {
-            jetons.push(Jeton::Op(match c {
-                '−' => '-',
-                '×' | '·' => '*',
-                '÷' => '/',
-                autre => autre,
-            }));
-            i += 1;
-        } else {
-            return Err(format!("caractère inattendu : « {c} »"));
-        }
-    }
-    Ok(jetons)
-}
-
-const FONCTIONS: &[&str] = &["sqrt", "racine", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "abs", "exp"];
-
-struct Analyseur<'a> {
-    jetons: &'a [Jeton],
-    pos: usize,
-    angle: Angle,
-    ans: f64,
-}
-
-/// Un terme, et s'il s'agissait d'un POURCENTAGE nu (`10%`) — voir `somme`.
-struct Terme {
-    valeur: f64,
-    pourcentage: bool,
-}
-
-impl Analyseur<'_> {
-    fn courant(&self) -> Option<&Jeton> {
-        self.jetons.get(self.pos)
-    }
-
-    fn est_op(&self, op: char) -> bool {
-        self.courant() == Some(&Jeton::Op(op))
-    }
-
-    fn somme(&mut self) -> Result<f64, String> {
-        let mut valeur = self.produit()?.valeur;
-        while let Some(Jeton::Op(op @ ('+' | '-'))) = self.courant().cloned() {
-            self.pos += 1;
-            let terme = self.produit()?;
-            let droite = if terme.pourcentage { valeur * terme.valeur } else { terme.valeur };
-            valeur = if op == '+' { valeur + droite } else { valeur - droite };
-        }
-        Ok(valeur)
-    }
-
-    /// Un jeton qui peut COMMENCER un facteur — la multiplication implicite
-    /// (`2π`, `3(1+1)`) en dépend.
-    fn commence_un_facteur(&self) -> bool {
-        matches!(self.courant(), Some(Jeton::Nombre(_) | Jeton::Nom(_) | Jeton::Ouvrante | Jeton::Op('√')))
-    }
-
-    fn produit(&mut self) -> Result<Terme, String> {
-        let mut terme = self.signe()?;
-        loop {
-            let op = match self.courant() {
-                Some(Jeton::Op(op @ ('*' | '/'))) => {
-                    let op = *op;
-                    self.pos += 1;
-                    op
-                }
-                _ if self.commence_un_facteur() => '*',
-                _ => break,
-            };
-            let droite = self.signe()?.valeur;
-            terme = Terme {
-                valeur: if op == '*' {
-                    terme.valeur * droite
-                } else if droite == 0.0 {
-                    return Err("division par zéro".into());
-                } else {
-                    terme.valeur / droite
-                },
-                pourcentage: false,
-            };
-        }
-        Ok(terme)
-    }
-
-    fn signe(&mut self) -> Result<Terme, String> {
-        if self.est_op('-') {
-            self.pos += 1;
-            let t = self.signe()?;
-            return Ok(Terme { valeur: -t.valeur, pourcentage: t.pourcentage });
-        }
-        if self.est_op('+') {
-            self.pos += 1;
-            return self.signe();
-        }
-        self.puissance()
-    }
-
-    fn puissance(&mut self) -> Result<Terme, String> {
-        let base = self.suffixes()?;
-        if !self.est_op('^') {
-            return Ok(base);
-        }
-        self.pos += 1;
-        // À droite, `signe` : `2^-1` est permis, et `2^3^2` = 2^(3^2).
-        let exposant = self.signe()?.valeur;
-        Ok(Terme { valeur: base.valeur.powf(exposant), pourcentage: false })
-    }
-
-    fn suffixes(&mut self) -> Result<Terme, String> {
-        let mut terme = Terme { valeur: self.primaire()?, pourcentage: false };
-        loop {
-            if self.est_op('!') {
-                self.pos += 1;
-                terme = Terme { valeur: factorielle(terme.valeur)?, pourcentage: false };
-            } else if self.est_op('²') {
-                self.pos += 1;
-                terme = Terme { valeur: terme.valeur * terme.valeur, pourcentage: false };
-            } else if self.est_op('%') {
-                self.pos += 1;
-                terme = Terme { valeur: terme.valeur / 100.0, pourcentage: true };
-            } else {
-                return Ok(terme);
-            }
-        }
-    }
-
-    /// L'argument NU d'une fonction ou de `√` (`sin 30`, `√2`) — un signe en
-    /// tête s'y rattache (`√-4` doit être refusé, pas mal lu).
-    fn argument(&mut self, suite: fn(&mut Self) -> Result<Terme, String>) -> Result<f64, String> {
-        if self.est_op('-') {
-            self.pos += 1;
-            return Ok(-self.argument(suite)?);
-        }
-        Ok(suite(self)?.valeur)
-    }
-
-    fn primaire(&mut self) -> Result<f64, String> {
-        match self.courant().cloned() {
-            Some(Jeton::Nombre(n)) => {
-                self.pos += 1;
-                Ok(n)
-            }
-            Some(Jeton::Ouvrante) => {
-                self.pos += 1;
-                let v = self.somme()?;
-                // Une parenthèse laissée ouverte en FIN d'expression est
-                // fermée d'office, comme le fait toute calculatrice.
-                match self.courant() {
-                    Some(Jeton::Fermante) => self.pos += 1,
-                    None => {}
-                    Some(_) => return Err("parenthèse fermante attendue".into()),
-                }
-                Ok(v)
-            }
-            Some(Jeton::Op('√')) => {
-                self.pos += 1;
-                let x = self.argument(Self::suffixes)?;
-                racine(x)
-            }
-            Some(Jeton::Nom(nom)) => {
-                self.pos += 1;
-                match nom.as_str() {
-                    "pi" | "π" => Ok(std::f64::consts::PI),
-                    "e" => Ok(std::f64::consts::E),
-                    "ans" => Ok(self.ans),
-                    f if FONCTIONS.contains(&f) => {
-                        // L'argument : une parenthèse, ou un facteur nu (`sin 30`, `√2`).
-                        let x = self.argument(Self::puissance)?;
-                        appliquer(f, x, self.angle)
-                    }
-                    inconnu => Err(format!("nom inconnu : « {inconnu} »")),
-                }
-            }
-            Some(Jeton::Fermante) => Err("parenthèse fermante en trop".into()),
-            Some(Jeton::Op(op)) => Err(format!("« {op} » mal placé")),
-            None => Err("expression incomplète".into()),
-        }
-    }
-}
-
-fn racine(x: f64) -> Result<f64, String> {
-    if x < 0.0 {
-        Err("racine d'un nombre négatif".into())
-    } else {
-        Ok(x.sqrt())
-    }
-}
-
-fn factorielle(x: f64) -> Result<f64, String> {
-    if x < 0.0 || x.fract() != 0.0 {
-        return Err("factorielle d'un entier positif seulement".into());
-    }
-    if x > FACTORIELLE_MAX {
-        return Err("nombre trop grand".into());
-    }
-    Ok((1..=x as u32).fold(1.0, |acc, k| acc * f64::from(k)))
-}
-
-/// `sin 180°` vaut 1,2e-16 en flottants, pas 0 : l'arrondi de `formater`
-/// garde des chiffres SIGNIFICATIFS, il ne l'efface donc pas. Sous ce seuil,
-/// une fonction trigonométrique rend 0.
-fn sans_residu(v: f64) -> f64 {
-    if v.abs() < 1e-12 {
-        0.0
-    } else {
-        v
-    }
-}
-
-fn appliquer(fonction: &str, x: f64, angle: Angle) -> Result<f64, String> {
-    let vers_radians = |v: f64| if angle == Angle::Degres { v.to_radians() } else { v };
-    let depuis_radians = |v: f64| if angle == Angle::Degres { v.to_degrees() } else { v };
-    let domaine = |ok: bool, v: f64, message: &str| if ok { Ok(v) } else { Err(message.to_string()) };
-    match fonction {
-        "sqrt" | "racine" => racine(x),
-        // `tan 90°` doit être REFUSÉ, pas rendre 1,6e16.
-        "sin" => Ok(sans_residu(vers_radians(x).sin())),
-        "cos" => Ok(sans_residu(vers_radians(x).cos())),
-        "tan" => {
-            let multiple_impair_de_90 = angle == Angle::Degres && (x / 90.0).fract() == 0.0 && (x / 90.0) as i64 % 2 != 0;
-            domaine(!multiple_impair_de_90, sans_residu(vers_radians(x).tan()), "tangente non définie")
-        }
-        "asin" => domaine((-1.0..=1.0).contains(&x), depuis_radians(x.asin()), "arc sinus hors de [−1 ; 1]"),
-        "acos" => domaine((-1.0..=1.0).contains(&x), depuis_radians(x.acos()), "arc cosinus hors de [−1 ; 1]"),
-        "atan" => Ok(depuis_radians(x.atan())),
-        "ln" => domaine(x > 0.0, x.ln(), "logarithme d'un nombre ≤ 0"),
-        "log" => domaine(x > 0.0, x.log10(), "logarithme d'un nombre ≤ 0"),
-        "abs" => Ok(x.abs()),
-        "exp" => Ok(x.exp()),
-        autre => Err(format!("nom inconnu : « {autre} »")),
-    }
-}
-
-/// Évalue `texte`. `ans` est la valeur de `ans` (le dernier résultat).
+/// Évalue `texte` en `f64` — pour `conversion` et la recherche unique, qui
+/// n'ont besoin ni de définitions ni de la précision.
 pub fn evaluer(texte: &str, angle: Angle, ans: f64) -> Result<f64, String> {
-    let jetons = decouper(texte)?;
-    if jetons.is_empty() {
-        return Err("expression vide".into());
-    }
-    let mut analyseur = Analyseur { jetons: &jetons, pos: 0, angle, ans };
-    let valeur = analyseur.somme()?;
-    if analyseur.pos < jetons.len() {
-        return Err(match &jetons[analyseur.pos] {
-            Jeton::Fermante => "parenthèse fermante en trop".into(),
-            _ => "expression mal formée".into(),
-        });
-    }
-    if valeur.is_nan() {
-        return Err("résultat indéfini".into());
-    }
-    if valeur.is_infinite() {
-        return Err("nombre trop grand".into());
-    }
-    Ok(valeur)
+    evaluer_simple(texte, angle, ans)
 }
 
-/// Le résultat tel qu'il s'affiche ET se relit : `CHIFFRES_SIGNIFICATIFS`
-/// chiffres, virgule décimale, notation scientifique aux extrêmes (`1,5e20`).
+/// Un `f64` à 12 chiffres significatifs, virgule décimale.
 pub fn formater(valeur: f64) -> String {
-    let arrondi: f64 = format!("{:.*e}", CHIFFRES_SIGNIFICATIFS - 1, valeur).parse().unwrap_or(valeur);
-    // `-0` n'a rien à faire à l'écran.
-    let arrondi = if arrondi == 0.0 { 0.0 } else { arrondi };
-    let absolu = arrondi.abs();
-    let texte = if absolu != 0.0 && !(1e-9..1e15).contains(&absolu) {
-        let brut = format!("{arrondi:e}");
-        // `{:e}` écrit `1.5e20` et `1e-10` : il suffit de changer le point.
-        brut
-    } else {
-        format!("{arrondi}")
-    };
-    texte.replace('.', ",")
+    formater_f64(valeur)
 }
 
 // ---------------------------------------------------------------------------
@@ -417,15 +85,61 @@ pub struct Dernier {
     pub reponse: Result<String, String>,
 }
 
-#[derive(Debug, Default)]
+/// Nombre de points d'une courbe, et nombre de courbes du graphique.
+pub const POINTS_TRACE: usize = 601;
+pub const COURBES_MAX: usize = 3;
+
+/// Une courbe : `y[i]` est la valeur en `xmin + i·(xmax−xmin)/(n−1)`.
+#[derive(Clone, PartialEq)]
+pub struct Courbe {
+    pub expression: String,
+    pub y: Vec<Option<f64>>,
+    pub erreur: Option<String>,
+}
+
+/// Le dernier tracé demandé — la page le reconnaît à `numero`.
+#[derive(Clone, PartialEq)]
+pub struct Trace {
+    pub numero: u64,
+    pub xmin: f64,
+    pub xmax: f64,
+    pub courbes: Vec<Courbe>,
+}
+
+/// ⚠️ SANS les points : `cef_calculatrice::push_state` formate `{c:?}` à chaque
+/// image pour savoir si l'état a changé.
+impl std::fmt::Debug for Trace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Trace#{}", self.numero)
+    }
+}
+
+#[derive(Debug)]
 pub struct Calculatrice {
+    /// Le tracé en cours (non enregistré : il se redemande à l'ouverture).
+    pub trace: Option<Trace>,
     /// Le plus récent en premier.
     pub historique: Vec<Entree>,
     pub angle: Angle,
     pub dernier: Option<Dernier>,
-    /// La valeur de `ans` — le dernier résultat RÉUSSI, de cette session ou,
-    /// au démarrage, le plus récent de l'historique.
-    pub ans: f64,
+    /// La valeur de `ans` — le dernier résultat RÉUSSI, à pleine précision.
+    pub ans: String,
+    pub reglages: Reglages,
+    pub definitions: Definitions,
+}
+
+impl Default for Calculatrice {
+    fn default() -> Self {
+        Calculatrice {
+            trace: None,
+            historique: Vec::new(),
+            angle: Angle::default(),
+            dernier: None,
+            ans: "0".into(),
+            reglages: Reglages::nouveau(),
+            definitions: Definitions::default(),
+        }
+    }
 }
 
 impl Calculatrice {
@@ -434,16 +148,8 @@ impl Calculatrice {
     pub fn calculer(&mut self, expression: &str) {
         let expression = expression.trim().to_string();
         let numero = self.dernier.as_ref().map_or(1, |d| d.numero + 1);
-        // ⭐ UNE CONVERSION (« 12 in en cm », voir `win32::conversion`) rend un
-        // résultat SUIVI DE SON UNITÉ : `ans` en prend la valeur, pas le texte,
-        // qui ne se relirait pas.
-        let (reponse, valeur) = match crate::win32::conversion::convertir(&expression, self.angle, self.ans) {
-            Some(Ok((valeur, texte))) => (Ok(texte), Some(valeur)),
-            Some(Err(e)) => (Err(e), None),
-            None => (evaluer(&expression, self.angle, self.ans).map(formater), None),
-        };
+        let reponse = self.evaluer_ligne(&expression);
         if let Ok(resultat) = &reponse {
-            self.ans = valeur.or_else(|| evaluer(resultat, self.angle, 0.0).ok()).unwrap_or(self.ans);
             let entree = Entree { expression: expression.clone(), resultat: resultat.clone() };
             if self.historique.first() != Some(&entree) {
                 self.historique.insert(0, entree);
@@ -451,6 +157,55 @@ impl Calculatrice {
             }
         }
         self.dernier = Some(Dernier { numero, expression, reponse });
+    }
+
+    fn evaluer_ligne(&mut self, expression: &str) -> Result<String, String> {
+        // ⭐ UNE CONVERSION (« 12 in en cm », voir `win32::conversion`) rend un
+        // résultat SUIVI DE SON UNITÉ : `ans` en prend la valeur, pas le texte.
+        let ans_f64 = evaluer_simple(&self.ans, self.angle, 0.0).unwrap_or(0.0);
+        if let Some(conversion) = crate::win32::conversion::convertir(expression, self.angle, ans_f64) {
+            let (valeur, texte) = conversion?;
+            self.ans = format!("{valeur:e}");
+            return Ok(texte);
+        }
+        let sortie = calculer_ligne(expression, self.angle, &self.ans, &self.reglages, &self.definitions)?;
+        match sortie.definition {
+            Some(Definition::Variable(nom, brut)) => {
+                self.definitions.variables.insert(nom, brut);
+                self.ans = sortie.brut;
+            }
+            Some(Definition::Fonction(nom, f)) => {
+                self.definitions.fonctions.insert(nom, f);
+            }
+            // Une FORMULE (`diff(x^2; x)`) n'a pas de valeur : `ans` ne bouge pas.
+            None if sortie.brut.is_empty() => {}
+            None => self.ans = sortie.brut,
+        }
+        Ok(sortie.affichage)
+    }
+
+    /// Échantillonne chaque expression sur `[xmin ; xmax]`. Une FORMULE
+    /// (`diff(x^2; x)`) est d'abord réduite, puis tracée.
+    pub fn tracer(&mut self, xmin: f64, xmax: f64, expressions: &[String]) {
+        let numero = self.trace.as_ref().map_or(1, |t| t.numero + 1);
+        let courbes = expressions
+            .iter()
+            .map(|e| e.trim())
+            .filter(|e| !e.is_empty())
+            .take(COURBES_MAX)
+            .map(|expression| {
+                let resolue = match formule_de(expression, self.angle, &self.definitions) {
+                    Some(formule) => formule,
+                    None => Ok(expression.to_string()),
+                };
+                let y = resolue.and_then(|e| echantillonner(&e, self.angle, &self.definitions, xmin, xmax, POINTS_TRACE));
+                match y {
+                    Ok(y) => Courbe { expression: expression.to_string(), y, erreur: None },
+                    Err(erreur) => Courbe { expression: expression.to_string(), y: Vec::new(), erreur: Some(erreur) },
+                }
+            })
+            .collect();
+        self.trace = Some(Trace { numero, xmin, xmax, courbes });
     }
 
     pub fn supprimer(&mut self, index: usize) {
@@ -462,11 +217,26 @@ impl Calculatrice {
     pub fn vider(&mut self) {
         self.historique.clear();
     }
+
+    pub fn regler_chiffres(&mut self, chiffres: usize) {
+        self.reglages.chiffres = borner_chiffres(chiffres);
+    }
+
+    pub fn oublier_variable(&mut self, nom: &str) {
+        self.definitions.variables.remove(nom);
+        self.definitions.fonctions.remove(nom);
+    }
+
+    /// Une variable rangée, écrite selon les réglages d'affichage.
+    pub fn afficher_variable(&self, brut: &str) -> String {
+        afficher_brut(brut, &self.reglages)
+    }
 }
 
 fn depuis_toml(texte: &str) -> Calculatrice {
     let Ok(table) = texte.parse::<toml::Table>() else { return Calculatrice::default() };
-    let angle = table.get("angle").and_then(|v| v.as_str()).and_then(Angle::depuis_nom).unwrap_or_default();
+    let texte_de = |cle: &str| table.get(cle).and_then(|v| v.as_str());
+    let angle = texte_de("angle").and_then(Angle::depuis_nom).unwrap_or_default();
     let historique: Vec<Entree> = table
         .get("historique")
         .and_then(|v| v.as_array())
@@ -483,14 +253,42 @@ fn depuis_toml(texte: &str) -> Calculatrice {
                 .collect()
         })
         .unwrap_or_default();
-    let ans = historique.first().and_then(|e| evaluer(&e.resultat, angle, 0.0).ok()).unwrap_or(0.0);
-    Calculatrice { historique, angle, dernier: None, ans }
+    let mut reglages = Reglages::nouveau();
+    if let Some(c) = table.get("chiffres").and_then(|v| v.as_integer()).and_then(|c| usize::try_from(c).ok()) {
+        reglages.chiffres = borner_chiffres(c);
+    }
+    reglages.notation = texte_de("notation").and_then(Notation::depuis_nom).unwrap_or_default();
+    reglages.base = texte_de("base").and_then(Base::depuis_nom).unwrap_or_default();
+    let mut definitions = Definitions::default();
+    if let Some(variables) = table.get("variables").and_then(|v| v.as_table()) {
+        for (nom, valeur) in variables {
+            if let Some(brut) = valeur.as_str() {
+                definitions.variables.insert(nom.clone(), brut.to_string());
+            }
+        }
+    }
+    if let Some(fonctions) = table.get("fonctions").and_then(|v| v.as_table()) {
+        for (nom, f) in fonctions {
+            let parametres = f.get("parametres").and_then(|p| p.as_str());
+            let corps = f.get("corps").and_then(|c| c.as_str());
+            if let (Some(parametres), Some(corps)) = (parametres, corps) {
+                let parametres = parametres.split(';').filter(|p| !p.is_empty()).map(str::to_string).collect();
+                definitions.fonctions.insert(nom.clone(), FonctionUtilisateur { parametres, corps: corps.to_string() });
+            }
+        }
+    }
+    let ans = texte_de("ans").unwrap_or("0").to_string();
+    Calculatrice { trace: None, historique, angle, dernier: None, ans, reglages, definitions }
 }
 
 fn vers_toml(c: &Calculatrice) -> String {
     use toml::Value;
     let mut table = toml::Table::new();
     table.insert("angle".into(), Value::String(c.angle.nom().into()));
+    table.insert("chiffres".into(), Value::Integer(c.reglages.chiffres as i64));
+    table.insert("notation".into(), Value::String(c.reglages.notation.nom().into()));
+    table.insert("base".into(), Value::String(c.reglages.base.nom().into()));
+    table.insert("ans".into(), Value::String(c.ans.clone()));
     let entrees = c
         .historique
         .iter()
@@ -502,6 +300,20 @@ fn vers_toml(c: &Calculatrice) -> String {
         })
         .collect();
     table.insert("historique".into(), Value::Array(entrees));
+    let variables = c.definitions.variables.iter().map(|(n, v)| (n.clone(), Value::String(v.clone()))).collect();
+    table.insert("variables".into(), Value::Table(variables));
+    let fonctions = c
+        .definitions
+        .fonctions
+        .iter()
+        .map(|(n, f)| {
+            let mut t = toml::Table::new();
+            t.insert("parametres".into(), Value::String(f.parametres.join(";")));
+            t.insert("corps".into(), Value::String(f.corps.clone()));
+            (n.clone(), Value::Table(t))
+        })
+        .collect();
+    table.insert("fonctions".into(), Value::Table(fonctions));
     toml::to_string(&table).unwrap_or_default()
 }
 
@@ -529,6 +341,12 @@ pub fn lire<R>(f: impl FnOnce(&Calculatrice) -> R) -> R {
     ETAT.with(|e| f(&e.borrow()))
 }
 
+/// Modifie l'état SANS l'enregistrer — le tracé change à chaque déplacement de
+/// la souris, et n'a rien à faire dans `calculatrice.toml`.
+pub fn modifier_sans_enregistrer<R>(f: impl FnOnce(&mut Calculatrice) -> R) -> R {
+    ETAT.with(|e| f(&mut e.borrow_mut()))
+}
+
 /// Modifie l'état PUIS l'enregistre — le seul chemin d'écriture.
 pub fn modifier<R>(f: impl FnOnce(&mut Calculatrice) -> R) -> R {
     ETAT.with(|e| {
@@ -544,7 +362,13 @@ mod tests {
     use super::*;
 
     fn calc(texte: &str) -> Result<String, String> {
-        evaluer(texte, Angle::Degres, 0.0).map(formater)
+        let mut c = Calculatrice::default();
+        c.evaluer_ligne(texte)
+    }
+
+    fn calc_rad(texte: &str) -> Result<String, String> {
+        let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
+        c.evaluer_ligne(texte)
     }
 
     #[test]
@@ -559,9 +383,18 @@ mod tests {
     #[test]
     fn la_virgule_et_le_point_sont_decimaux_et_l_affichage_rend_la_virgule() {
         assert_eq!(calc("1,5+1.25"), Ok("2,75".into()));
-        assert_eq!(calc("0,1+0,2"), Ok("0,3".into()), "l'arrondi efface l'erreur des flottants");
+        assert_eq!(calc("0,1+0,2"), Ok("0,3".into()), "l'arrondi efface l'erreur binaire");
         assert_eq!(calc(",5*2"), Ok("1".into()));
         assert!(calc("1,2,3").is_err());
+    }
+
+    #[test]
+    fn la_haute_precision_donne_vingt_chiffres() {
+        assert_eq!(calc("1/3"), Ok("0,33333333333333333333".into()));
+        assert_eq!(calc("√2"), Ok("1,4142135623730950488".into()));
+        assert_eq!(calc("2^100"), Ok("1,2676506002282294015e30".into()));
+        assert_eq!(calc("2^40"), Ok("1099511627776".into()), "un entier court reste exact");
+        assert_eq!(calc("π"), Ok("3,1415926535897932385".into()));
     }
 
     #[test]
@@ -584,36 +417,41 @@ mod tests {
 
     #[test]
     fn multiplication_implicite_constantes_et_fonctions() {
-        assert_eq!(calc("2π"), Ok(formater(2.0 * std::f64::consts::PI)));
+        assert_eq!(calc("2π"), Ok("6,2831853071795864769".into()));
         assert_eq!(calc("3(1+1)"), Ok("6".into()));
         assert_eq!(calc("(1+1)(2+2)"), Ok("8".into()));
         assert_eq!(calc("sin(30)"), Ok("0,5".into()), "degrés par défaut");
         assert_eq!(calc("2 cos 60"), Ok("1".into()));
         assert_eq!(calc("sin 180"), Ok("0".into()));
         assert_eq!(calc("sin -30"), Ok("-0,5".into()), "un signe en tête appartient à l'argument");
-        assert_eq!(evaluer("sin(pi)", Angle::Radians, 0.0).map(formater), Ok("0".into()));
+        assert_eq!(calc_rad("sin(pi)"), Ok("0".into()));
         assert_eq!(calc("log(1000)+ln(e)"), Ok("4".into()));
         assert_eq!(calc("abs(-3)"), Ok("3".into()));
         assert_eq!(calc("acos(0)"), Ok("90".into()));
-        assert_eq!(evaluer("sin(pi/2)", Angle::Radians, 0.0).map(formater), Ok("1".into()));
+        assert_eq!(calc_rad("sin(pi/2)"), Ok("1".into()));
+        assert_eq!(calc("sin(30)^2"), Ok("0,25".into()), "la parenthèse ferme l'appel");
     }
 
     #[test]
     fn un_exposant_se_distingue_de_la_constante_e() {
         assert_eq!(calc("1,5e3"), Ok("1500".into()));
         assert_eq!(calc("2e-3"), Ok("0,002".into()));
-        assert_eq!(calc("2e"), Ok(formater(2.0 * std::f64::consts::E)));
+        assert_eq!(calc("2e"), Ok("5,4365636569180904707".into()));
     }
 
     #[test]
-    fn ans_vaut_le_dernier_resultat() {
-        assert_eq!(evaluer("ans*2", Angle::Degres, 21.0), Ok(42.0));
+    fn ans_vaut_le_dernier_resultat_a_pleine_precision() {
+        let mut c = Calculatrice::default();
+        c.calculer("1/3");
+        c.calculer("ans*3");
+        assert_eq!(c.historique[0].resultat, "1", "ans garde plus de chiffres que l'affichage");
     }
 
     #[test]
     fn une_parenthese_ouverte_en_fin_est_fermee_d_office() {
         assert_eq!(calc("2*(3+4"), Ok("14".into()));
         assert_eq!(calc("√(2+2"), Ok("2".into()));
+        assert_eq!(calc("max(1;5;3"), Ok("5".into()));
     }
 
     #[test]
@@ -623,16 +461,206 @@ mod tests {
         assert_eq!(calc("ln(0)"), Err("logarithme d'un nombre ≤ 0".into()));
         assert_eq!(calc("tan(90)"), Err("tangente non définie".into()));
         assert_eq!(calc("2,5!"), Err("factorielle d'un entier positif seulement".into()));
-        assert_eq!(calc("171!"), Err("nombre trop grand".into()));
+        assert_eq!(calc("10001!"), Err("nombre trop grand".into()));
         assert_eq!(calc("2+"), Err("expression incomplète".into()));
         assert_eq!(calc("2)"), Err("parenthèse fermante en trop".into()));
         assert_eq!(calc(""), Err("expression vide".into()));
         assert_eq!(calc("2$3"), Err("caractère inattendu : « $ »".into()));
         assert_eq!(calc("truc(2)"), Err("nom inconnu : « truc »".into()));
+        assert_eq!(calc("gcd(1;2;"), Err("expression incomplète".into()), "un argument manque après le « ; »");
+        assert!(calc("sin(1;2)").is_err());
     }
 
     #[test]
-    fn le_format_se_relit_tel_quel() {
+    fn les_fonctions_a_plusieurs_arguments_se_separent_par_point_virgule() {
+        assert_eq!(calc("gcd(12;18)"), Ok("6".into()));
+        assert_eq!(calc("round(3,14159;2)"), Ok("3,14".into()), "la virgule reste décimale");
+        assert_eq!(calc("average(1;2;3;4)"), Ok("2,5".into()));
+        assert_eq!(calc("2*max(3;4)+1"), Ok("9".into()));
+        assert_eq!(calc("binomial(5;2)"), Ok("10".into()));
+    }
+
+    #[test]
+    fn les_bases_et_les_operations_sur_les_bits() {
+        assert_eq!(calc("0xFF"), Ok("255".into()));
+        assert_eq!(calc("0b1010+0o17"), Ok("25".into()));
+        assert_eq!(calc("12 and 10"), Ok("8".into()));
+        assert_eq!(calc("12 | 3"), Ok("15".into()));
+        assert_eq!(calc("5 xor 1"), Ok("4".into()));
+        assert_eq!(calc("1 << 4"), Ok("16".into()));
+        assert_eq!(calc("256 shr 4"), Ok("16".into()));
+        assert_eq!(calc("17 mod 5"), Ok("2".into()));
+        assert_eq!(calc("1+2 and 3"), Ok("3".into()), "les bits passent APRÈS l'addition");
+        assert!(calc("1,5 and 1").is_err());
+    }
+
+    #[test]
+    fn l_affichage_en_base_et_en_notation() {
+        let mut c = Calculatrice::default();
+        c.reglages.base = Base::Hexa;
+        assert_eq!(c.evaluer_ligne("255"), Ok("0xFF".into()));
+        assert_eq!(c.evaluer_ligne("0xFF+1"), Ok("0x100".into()), "un résultat affiché se relit");
+        c.reglages.base = Base::Decimale;
+        c.reglages.notation = Notation::Scientifique;
+        assert_eq!(c.evaluer_ligne("12345"), Ok("1,2345e4".into()));
+        c.reglages.notation = Notation::Ingenieur;
+        assert_eq!(c.evaluer_ligne("12345"), Ok("12,345e3".into()));
+        c.reglages.notation = Notation::Auto;
+        c.regler_chiffres(5);
+        assert_eq!(c.evaluer_ligne("1/3"), Ok("0,333333".into()), "6 chiffres au minimum");
+    }
+
+    #[test]
+    fn les_variables_et_les_fonctions_de_l_utilisateur() {
+        let mut c = Calculatrice::default();
+        assert_eq!(c.evaluer_ligne("x = 5"), Ok("5".into()));
+        assert_eq!(c.evaluer_ligne("x^2+1"), Ok("26".into()));
+        assert_eq!(c.evaluer_ligne("f(a) = a^2 + x"), Ok("f(a) = a^2 + x".into()));
+        assert_eq!(c.evaluer_ligne("f(3)"), Ok("14".into()));
+        assert_eq!(c.evaluer_ligne("g(a;b) = f(a)*b"), Ok("g(a ; b) = f(a)*b".into()));
+        assert_eq!(c.evaluer_ligne("g(2;10)"), Ok("90".into()));
+        assert!(c.evaluer_ligne("f(1;2)").is_err(), "mauvais nombre d'arguments");
+        assert!(c.evaluer_ligne("sin = 3").is_err());
+        assert!(c.evaluer_ligne("pi = 3").is_err());
+        assert!(c.evaluer_ligne("f = 3").is_err(), "f est déjà une fonction");
+        assert_eq!(c.evaluer_ligne("r(n) = r(n)"), Ok("r(n) = r(n)".into()));
+        assert_eq!(c.evaluer_ligne("r(1)"), Err("« r » s'appelle sans fin".into()));
+        c.oublier_variable("x");
+        assert_eq!(c.evaluer_ligne("x"), Err("nom inconnu : « x »".into()));
+    }
+
+    #[test]
+    fn les_constantes_scientifiques() {
+        assert_eq!(calc("lumiere"), Ok("299792458".into()));
+        assert_eq!(calc("phi"), Ok("1,6180339887498948482".into()));
+        assert_eq!(calc("avogadro*2"), Ok("1,204428152e24".into()));
+    }
+
+    #[test]
+    fn grades_et_tours() {
+        let mut c = Calculatrice { angle: Angle::Grades, ..Default::default() };
+        assert_eq!(c.evaluer_ligne("sin(100)"), Ok("1".into()));
+        c.angle = Angle::Tours;
+        assert_eq!(c.evaluer_ligne("cos(0,5)"), Ok("-1".into()));
+        assert_eq!(c.evaluer_ligne("asin(1)"), Ok("0,25".into()));
+    }
+
+    #[test]
+    fn les_nombres_complexes() {
+        assert_eq!(calc("3+4j"), Ok("3+4j".into()));
+        assert_eq!(calc("(3+4j)*(1-2j)"), Ok("11-2j".into()));
+        assert_eq!(calc("(3+4j)/(1-2j)"), Ok("-1+2j".into()));
+        assert_eq!(calc("j^2"), Ok("-1".into()));
+        assert_eq!(calc("2i"), Ok("2j".into()), "i et j sont la même unité");
+        assert_eq!(calc("abs(3+4j)"), Ok("5".into()));
+        assert_eq!(calc("re(3+4j)+im(3+4j)"), Ok("7".into()));
+        assert_eq!(calc("conj(3+4j)"), Ok("3-4j".into()));
+        assert_eq!(calc("sqrt(-4+0j)"), Ok("2j".into()));
+        assert_eq!(calc("sqrt(-4)"), Err("racine d'un nombre négatif".into()), "un calcul réel reste réel");
+        assert_eq!(calc("(1+j)^8"), Ok("16".into()));
+        assert_eq!(calc("exp(j*π)"), Ok("-1".into()), "Euler");
+        assert_eq!(calc("arg(j)"), Ok("90".into()));
+        assert!(calc("gcd(3+j;2)").is_err());
+        assert!(calc("5! + j!").is_err());
+        assert!(calc("(3+j) and 1").is_err());
+    }
+
+    #[test]
+    fn un_complexe_se_garde_dans_ans_et_les_variables() {
+        let mut c = Calculatrice::default();
+        c.calculer("z = 1/3+2j");
+        assert_eq!(c.evaluer_ligne("z*3"), Ok("1+6j".into()));
+        c.calculer("z");
+        c.calculer("ans*j");
+        assert_eq!(c.historique[0].resultat, "-2+0,33333333333333333333j", "ans garde la pleine précision d'un complexe");
+        let relu = depuis_toml(&vers_toml(&c));
+        assert_eq!(relu.definitions, c.definitions);
+        assert!(evaluer("1+j", Angle::Degres, 0.0).is_err(), "les appelants en f64 refusent un complexe");
+        assert!(calc("j = 3").is_err(), "j est réservé");
+    }
+
+    #[test]
+    fn derivee_et_integrale_numeriques() {
+        assert_eq!(calc("diff(x^2; x; 3)"), Ok("6".into()));
+        assert_eq!(calc("derive(x^3 + 2x; x; 2)"), Ok("14".into()));
+        assert_eq!(calc("diff(exp(x); x; 1)"), Ok("2,7182818284590452354".into()));
+        assert_eq!(calc("diff(sin(x); x; 0)"), Ok("0,017453292519943295769".into()), "en degrés, d/dx sin(x°) = π/180");
+        assert_eq!(calc_rad("diff(sin(x); x; 0)"), Ok("1".into()));
+        assert_eq!(calc("integral(x^2; x; 0; 3)"), Ok("9".into()));
+        assert_eq!(calc_rad("integral(sin(x); x; 0; π)"), Ok("2".into()));
+        assert_eq!(calc("integrale(1/x; x; 1; e)"), Ok("1".into()));
+        assert_eq!(calc("integral(x; x; 3; 0)"), Ok("-4,5".into()));
+        assert_eq!(calc("2*integral(x; x; 0; 2)+1"), Ok("5".into()));
+        assert_eq!(calc("integral(integral(x*y; y; 0; 2); x; 0; 3)"), Ok("9".into()), "intégrale double");
+        assert!(calc("integral(1/x; x; 0; 1)").is_err());
+        assert!(calc("diff(x^2; 3; 3)").is_err(), "le deuxième argument est un nom");
+        assert!(calc("1+diff(x^2; x)").is_err(), "une formule ne se mêle pas à un calcul");
+        assert!(calc("diff(x^2)").is_err());
+    }
+
+    #[test]
+    fn la_derivee_utilise_les_fonctions_et_variables_de_l_utilisateur() {
+        let mut c = Calculatrice::default();
+        c.calculer("a = 5");
+        c.calculer("f(t) = a*t^2");
+        assert_eq!(c.evaluer_ligne("diff(f(x); x; 3)"), Ok("30".into()));
+        assert_eq!(c.evaluer_ligne("g(m) = diff(m^3; m; 2)"), Ok("g(m) = diff(m^3; m; 2)".into()));
+        assert_eq!(c.evaluer_ligne("g(0)"), Ok("12".into()));
+        assert_eq!(c.evaluer_ligne("h(k) = integral(k*x; x; 0; 2)"), Ok("h(k) = integral(k*x; x; 0; 2)".into()));
+        assert_eq!(c.evaluer_ligne("h(5)"), Ok("10".into()), "un paramètre reste visible dans l'intégrale");
+    }
+
+    #[test]
+    fn le_calcul_symbolique_rend_une_formule_et_laisse_ans_en_paix() {
+        let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
+        c.calculer("6*7");
+        assert_eq!(c.evaluer_ligne("diff(x^2; x)"), Ok("2x".into()));
+        assert_eq!(c.evaluer_ligne("derive(sin(x)*x; x)"), Ok("x*cos(x) + sin(x)".into()));
+        assert_eq!(c.evaluer_ligne("integral(3x^2; x)"), Ok("x^3".into()));
+        assert_eq!(c.evaluer_ligne("integrale(1/x; x)"), Ok("ln(abs(x))".into()));
+        assert_eq!(c.evaluer_ligne("ans"), Ok("42".into()), "une formule ne remplace pas ans");
+        assert_eq!(c.evaluer_ligne("diff(x^2; x; 3)"), Ok("6".into()), "trois arguments : la valeur en un point");
+        assert!(c.evaluer_ligne("diff(sin(x)/x; 3; 1)").is_err());
+        assert!(c.evaluer_ligne("integral(sin(x)/x; x)").is_err());
+        assert!(c.evaluer_ligne("diff(x^2; 2)").is_err(), "le deuxième argument est un nom");
+        assert!(c.evaluer_ligne("2*diff(x^2; x)").is_err(), "une formule est seule sur sa ligne");
+    }
+
+    #[test]
+    fn le_trace_echantillonne_les_courbes() {
+        let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
+        c.calculer("f(t) = t^2 + 1");
+        c.tracer(-2.0, 2.0, &["x^2".into(), "1/x".into(), "f(x)".into(), "  ".into(), "sin(x)".into()]);
+        let t = c.trace.as_ref().unwrap();
+        assert_eq!((t.numero, t.courbes.len()), (1, 3), "les vides sont ignorés, trois courbes au plus");
+        let y = |k: usize, i: usize| t.courbes[k].y[i];
+        assert_eq!(y(0, 0), Some(4.0));
+        assert_eq!(y(0, 300), Some(0.0));
+        assert_eq!(y(1, 300), None, "1/x n'est pas défini en 0");
+        assert!(y(1, 301).is_some_and(|v| v > 100.0));
+        assert_eq!(y(2, 600), Some(5.0), "une fonction de l'utilisateur se trace");
+        assert_eq!(t.courbes[0].y.len(), POINTS_TRACE);
+        c.tracer(0.0, 1.0, &["truc(x)".into()]);
+        let t = c.trace.as_ref().unwrap();
+        assert_eq!(t.numero, 2);
+        assert_eq!(t.courbes[0].erreur.as_deref(), Some("nom inconnu : « truc »"));
+        c.tracer(0.0, 1.0, &["x+j".into()]);
+        assert!(c.trace.as_ref().unwrap().courbes[0].erreur.is_some(), "un complexe ne se trace pas");
+    }
+
+    #[test]
+    fn une_formule_se_trace_apres_reduction() {
+        let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
+        c.tracer(0.0, 3.0, &["diff(x^2; x)".into(), "integral(x; x)".into()]);
+        let t = c.trace.as_ref().unwrap();
+        assert_eq!(t.courbes[0].y[POINTS_TRACE - 1], Some(6.0), "d/dx x² = 2x vaut 6 en 3");
+        assert_eq!(t.courbes[1].y[POINTS_TRACE - 1], Some(4.5), "∫x = x²/2 vaut 4,5 en 3");
+        assert_eq!(c.historique.len(), 0, "le tracé n'écrit pas dans l'historique");
+        assert_eq!(format!("{:?}", c.trace.as_ref().unwrap()), "Trace#1", "le Debug ne liste pas les points");
+    }
+
+    #[test]
+    fn le_format_f64_se_relit_tel_quel() {
         for valeur in [0.0, -0.0, 1.0 / 3.0, -2.5, 1e20, 1.5e-12, 123_456_789.125, 1e15] {
             let texte = formater(valeur);
             let relu = evaluer(&texte, Angle::Degres, 0.0).unwrap();
@@ -642,6 +670,7 @@ mod tests {
         assert_eq!(formater(1e20), "1e20");
         assert_eq!(formater(1.5e-12), "1,5e-12");
         assert_eq!(formater(1.0 / 3.0), "0,333333333333");
+        assert_eq!(evaluer("ans*2", Angle::Degres, 21.0), Ok(42.0));
     }
 
     #[test]
@@ -681,12 +710,20 @@ mod tests {
     #[test]
     fn le_toml_fait_l_aller_retour() {
         let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
+        c.regler_chiffres(30);
+        c.reglages.notation = Notation::Ingenieur;
+        c.reglages.base = Base::Hexa;
+        c.calculer("v = 1/3");
+        c.calculer("h(t) = t*v");
         c.calculer("6*7");
-        c.calculer("1+1");
         let relu = depuis_toml(&vers_toml(&c));
         assert_eq!(relu.historique, c.historique);
         assert_eq!(relu.angle, Angle::Radians);
-        assert_eq!(relu.ans, 2.0, "ans repart du plus récent");
+        assert_eq!(relu.reglages.chiffres, 30);
+        assert_eq!(relu.reglages.notation, Notation::Ingenieur);
+        assert_eq!(relu.reglages.base, Base::Hexa);
+        assert_eq!(relu.definitions, c.definitions);
+        assert_eq!(relu.ans, c.ans);
         assert!(depuis_toml("n'importe quoi").historique.is_empty());
     }
 }
