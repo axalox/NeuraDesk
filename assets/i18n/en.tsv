@@ -4781,3 +4781,7 @@ Recentrer	Reset
 f(x), par exemple x^2	f(x), for example x^2
 autre courbe	another curve
 Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)	Wheel: zoom · drag: pan · “diff(x^2; x)” can be plotted too · defined functions: f(x)
+Calcul	Calculator
+Le calcul et son historique	The calculation and its history
+Tracer des fonctions	Plot functions
+Glisser pour agrandir ou réduire la zone de dessin	Drag to enlarge or shrink the drawing area

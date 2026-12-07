@@ -10,7 +10,7 @@
       chiffres: 6..100, notation: "auto" | "sci" | "ing",
       base: "dec" | "hex" | "oct" | "bin",
       angle: "deg" | "rad" | "grad" | "turn",
-      trace: { numero, xmin, xmax, courbes: [{ expression, y: [nombre | null], erreur }] } | null,
+      trace: { numero, xmin, xmax, courbes: [{ expression, x: [nombre], y: [nombre | null], poles: [indice], erreur }] } | null,
       dernier: { numero, expression, resultat, erreur } | null,
       contentScale }
 
@@ -96,9 +96,24 @@
   .def .texte { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; text-align: left; padding: 1px 4px; }
   .def .suppr { background: none; opacity: calc(.5 * max(1, var(--popup-alpha, 1))); padding: 2px 6px; }
   .def .suppr:hover { background: none; opacity: 1; }
-  #graphique { margin-bottom: 14px; }
-  #toile { display: block; width: 100%; height: 280px; border-radius: var(--nd-rayon-controle); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1))); touch-action: none; cursor: grab; }
+  /* ---- LES ONGLETS ---- */
+  #onglets { display: flex; gap: 4px; margin-left: 18px; flex: 1 1 auto; }
+  #onglets button { background: none; border-radius: var(--nd-rayon-controle); padding: 5px 14px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); }
+  #onglets button:hover { background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  #onglets button.actif { background: rgb(var(--popup-accent-solid-rgb)); opacity: 1; }
+
+  /* ---- L'ONGLET COURBES : la zone de dessin prend la hauteur libre, le séparateur la change ---- */
+  #vue-courbes { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; height: calc(100vh / var(--text-scale) - 64px); min-height: 360px; }
+  #vue-courbes.cache { display: none; }
+  #zone-toile { flex: 1 1 auto; min-height: 140px; position: relative; }
+  #zone-toile.fixe { flex: 0 0 auto; }
+  #toile { display: block; width: 100%; height: 100%; border-radius: var(--nd-rayon-controle); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1))); touch-action: none; cursor: grab; }
   #toile.saisie { cursor: grabbing; }
+  #separateur { flex: 0 0 auto; height: 14px; margin-top: -4px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; touch-action: none; border-radius: var(--nd-rayon-controle); }
+  #separateur::before { content: ""; width: 64px; height: 4px; border-radius: 2px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.35 * var(--popup-fond-alpha, 1))); }
+  #separateur:hover::before, #separateur.saisie::before { background: rgb(var(--popup-accent-solid-rgb)); }
+  #graph-champs { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  #graph-champs .courbe-champ { flex: 1 1 calc(33% - 14px); min-width: 180px; margin-bottom: 0; }
   .courbe-champ { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .courbe-champ .pastille { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
   .courbe-champ input { flex: 1 1 auto; min-width: 0; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1))); color: inherit; border: none; border-radius: var(--nd-rayon-controle); padding: 5px 8px; font: inherit; }
@@ -149,6 +164,10 @@
 <body>
 <header>
   <h1>Calculatrice</h1>
+  <div id="onglets">
+    <button id="onglet-calcul" class="actif" title="Le calcul et son historique">Calcul</button>
+    <button id="onglet-courbes" title="Tracer des fonctions">Courbes</button>
+  </div>
   <button class="close-btn" onclick="go('close')" title="Fermer (Échap sur un champ vide)"><span class="ico ico-x"></span></button>
 </header>
 
@@ -166,7 +185,6 @@
       <button id="angle-turn" title="Angles en tours">TOUR</button>
       <span class="pousse"></span>
       <button id="plus-bouton" title="Plus de fonctions, de constantes et de bases">f(x)</button>
-      <button id="graph-bouton" title="Tracer des courbes">y(x)</button>
     </div>
     <div id="options" class="cache">
       <div class="ligne cassable">
@@ -192,15 +210,6 @@
   </section>
 
   <section id="cote">
-    <div id="graphique" class="cache">
-      <div class="ligne">
-        <h2 class="pousse" style="margin: 0">Courbes</h2>
-        <button id="graph-reset" title="Recentrer la vue">Recentrer</button>
-      </div>
-      <div id="graph-champs"></div>
-      <canvas id="toile"></canvas>
-      <div class="aide">Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)</div>
-    </div>
     <div class="ligne">
       <h2 class="pousse" style="margin: 0">Historique</h2>
       <button id="vider" onclick="go('historique-vider')" title="Effacer tout l'historique">Effacer</button>
@@ -208,6 +217,21 @@
     <div id="historique"></div>
     <div id="definitions"></div>
   </section>
+</main>
+
+<main id="vue-courbes" class="cache">
+  <div class="ligne cassable" style="margin-bottom: 0">
+    <button id="g-angle-deg" title="Angles en degrés">DEG</button>
+    <button id="g-angle-rad" title="Angles en radians">RAD</button>
+    <button id="g-angle-grad" title="Angles en grades (400 pour un tour)">GRAD</button>
+    <button id="g-angle-turn" title="Angles en tours">TOUR</button>
+    <span class="pousse"></span>
+    <button id="graph-reset" title="Recentrer la vue">Recentrer</button>
+  </div>
+  <div id="graph-champs"></div>
+  <div id="zone-toile"><canvas id="toile"></canvas></div>
+  <div id="separateur" title="Glisser pour agrandir ou réduire la zone de dessin"></div>
+  <div class="aide" style="margin-top: 0">Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)</div>
 </main>
 
 <script>
@@ -356,15 +380,25 @@
   // ---- LES COURBES ----
   // Rust échantillonne (`tracer`) ; la page ne fait que DESSINER ce qu'elle reçoit
   // et redemande quand la fenêtre de x change. ⚠️ Un `go("tracer", …)` LITTÉRAL.
-  const graphique = document.getElementById("graphique");
+  const vueCalcul = document.querySelector("main:not(#vue-courbes)");
+  const vueCourbes = document.getElementById("vue-courbes");
+  const zoneToile = document.getElementById("zone-toile");
+  const separateur = document.getElementById("separateur");
   const toile = document.getElementById("toile");
   const champsGraph = document.getElementById("graph-champs");
-  const VUE_DEFAUT = { xmin: -10, xmax: 10, ymin: -6, ymax: 6 };
-  const vue = { ...VUE_DEFAUT };
+  // La fenêtre par défaut suit l'UNITÉ D'ANGLE : en degrés, sin(x) sur [−10 ; 10] est une droite.
+  const DEMI_LARGEUR = { deg: 360, rad: 7, grad: 400, turn: 2 };
+  function vueParDefaut() {
+    const l = DEMI_LARGEUR[state.angle] || 10;
+    return { xmin: -l, xmax: l, ymin: -6, ymax: 6 };
+  }
+  const vue = { xmin: -10, xmax: 10, ymin: -6, ymax: 6 };
+  const onCourbes = () => !vueCourbes.classList.contains("cache");
   let ajusterY = true;
   let trace = null;
   let minuteur = null;
-  const CHAMPS_DEFAUT = ["sin(x)", "", ""];
+  let champsUtilises = [];
+  const CHAMPS_DEFAUT = ["sin(x)", "", "", "", "", ""];
   const entrees = CHAMPS_DEFAUT.map((valeur, i) => {
     const input = el("input", { type: "text", spellcheck: "false", placeholder: i === 0 ? "f(x), par exemple x^2" : "autre courbe" });
     input.value = valeur;
@@ -383,13 +417,15 @@
     const style = getComputedStyle(document.documentElement);
     const lire = (nom, defaut) => (style.getPropertyValue(nom).trim() || defaut);
     const accent = lire("--popup-accent-solid-rgb", "120, 160, 255");
-    return { fg: lire("--popup-fg-rgb", "255, 255, 255"), courbes: [`rgb(${accent})`, "#ffb347", "#6ee7a0"] };
+    return { fg: lire("--popup-fg-rgb", "255, 255, 255"), courbes: [`rgb(${accent})`, "#ffb347", "#6ee7a0", "#f0709a", "#b48cf5", "#e8e06a"] };
   }
 
   function demanderTrace(delai) {
     clearTimeout(minuteur);
     minuteur = setTimeout(() => {
-      const expressions = entrees.map((e) => e.input.value.trim()).filter(Boolean);
+      champsUtilises = [];
+      const expressions = [];
+      entrees.forEach((e, k) => { const v = e.input.value.trim(); if (v) { champsUtilises.push(k); expressions.push(v); } });
       if (!expressions.length) { trace = null; dessiner(); return; }
       go("tracer", String(vue.xmin), String(vue.xmax), ...expressions);
     }, delai);
@@ -410,7 +446,7 @@
   }
 
   function dessiner() {
-    if (graphique.classList.contains("cache")) return;
+    if (!onCourbes()) return;
     const W = toile.clientWidth;
     const H = toile.clientHeight;
     if (!W || !H) return;
@@ -436,17 +472,17 @@
       const px = Math.round(sx(x)) + 0.5;
       c.strokeStyle = `rgba(${fg}, 0.10)`;
       c.beginPath(); c.moveTo(px, 0); c.lineTo(px, H); c.stroke();
-      if (Math.abs(x) > pasX / 2) {
+      if (Math.abs(x) > pasX / 2 && px > 18 && px < W - 18) {
         c.fillStyle = `rgba(${fg}, 0.6)`;
         c.textAlign = "center";
-        c.fillText(nombreCourt(x), px, Math.min(axeX + 13, H - 3));
+        c.fillText(nombreCourt(x), px, axeX + 13 > H - 3 ? axeX - 5 : axeX + 13);
       }
     }
     for (let y = Math.ceil(vue.ymin / pasY) * pasY; y <= vue.ymax; y += pasY) {
       const py = Math.round(sy(y)) + 0.5;
       c.strokeStyle = `rgba(${fg}, 0.10)`;
       c.beginPath(); c.moveTo(0, py); c.lineTo(W, py); c.stroke();
-      if (Math.abs(y) > pasY / 2) {
+      if (Math.abs(y) > pasY / 2 && py > 12 && py < H - 4) {
         c.fillStyle = `rgba(${fg}, 0.6)`;
         c.textAlign = axeY > W - 40 ? "right" : "left";
         c.fillText(nombreCourt(y), axeY > W - 40 ? axeY - 4 : axeY + 4, py - 3);
@@ -462,20 +498,37 @@
     trace.courbes.forEach((courbe, k) => {
       const n = courbe.y.length;
       if (n < 2) return;
-      c.strokeStyle = courbes[k % courbes.length];
+      c.strokeStyle = courbes[(champsUtilises[k] ?? k) % courbes.length];
       c.beginPath();
+      // Les ASYMPTOTES (tan, 1/x) viennent de Rust (`poles`, repérés par bisection : un vrai pôle,
+      // pas une pente raide ni un zéro) : la branche file jusqu'au bord, la suivante en repart.
+      const poles = new Set(courbe.poles || []);
+      const BORD = 6;
       let stylo = false;
-      let precedent = 0;
+      let yAvant = 0;
+      let pxAvant = 0;
+      let pendantPole = false;
       for (let i = 0; i < n; i++) {
         const y = courbe.y[i];
-        if (y === null) { stylo = false; continue; }
-        const px = sx(trace.xmin + ((trace.xmax - trace.xmin) * i) / (n - 1));
-        const py = Math.max(-1e5, Math.min(1e5, sy(y)));
-        // Un saut de plus de deux hauteurs d'un point au suivant est une asymptote : on ne relie pas.
-        if (stylo && Math.abs(py - precedent) > H * 2) stylo = false;
-        if (stylo) c.lineTo(px, py); else c.moveTo(px, py);
+        if (y === null) { if (!poles.has(i - 1)) { stylo = false; } else { pendantPole = true; } continue; }
+        const px = sx(courbe.x[i]);
+        const py = Math.max(-BORD * 4, Math.min(H + BORD * 4, sy(y)));
+        if (stylo && (poles.has(i - 1) || (pendantPole && poles.has(i - 2)))) {
+          // Le signe de y avant le pôle donne le bord vers lequel la branche s'enfuit.
+          const monte = yAvant > 0;
+          const milieu = (pxAvant + px) / 2;
+          c.lineTo(milieu, monte ? -BORD : H + BORD);
+          c.moveTo(milieu, monte ? H + BORD : -BORD);
+          c.lineTo(px, py);
+        } else if (stylo) {
+          c.lineTo(px, py);
+        } else {
+          c.moveTo(px, py);
+        }
+        pendantPole = false;
         stylo = true;
-        precedent = py;
+        pxAvant = px;
+        yAvant = y;
       }
       c.stroke();
     });
@@ -484,13 +537,22 @@
   // L'échelle verticale s'ajuste sur les valeurs reçues (les 3 % extrêmes écartés :
   // `1/x` ne doit pas écraser le reste).
   function ajusterEchelleY() {
-    const valeurs = [];
-    for (const courbe of trace.courbes) for (const y of courbe.y) if (y !== null) valeurs.push(y);
-    if (!valeurs.length) return;
-    valeurs.sort((a, b) => a - b);
-    let bas = valeurs[Math.floor(valeurs.length * 0.03)];
-    let haut = valeurs[Math.ceil(valeurs.length * 0.97) - 1];
-    if (!(haut > bas)) { bas -= 1; haut += 1; }
+    // Un intervalle par courbe (3 % extrêmes écartés), puis l'union de ceux qui ne sont pas
+    // 20 fois plus étendus que l'étendue MÉDIANE : `x^2/50` ne doit pas écraser `sin(x)`.
+    const intervalles = [];
+    for (const courbe of trace.courbes) {
+      const v = courbe.y.filter((y) => y !== null).sort((a, b) => a - b);
+      if (!v.length) continue;
+      const bas = v[Math.floor(v.length * 0.03)];
+      const haut = v[Math.ceil(v.length * 0.97) - 1];
+      intervalles.push([bas, haut > bas ? haut : bas + 1]);
+    }
+    if (!intervalles.length) return;
+    const etendues = intervalles.map(([b, h]) => h - b).sort((a, b) => a - b);
+    const mediane = etendues[Math.floor(etendues.length / 2)];
+    const retenus = intervalles.filter(([b, h]) => h - b <= mediane * 20);
+    let bas = Math.min(...retenus.map(([b]) => b));
+    let haut = Math.max(...retenus.map(([, h]) => h));
     const marge = (haut - bas) * 0.15;
     vue.ymin = bas - marge;
     vue.ymax = haut + marge;
@@ -498,10 +560,11 @@
 
   function appliquerTrace(t) {
     trace = t;
+    entrees.forEach((e) => { e.erreur.textContent = ""; });
     t.courbes.forEach((courbe, k) => {
-      if (entrees[k]) entrees[k].erreur.textContent = courbe.erreur || "";
+      const champ = entrees[champsUtilises[k]];
+      if (champ) champ.erreur.textContent = courbe.erreur || "";
     });
-    entrees.forEach((e, k) => { if (k >= t.courbes.length) e.erreur.textContent = ""; });
     if (ajusterY) { ajusterEchelleY(); ajusterY = false; }
     dessiner();
   }
@@ -545,6 +608,13 @@
     const facteur = Math.exp(Math.max(-200, Math.min(200, e.deltaY)) * 0.0015);
     const x = vue.xmin + (px / toile.clientWidth) * (vue.xmax - vue.xmin);
     const y = vue.ymax - (py / toile.clientHeight) * (vue.ymax - vue.ymin);
+    // Bornes du zoom : au-delà de ~10 fois la fenêtre par défaut, 601 points échantillonnent
+    // une courbe périodique en bouillie (tan(x) sur ±100000°) ; en deçà, les flottants s'écrasent.
+    const largeurDefaut = vueParDefaut().xmax * 2;
+    const largeur = (vue.xmax - vue.xmin) * facteur;
+    if (largeur > largeurDefaut * 10 || largeur < largeurDefaut * 1e-9) return;
+    const hauteur = (vue.ymax - vue.ymin) * facteur;
+    if (hauteur > 1e9 || hauteur < 1e-12) return;
     vue.xmin = x - (x - vue.xmin) * facteur; vue.xmax = x + (vue.xmax - x) * facteur;
     vue.ymin = y - (y - vue.ymin) * facteur; vue.ymax = y + (vue.ymax - y) * facteur;
     ajusterY = false;
@@ -552,19 +622,69 @@
     demanderTrace(150);
   }, { passive: false });
 
-  document.getElementById("graph-bouton").addEventListener("click", () => {
-    graphique.classList.toggle("cache");
-    if (!graphique.classList.contains("cache")) { ajusterY = true; demanderTrace(0); }
+  function choisirOnglet(courbes) {
+    vueCourbes.classList.toggle("cache", !courbes);
+    vueCalcul.classList.toggle("cache", courbes);
+    document.getElementById("onglet-courbes").classList.toggle("actif", courbes);
+    document.getElementById("onglet-calcul").classList.toggle("actif", !courbes);
+    if (courbes) { Object.assign(vue, vueParDefaut()); ajusterY = true; demanderTrace(0); }
+    else champ.focus();
+  }
+  document.getElementById("onglet-calcul").addEventListener("click", () => choisirOnglet(false));
+  document.getElementById("onglet-courbes").addEventListener("click", () => choisirOnglet(true));
+  // ⚠️ Un verbe LITTÉRAL par `go(...)` (test de parité avec `cef_calculatrice`).
+  for (const valeur of ["deg", "rad", "grad", "turn"]) {
+    document.getElementById(`g-angle-${valeur}`).addEventListener("click", () => go("angle", valeur));
+    document.getElementById(`g-angle-${valeur}`).addEventListener("mousedown", (e) => e.preventDefault());
+  }
+
+  // ---- LE SÉPARATEUR : la hauteur de la zone de dessin ----
+  const CLE_HAUTEUR = "calculatrice-hauteur-courbes";
+  const HAUTEUR_MIN = 140;
+  const HAUTEUR_MAX = 4000;
+  function poserHauteur(px) {
+    const h = Math.round(Math.min(HAUTEUR_MAX, Math.max(HAUTEUR_MIN, px)));
+    zoneToile.classList.add("fixe");
+    zoneToile.style.height = h + "px";
+    // La page grandit avec la zone (le corps défile) : la hauteur fixe l'emporte sur celle de la vue.
+    vueCourbes.style.height = "auto";
+    return h;
+  }
+  try { const h = Number(localStorage.getItem(CLE_HAUTEUR)); if (h >= HAUTEUR_MIN) poserHauteur(h); } catch (_) { /* pas de stockage : défaut */ }
+  let tenu = null;
+  separateur.addEventListener("pointerdown", (e) => {
+    separateur.setPointerCapture(e.pointerId);
+    separateur.classList.add("saisie");
+    const rect = zoneToile.getBoundingClientRect();
+    // `zoom` du corps : un pixel d'écran n'est pas un pixel de mise en page.
+    tenu = { y: e.clientY, h: zoneToile.clientHeight, echelle: zoneToile.clientHeight / (rect.height || 1) };
+  });
+  separateur.addEventListener("pointermove", (e) => {
+    if (!tenu) return;
+    poserHauteur(tenu.h + (e.clientY - tenu.y) * tenu.echelle);
+  });
+  const finSeparateur = () => {
+    if (!tenu) return;
+    tenu = null;
+    separateur.classList.remove("saisie");
+    try { localStorage.setItem(CLE_HAUTEUR, String(zoneToile.clientHeight)); } catch (_) { /* tant pis */ }
+  };
+  separateur.addEventListener("pointerup", finSeparateur);
+  separateur.addEventListener("pointercancel", finSeparateur);
+  separateur.addEventListener("dblclick", () => {
+    zoneToile.classList.remove("fixe");
+    zoneToile.style.height = "";
+    vueCourbes.style.height = "";
+    try { localStorage.removeItem(CLE_HAUTEUR); } catch (_) { /* tant pis */ }
   });
   document.getElementById("graph-reset").addEventListener("click", () => {
-    Object.assign(vue, VUE_DEFAUT);
+    Object.assign(vue, vueParDefaut());
     ajusterY = true;
     demanderTrace(0);
   });
-  document.getElementById("graph-bouton").addEventListener("mousedown", (e) => e.preventDefault());
   document.getElementById("graph-reset").addEventListener("mousedown", (e) => e.preventDefault());
   new ResizeObserver(() => dessiner()).observe(toile);
-  entrees.forEach((e, k) => { e.pastille.style.background = couleurs().courbes[k % 3]; });
+  entrees.forEach((e, k) => { e.pastille.style.background = couleurs().courbes[k % 6]; });
 
   function renderDefinitions() {
     const zone = document.getElementById("definitions");
@@ -673,6 +793,7 @@
   // `undefined` = aucun état reçu encore (voir l'en-tête).
   let numeroVu;
   let traceVue = 0;
+  let angleVu;
 
   window.setState = function (next) {
     const json = JSON.stringify(next);
@@ -690,7 +811,16 @@
     if (numeroVu !== undefined && numero !== numeroVu && state.dernier) appliquerDernier(state.dernier);
     numeroVu = numero;
     const numeroTrace = state.trace ? state.trace.numero : 0;
-    if (state.trace && numeroTrace !== traceVue && !graphique.classList.contains("cache")) appliquerTrace(state.trace);
+    for (const valeur of ["deg", "rad", "grad", "turn"]) {
+      document.getElementById(`g-angle-${valeur}`).classList.toggle("actif", state.angle === valeur);
+    }
+    if (angleVu !== undefined && angleVu !== state.angle && onCourbes()) {
+      Object.assign(vue, vueParDefaut());
+      ajusterY = true;
+      demanderTrace(0);
+    }
+    angleVu = state.angle;
+    if (state.trace && numeroTrace !== traceVue && onCourbes()) appliquerTrace(state.trace);
     traceVue = numeroTrace;
     renderHistorique();
     renderDefinitions();

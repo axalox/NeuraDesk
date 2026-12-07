@@ -15,7 +15,7 @@
 //! - `calculer/<expression>`
 //! - `angle/<deg|rad|grad|turn>`
 //! - `chiffres/<n>`, `notation/<auto|sci|ing>`, `base/<dec|hex|oct|bin>`
-//! - `tracer/<xmin>/<xmax>/<expression>[/<expression>…]` (jusqu'à 3 courbes)
+//! - `tracer/<xmin>/<xmax>/<expression>[/<expression>…]` (jusqu'à 6 courbes)
 //! - `oublier/<nom>` (une variable ou une fonction de l'utilisateur)
 //! - `historique-supprimer/<index>`, `historique-vider`
 
@@ -121,7 +121,7 @@ fn etat_json(c: &Calculatrice) -> serde_json::Value {
         CONSTANTES.iter().map(|(nom, _, titre)| json!({ "nom": nom, "titre": titre })).collect();
     let trace = c.trace.as_ref().map(|t| {
         let courbes: Vec<serde_json::Value> =
-            t.courbes.iter().map(|k| json!({ "expression": k.expression, "y": k.y, "erreur": k.erreur })).collect();
+            t.courbes.iter().map(|k| json!({ "expression": k.expression, "x": k.x, "y": k.y, "poles": k.poles, "erreur": k.erreur })).collect();
         json!({ "numero": t.numero, "xmin": t.xmin, "xmax": t.xmax, "courbes": courbes })
     });
     json!({

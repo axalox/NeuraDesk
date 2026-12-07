@@ -769,11 +769,55 @@ pub fn evaluer_simple(texte: &str, angle: Angle, ans: f64) -> Result<f64, String
     })
 }
 
+/// Les valeurs d'une courbe, et les PÔLES : `poles` contient les `i` tels qu'une asymptote
+/// verticale passe entre l'échantillon `i` et `i+1`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Echantillons {
+    /// Les abscisses, croissantes — NON régulières : l'échantillonnage est adaptatif.
+    pub x: Vec<f64>,
+    pub y: Vec<Option<f64>>,
+    pub poles: Vec<usize>,
+}
+
+/// Bisections pour départager un pôle (|y| diverge) d'un simple passage par zéro.
+const BISECTIONS_POLE: usize = 40;
+/// Passes de raffinement, et plafond de points par courbe.
+const PASSES_RAFFINAGE: usize = 8;
+const POINTS_MAX: usize = 4000;
+/// Un intervalle est coupé si ses extrémités diffèrent de plus de cette part de l'étendue de la courbe.
+const SAUT_RAFFINAGE: f64 = 0.25;
+
+/// Une valeur au-delà de ce multiple de celles qui l'entourent est « divergente ».
+const FACTEUR_POLE: f64 = 8.0;
+
+/// Vrai si `f` change de signe entre `a` et `b` en DIVERGEANT (tan en 90°, 1/x en 0) ;
+/// faux pour un passage par zéro (sin) ou un saut fini. On resserre l'intervalle qui garde le
+/// changement de signe : au bout, |y| est grand pour un pôle, tend vers 0 pour un zéro.
+fn est_un_pole(f: &mut dyn FnMut(f64) -> Option<f64>, mut a: f64, mut b: f64, ya: f64, yb: f64) -> bool {
+    let echelle = ya.abs().max(yb.abs());
+    let (mut ya, mut yb) = (ya, yb);
+    for _ in 0..BISECTIONS_POLE {
+        let m = (a + b) / 2.0;
+        match f(m) {
+            Some(ym) if ym.is_finite() => {
+                if ym.signum() == ya.signum() {
+                    (a, ya) = (m, ym);
+                } else {
+                    (b, yb) = (m, ym);
+                }
+            }
+            // Non défini au milieu (1/x en 0 exactement) : une singularité, donc un pôle.
+            _ => return true,
+        }
+    }
+    ya.abs().max(yb.abs()) > echelle * FACTEUR_POLE
+}
+
 /// `n` valeurs de `texte` pour `x` de `xmin` à `xmax` (bornes comprises) — le TRACÉ.
 /// La précision est la plus basse : l'écran ne montre pas plus de 4 chiffres.
 /// Un point où l'évaluation échoue (`1/x` en 0) vaut `None` ; si TOUS échouent,
 /// la première erreur est rendue.
-pub fn echantillonner(texte: &str, angle: Angle, defs: &Definitions, xmin: f64, xmax: f64, n: usize) -> Result<Vec<Option<f64>>, String> {
+pub fn echantillonner(texte: &str, angle: Angle, defs: &Definitions, xmin: f64, xmax: f64, n: usize) -> Result<Echantillons, String> {
     let jetons = decouper(texte)?;
     if jetons.is_empty() {
         return Err("expression vide".into());
@@ -781,25 +825,80 @@ pub fn echantillonner(texte: &str, angle: Angle, defs: &Definitions, xmin: f64, 
     let n = n.max(2);
     avec_ctx(crate::win32::calcul_nombre::CHIFFRES_MIN, |ctx| {
         let ans = Val::reel(ctx.zero());
-        let (mut points, mut premiere_erreur) = (Vec::with_capacity(n), None);
-        for i in 0..n {
-            let x = xmin + (xmax - xmin) * (i as f64) / ((n - 1) as f64);
+        let premiere_erreur = std::cell::RefCell::new(None::<String>);
+        let mut f = |x: f64| -> Option<f64> {
             let locales = [("x".to_string(), Val::reel(ctx.de_f64(x)))];
             let y = evaluer_en(ctx, &jetons, angle, &ans, defs, &locales, 0)
                 .and_then(|v| ctx.reel_requis(&v, "la fonction"))
                 .and_then(|r| ctx.vers_f64(&r));
             match y {
-                Ok(v) if v.is_finite() => points.push(Some(v)),
-                Ok(_) => points.push(None),
+                Ok(v) if v.is_finite() => Some(v),
+                Ok(_) => None,
                 Err(e) => {
-                    premiere_erreur.get_or_insert(e);
-                    points.push(None);
+                    premiere_erreur.borrow_mut().get_or_insert(e);
+                    None
                 }
             }
+        };
+        let mut xs: Vec<f64> = (0..n).map(|i| xmin + (xmax - xmin) * (i as f64) / ((n - 1) as f64)).collect();
+        let mut y: Vec<Option<f64>> = xs.iter().map(|&x| f(x)).collect();
+        // ADAPTATIF : `tan(x^2)` oscille plus vite que la grille. On coupe en deux les intervalles
+        // où la courbe saute (par rapport à l'étendue de la courbe, hors extrêmes), les plus
+        // violents d'abord, jusqu'au plafond de points.
+        let mut finies: Vec<f64> = y.iter().flatten().copied().collect();
+        finies.sort_by(|a, b| a.total_cmp(b));
+        let etendue = match finies.len() {
+            0..=9 => 0.0,
+            k => finies[k * 9 / 10] - finies[k / 10],
+        };
+        let seuil = (etendue * SAUT_RAFFINAGE).max(1e-12);
+        for _ in 0..PASSES_RAFFINAGE {
+            let reste = POINTS_MAX.saturating_sub(xs.len());
+            if reste == 0 {
+                break;
+            }
+            let mut candidats: Vec<(f64, usize)> = (0..xs.len() - 1)
+                .filter_map(|i| match (y[i], y[i + 1]) {
+                    (Some(a), Some(b)) if (a - b).abs() > seuil => Some(((a - b).abs(), i)),
+                    // Bord du domaine (√x en 0) : on resserre aussi.
+                    (Some(_), None) | (None, Some(_)) => Some((seuil, i)),
+                    _ => None,
+                })
+                .filter(|&(_, i)| xs[i + 1] - xs[i] > (xmax - xmin) * 1e-9)
+                .collect();
+            if candidats.is_empty() {
+                break;
+            }
+            candidats.sort_by(|a, b| b.0.total_cmp(&a.0));
+            candidats.truncate(reste);
+            candidats.sort_by_key(|&(_, i)| std::cmp::Reverse(i));
+            for (_, i) in candidats {
+                let m = (xs[i] + xs[i + 1]) / 2.0;
+                let v = f(m);
+                xs.insert(i + 1, m);
+                y.insert(i + 1, v);
+            }
         }
-        match premiere_erreur {
-            Some(e) if points.iter().all(Option::is_none) => Err(e),
-            _ => Ok(points),
+        let n = xs.len();
+        let mut poles = Vec::new();
+        // Deux valeurs voisines — ou séparées par UN seul point non défini (x exact du pôle) —
+        // de signes opposés : candidat. `i` est la dernière valeur d'avant l'asymptote.
+        for i in 0..n - 1 {
+            let Some(a) = y[i] else { continue };
+            let j = match y[i + 1] {
+                Some(_) => i + 1,
+                None if i + 2 < n && y[i + 2].is_some() => i + 2,
+                None => continue,
+            };
+            let Some(b) = y[j] else { continue };
+            if a.signum() != b.signum() && est_un_pole(&mut f, xs[i], xs[j], a, b) {
+                poles.push(i);
+            }
+        }
+        let erreur = premiere_erreur.into_inner();
+        match erreur {
+            Some(e) if y.iter().all(Option::is_none) => Err(e),
+            _ => Ok(Echantillons { x: xs, y, poles }),
         }
     })
 }

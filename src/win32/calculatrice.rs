@@ -87,13 +87,17 @@ pub struct Dernier {
 
 /// Nombre de points d'une courbe, et nombre de courbes du graphique.
 pub const POINTS_TRACE: usize = 601;
-pub const COURBES_MAX: usize = 3;
+pub const COURBES_MAX: usize = 6;
 
-/// Une courbe : `y[i]` est la valeur en `xmin + i·(xmax−xmin)/(n−1)`.
+/// Une courbe : `y[i]` est la valeur en `x[i]`.
 #[derive(Clone, PartialEq)]
 pub struct Courbe {
     pub expression: String,
+    /// Abscisses des points (irrégulières : échantillonnage adaptatif).
+    pub x: Vec<f64>,
     pub y: Vec<Option<f64>>,
+    /// `i` : une asymptote verticale passe entre `y[i]` et `y[i+1]`.
+    pub poles: Vec<usize>,
     pub erreur: Option<String>,
 }
 
@@ -200,8 +204,8 @@ impl Calculatrice {
                 };
                 let y = resolue.and_then(|e| echantillonner(&e, self.angle, &self.definitions, xmin, xmax, POINTS_TRACE));
                 match y {
-                    Ok(y) => Courbe { expression: expression.to_string(), y, erreur: None },
-                    Err(erreur) => Courbe { expression: expression.to_string(), y: Vec::new(), erreur: Some(erreur) },
+                    Ok(e) => Courbe { expression: expression.to_string(), x: e.x, y: e.y, poles: e.poles, erreur: None },
+                    Err(erreur) => Courbe { expression: expression.to_string(), x: Vec::new(), y: Vec::new(), poles: Vec::new(), erreur: Some(erreur) },
                 }
             })
             .collect();
@@ -632,14 +636,22 @@ mod tests {
         c.calculer("f(t) = t^2 + 1");
         c.tracer(-2.0, 2.0, &["x^2".into(), "1/x".into(), "f(x)".into(), "  ".into(), "sin(x)".into()]);
         let t = c.trace.as_ref().unwrap();
-        assert_eq!((t.numero, t.courbes.len()), (1, 3), "les vides sont ignorés, trois courbes au plus");
-        let y = |k: usize, i: usize| t.courbes[k].y[i];
-        assert_eq!(y(0, 0), Some(4.0));
-        assert_eq!(y(0, 300), Some(0.0));
-        assert_eq!(y(1, 300), None, "1/x n'est pas défini en 0");
-        assert!(y(1, 301).is_some_and(|v| v > 100.0));
-        assert_eq!(y(2, 600), Some(5.0), "une fonction de l'utilisateur se trace");
-        assert_eq!(t.courbes[0].y.len(), POINTS_TRACE);
+        assert_eq!((t.numero, t.courbes.len()), (1, 4), "les expressions vides sont ignorées");
+        // Valeur de la courbe `k` au point d'abscisse `x` (les abscisses sont irrégulières).
+        let en = |k: usize, x: f64| {
+            let c = &t.courbes[k];
+            c.x.iter().position(|&v| (v - x).abs() < 1e-9).map(|i| c.y[i])
+        };
+        assert_eq!(en(0, -2.0), Some(Some(4.0)));
+        assert_eq!(en(0, 0.0), Some(Some(0.0)));
+        assert_eq!(en(1, 0.0), Some(None), "1/x n'est pas défini en 0");
+        assert_eq!(en(2, 2.0), Some(Some(5.0)), "une fonction de l'utilisateur se trace");
+        assert_eq!(t.courbes[0].x.len(), POINTS_TRACE, "x² est lisse : pas de raffinement");
+        assert!(t.courbes[1].x.windows(2).all(|w| w[0] < w[1]), "abscisses croissantes");
+        assert_eq!(t.courbes[1].poles.len(), 1, "1/x : une asymptote");
+        let i = t.courbes[1].poles[0];
+        assert!(t.courbes[1].x[i] < 0.0 && t.courbes[1].x[i + 1] >= 0.0, "…de part et d'autre de 0");
+        assert!(t.courbes[0].poles.is_empty() && t.courbes[2].poles.is_empty(), "x² et f n'ont pas de pôle");
         c.tracer(0.0, 1.0, &["truc(x)".into()]);
         let t = c.trace.as_ref().unwrap();
         assert_eq!(t.numero, 2);
@@ -649,12 +661,52 @@ mod tests {
     }
 
     #[test]
+    fn les_poles_se_detectent_a_toute_echelle_de_zoom() {
+        let mut c = Calculatrice { angle: Angle::Degres, ..Default::default() };
+        // tan en degrés : pôles à 90 + 180k. Sur [−360 ; 360] : −270, −90, 90, 270.
+        c.tracer(-360.0, 360.0, &["tan(x)".into(), "sin(x)".into(), "1/(x-1)".into()]);
+        let t = c.trace.as_ref().unwrap();
+        assert_eq!(t.courbes[0].poles.len(), 4, "quatre pôles de tan");
+        assert!(t.courbes[1].poles.is_empty(), "les zéros de sin ne sont pas des pôles");
+        assert_eq!(t.courbes[2].poles.len(), 1);
+        // Zoom très serré sur un pôle, puis très large : le résultat reste juste.
+        c.tracer(89.99, 90.01, &["tan(x)".into()]);
+        assert_eq!(c.trace.as_ref().unwrap().courbes[0].poles.len(), 1);
+        c.tracer(-18000.0, 18000.0, &["tan(x)".into()]);
+        assert!(c.trace.as_ref().unwrap().courbes[0].poles.len() >= 100, "beaucoup de pôles, tous repérés");
+        c.tracer(0.0, 3.0, &["tan(x)".into()]);
+        assert!(c.trace.as_ref().unwrap().courbes[0].poles.is_empty(), "pas de pôle dans [0 ; 3]°");
+    }
+
+    #[test]
+    fn six_courbes_au_plus() {
+        let mut c = Calculatrice::default();
+        let huit: Vec<String> = (1..=8).map(|k| format!("{k}x")).collect();
+        c.tracer(0.0, 1.0, &huit);
+        assert_eq!(c.trace.as_ref().unwrap().courbes.len(), COURBES_MAX);
+        assert_eq!(COURBES_MAX, 6);
+    }
+
+    #[test]
+    fn une_courbe_qui_oscille_plus_vite_que_la_grille_est_raffinee() {
+        let mut c = Calculatrice { angle: Angle::Degres, ..Default::default() };
+        c.tracer(-360.0, 360.0, &["tan(x^2)".into(), "sin(x)".into()]);
+        let t = c.trace.as_ref().unwrap();
+        let (rapide, lente) = (&t.courbes[0], &t.courbes[1]);
+        assert!(rapide.x.len() > POINTS_TRACE * 2, "tan(x²) est raffinée : {} points", rapide.x.len());
+        assert!(rapide.x.len() <= 4000, "plafond de points");
+        assert!(rapide.x.windows(2).all(|w| w[0] < w[1]), "abscisses croissantes");
+        assert_eq!((rapide.x.len(), rapide.y.len()), (rapide.x.len(), rapide.x.len()));
+        assert_eq!(lente.x.len(), POINTS_TRACE, "sin(x) n'a pas besoin de raffinement");
+    }
+
+    #[test]
     fn une_formule_se_trace_apres_reduction() {
         let mut c = Calculatrice { angle: Angle::Radians, ..Default::default() };
         c.tracer(0.0, 3.0, &["diff(x^2; x)".into(), "integral(x; x)".into()]);
         let t = c.trace.as_ref().unwrap();
-        assert_eq!(t.courbes[0].y[POINTS_TRACE - 1], Some(6.0), "d/dx x² = 2x vaut 6 en 3");
-        assert_eq!(t.courbes[1].y[POINTS_TRACE - 1], Some(4.5), "∫x = x²/2 vaut 4,5 en 3");
+        assert_eq!(t.courbes[0].y.last(), Some(&Some(6.0)), "d/dx x² = 2x vaut 6 en 3");
+        assert_eq!(t.courbes[1].y.last(), Some(&Some(4.5)), "∫x = x²/2 vaut 4,5 en 3");
         assert_eq!(c.historique.len(), 0, "le tracé n'écrit pas dans l'historique");
         assert_eq!(format!("{:?}", c.trace.as_ref().unwrap()), "Trace#1", "le Debug ne liste pas les points");
     }
