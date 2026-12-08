@@ -195,6 +195,7 @@ pub mod fullscreen_clock;
 pub mod plein_ecran_zone;
 /// Le fondu des fenêtres de NeuraDesk (les effets des autres applications ont été retirés).
 pub mod fondu_fenetres;
+pub mod temporisations;
 pub mod jeux_fenetres;
 pub mod gestionnaire_peripheriques;
 pub mod observateur_evenements;

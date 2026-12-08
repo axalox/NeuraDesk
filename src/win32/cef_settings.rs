@@ -3527,6 +3527,10 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::win32::fondu_fenetres::activer_fondu(actif);
                 config::save_bool_setting(config::FONDU_NEURADESK, actif);
             }
+            // « Tout mettre à 0 » — DEMANDE EXPLICITE : descendre toutes les
+            // temporisations de l'interface à 0 seconde d'un clic (voir
+            // `win32::temporisations`).
+            ["temporisations-zero"] => crate::win32::temporisations::tout_mettre_a_zero(),
             ["fondu-neuradesk-duree", sens, valeur] => {
                 if let Ok(ms) = valeur.parse::<f32>() {
                     use crate::win32::fondu_fenetres as effet;

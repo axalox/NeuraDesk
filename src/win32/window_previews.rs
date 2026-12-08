@@ -64,7 +64,7 @@ pub const DEFAULT_FADE_MS: f32 = 300.0;
 /// perceptible (en dessous, il se lit comme un saut) ; le maximum reste court
 /// devant un survol, sans quoi le panneau mettrait plus de temps à apparaître
 /// qu'il n'en met à disparaître.
-pub const MIN_FADE_MS: f32 = 80.0;
+pub const MIN_FADE_MS: f32 = 0.0;
 pub const MAX_FADE_MS: f32 = 1200.0;
 
 thread_local! {
@@ -447,7 +447,7 @@ impl PreviewPanel {
     pub fn tick(&mut self, dt: f32) {
         // Durée RÉGLABLE (voir `fade_ms`) : le pas est ce qu'il faut parcourir
         // en `dt` secondes pour faire le trajet complet en `fade_ms`.
-        let step = (dt / (fade_ms() / 1000.0)).max(0.0);
+        let step = (dt / (fade_ms().max(1.0) / 1000.0)).max(0.0);
         self.fade += (self.fade_target - self.fade).clamp(-step, step);
         if self.fade != self.applied_fade {
             self.applied_fade = self.fade;

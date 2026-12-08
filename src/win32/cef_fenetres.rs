@@ -87,7 +87,7 @@ const FICHIER_ZOOM_AUTO: &str = "sphere_fenetres_zoom_auto";
 /// **La durée du fondu de la sphère** (apparition, disparition), en ms —
 /// PROPRE à cette fenêtre, sans toucher au réglage global des fenêtres de
 /// NeuraDesk (voir `cef_popup::regler_fondu_propre`).
-pub const FONDU_MIN_MS: u32 = 50;
+pub const FONDU_MIN_MS: u32 = 0;
 pub const FONDU_MAX_MS: u32 = 1200;
 const FICHIER_FONDU: &str = "sphere_fenetres_fondu.txt";
 

@@ -142,7 +142,7 @@ pub fn set_tooltip_scale(scale: f32) {
 /// curseur du panneau de réglages ne puisse pas promettre une plage que le
 /// réglage refuserait (même discipline que `MIN_SEPARATOR_SIZE`/
 /// `MAX_SEPARATOR_SIZE` côté dock, et que les bornes de `tooltip_scale`).
-pub const MIN_HOVER_DELAY_SECS: f32 = 1.0;
+pub const MIN_HOVER_DELAY_SECS: f32 = 0.0;
 pub const MAX_HOVER_DELAY_SECS: f32 = 5.0;
 /// Délai par DÉFAUT — DEMANDE EXPLICITE : « réduire le temps d'affichage des
 /// infobulles à 1 seconde par défaut ». Il valait 2 s, en dur, dans

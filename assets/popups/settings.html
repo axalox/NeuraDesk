@@ -3082,7 +3082,7 @@
     // côté Rust.
     function primaryPreviewFade(container) {
       slider(container, {
-        label: "Durée du fondu", min: 80, max: 1200, step: 20,
+        label: "Durée du fondu", min: 0, max: 1200, step: 20,
         value: state.previewFadeMs,
         valueLabel: (v) => v + " ms",
         dataKey: "preview-fade-ms",
@@ -6954,7 +6954,7 @@
         box.appendChild(el("h2", {}, ["Infobulles"]));
         checkboxRow(box, state.tooltipEnabled, "Afficher les infobulles", (checked) => go("tooltip-enabled", checked ? "1" : "0"));
         slider(box, { label: "Taille des infobulles", min: 50, max: 1000, step: 50, value: state.tooltipScalePercent, valueLabel: (v) => v + "%", dataKey: "tooltip-scale", onInput: (v) => go("tooltip-scale", v) });
-        slider(box, { label: "Délai avant apparition", min: 1, max: 5, step: 1, value: state.tooltipDelaySecs, valueLabel: (v) => v + " s", dataKey: "tooltip-delay", onInput: (v) => go("tooltip-delay", v) });
+        slider(box, { label: "Délai avant apparition", min: 0, max: 5, step: 1, value: state.tooltipDelaySecs, valueLabel: (v) => v + " s", dataKey: "tooltip-delay", onInput: (v) => go("tooltip-delay", v) });
         // Durée du fondu d'apparition et de disparition des infobulles (voir
         // `state.tooltipFadeMs`, `win32::fade::tooltip_fade_ms`) — SECOND
         // curseur, INDÉPENDANT de « Durée du fondu » de la section « Apparence
@@ -7014,6 +7014,15 @@
           (checked) => go("empilement", "actif", checked ? "1" : "0"));
         slider(box, { label: "Durée du dépliement au survol", min: e.dureeMin, max: e.dureeMax, step: 10, value: e.duree, valueLabel: (v) => v + " ms", dataKey: "empilement-duree", onInput: (v) => go("empilement", "duree", v) });
         box.appendChild(el("p", { class: "hint" }, ["Quand une barre latérale contient plus d'icônes que sa hauteur n'en tient, les dernières se replient en bas de la barre, basculées en arrière comme dans le lanceur de Unity. Toutes comptent : épinglées, applications ouvertes, applets et espaces. Au survol de la barre, tout se déplie ; la molette la fait alors défiler. La souris partie, elle se replie. Une barre qui a des zones garde son défilement ordinaire."]));
+      });
+
+      // ⭐ Tout à zéro — DEMANDE EXPLICITE : « descendre toutes les
+      // temporisations de l'interface graphique à 0 seconde directement depuis
+      // un bouton dans les réglages » (voir `win32::temporisations`).
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Temporisations"]));
+        box.appendChild(el("button", { class: "action", onclick: () => go("temporisations-zero") }, ["Tout mettre à 0 (fondus et délais)"]));
+        box.appendChild(el("p", { class: "hint" }, ["Ramène à 0 les fondus (menus, infobulles, aperçus, panneaux, sphères), les délais d'apparition au survol et la durée du dépliement des icônes. Chaque curseur peut ensuite être rétabli séparément. Les animations en boucle du logo ne sont pas touchées."]));
       });
 
       // ⭐ Le fondu des fenêtres de NeuraDesk — DEMANDE EXPLICITE (2026-10-25) :
@@ -7682,6 +7691,8 @@
       // laisserait l'ancien bouton allumé (défaut déjà payé sur les segmentés).
       updateSegmented("scroll-zone-left", state.scrollParZoneLeft ? "1" : "0");
       updateSegmented("scroll-zone-right", state.scrollParZoneRight ? "1" : "0");
+      updateSlider("fondu-neuradesk-ouverture", state.fonduNeuradeskOuverture, (v) => v + " ms");
+      updateSlider("fondu-neuradesk-fermeture", state.fonduNeuradeskFermeture, (v) => v + " ms");
       if (state.empilement) {
         updateSlider("empilement-duree", state.empilement.duree, (v) => v + " ms");
       }

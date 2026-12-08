@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static FONDU_ACTIF: AtomicBool = AtomicBool::new(false);
 pub const DUREE_FONDU_PAR_DEFAUT_MS: u32 = 200;
 /// Bornes réglables des durées du fondu, en millisecondes.
-pub const DUREE_FONDU_MIN_MS: u32 = 50;
+pub const DUREE_FONDU_MIN_MS: u32 = 0;
 pub const DUREE_FONDU_MAX_MS: u32 = 1200;
 static DUREE_FONDU_OUVERTURE_MS: AtomicU32 = AtomicU32::new(DUREE_FONDU_PAR_DEFAUT_MS);
 static DUREE_FONDU_FERMETURE_MS: AtomicU32 = AtomicU32::new(DUREE_FONDU_PAR_DEFAUT_MS);
@@ -69,8 +69,9 @@ mod tests {
 
     #[test]
     fn les_durees_sont_bornees() {
-        regler_duree_fondu_ouverture(1);
-        assert_eq!(duree_fondu_ouverture_ms(), DUREE_FONDU_MIN_MS);
+        regler_duree_fondu_ouverture(0);
+        assert_eq!(duree_fondu_ouverture_ms(), 0, "0 ms = aucun fondu");
+        assert_eq!(DUREE_FONDU_MIN_MS, 0);
         regler_duree_fondu_fermeture(99_999);
         assert_eq!(duree_fondu_fermeture_ms(), DUREE_FONDU_MAX_MS);
         regler_duree_fondu_ouverture(DUREE_FONDU_PAR_DEFAUT_MS);

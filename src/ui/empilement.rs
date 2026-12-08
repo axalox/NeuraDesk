@@ -20,7 +20,7 @@
 
 use std::sync::Mutex;
 
-pub const DUREE_MIN_MS: u16 = 50;
+pub const DUREE_MIN_MS: u16 = 0;
 pub const DUREE_MAX_MS: u16 = 1000;
 
 /// `folding_constant` : la place d'une icône repliée, en fraction de sa taille.
