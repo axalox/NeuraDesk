@@ -4336,7 +4336,7 @@ Le haut garde la couleur du thème ; la gauche, la droite et le bas en sont des 
 Écart de luminosité entre les barres	Lightness gap between the bars
 Part d'accent du thème dans la couleur des barres	Theme accent share in the bar color
 Harmonie aléatoire	Random harmony
-Part de la couleur du thème dans le texte de la barre du haut	Share of the theme color in the top bar text
+Part d'accent du thème dans le texte de la barre du haut	Theme accent share in the top bar text
 Le texte reste toujours lisible : la part est réduite d'elle-même quand le contraste manquerait.	The text always stays readable: the share lowers itself when contrast would be short.
 Zone centrale de la barre du haut plus claire que la barre	Top bar center zone lighter than the bar
 Écart de teinte de la zone centrale de la barre du haut	Hue gap of the top bar center zone

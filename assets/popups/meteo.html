@@ -108,7 +108,10 @@
   #actuel .degres .unite { font-size: 20px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); margin-left: 2px; }
   #actuel .texte { min-width: 0; }
   #actuel .ciel { font-size: 16px; font-weight: 600; }
-  #actuel .lieu { font-size: 13px; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); margin-top: 2px; }
+  /* ⭐ La ville passe avant la condition (demande de 2026-12-09 : « inversé
+     l'ordre météo et ville ») et EST LE TITRE du bloc : plus grande que la
+     condition, en vrai gras (700), sans voile — redemandée en gras le même jour. */
+  #actuel .lieu { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
   #details { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
   #details .cle { opacity: calc(.6 * max(1, var(--popup-alpha, 1))); margin-right: 5px; }
 
@@ -241,8 +244,8 @@
         <div class="icone" id="actuel-icone"></div>
         <div class="degres"><span id="actuel-degres">—</span><span class="unite" id="actuel-unite"></span></div>
         <div class="texte">
-          <div class="ciel" id="actuel-ciel"></div>
           <div class="lieu" id="actuel-lieu"></div>
+          <div class="ciel" id="actuel-ciel"></div>
         </div>
       </div>
       <div id="details"></div>

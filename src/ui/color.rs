@@ -731,6 +731,13 @@ pub fn harmonies(base: [f32; 3]) -> Vec<GroupeTeintes> {
 /// barres ne se lisent plus comme une famille (le schéma analogue classique
 /// s'arrête à 30°, `ANALOGUES_ECART`, et la bande basse en prend le double).
 pub const HARMONIE_TEINTE_MAX: f32 = 45.0;
+/// ⭐ Saturation HSL GAINÉE par un décalage de teinte maximal des barres — voir
+/// `teinte_marquee`. DEMANDE EXPLICITE (2026-12-09) : « l'écart de teinte entre
+/// les barres est trop faible, il faut que son action soit plus marquée ». Sur
+/// une couleur sombre, décaler la teinte seule ne change presque rien à l'écran
+/// (même constat que la zone centrale : « décaler la teinte d'une couleur
+/// presque grise ne change rien à l'écran ») — le gain le rend visible.
+const BARRES_SATURATION_GAIN: f32 = 0.6;
 /// Écart de luminosité maximal des barres harmonisées. Au-delà de 0,12, une barre
 /// décalée de teinte (un jaune-vert, plus lumineux qu'un rouge à clarté HSL égale)
 /// sort de la plage où le texte se lit — voir `rendre_lisible`.
@@ -745,6 +752,13 @@ pub const HARMONIE_LUMINOSITE_MAX: f32 = 0.12;
 /// claires ; le bas prend deux écarts de teinte, un cran plus sombre : trois
 /// lectures d'une même famille, jamais une couleur sans rapport.
 ///
+/// ⭐ Chaque décalage de teinte s'accompagne d'un gain de saturation
+/// PROPORTIONNEL à l'écart (voir `teinte_marquee`) : DEMANDE EXPLICITE du
+/// 2026-12-09, « l'écart de teinte entre les barres est trop faible, il faut que
+/// son action soit plus marquée » — sur les thèmes sombres un simple décalage
+/// de teinte ne se voit pas. Le gain est RELATIF à la saturation de la couleur :
+/// un gris (saturation nulle) reste gris, seuls ses écarts de luminosité jouent.
+///
 /// **À ÉCARTS NULS, LES QUATRE BARRES SONT LA SURFACE, À L'OCTET PRÈS** : on ne
 /// passe pas par l'aller-retour RGB → HSL → RGB (qui dérive en f32, voir
 /// `proche`) quand il n'y a rien à décaler. Un gris n'a pas de teinte : seuls
@@ -756,7 +770,7 @@ pub fn barres_harmonisees(surface: [f32; 3], ecart_teinte: f32, ecart_luminosite
     let teinte = if ecart_teinte.is_finite() { ecart_teinte.clamp(0.0, HARMONIE_TEINTE_MAX) } else { 0.0 };
     let marche = if ecart_luminosite.is_finite() { ecart_luminosite.clamp(0.0, HARMONIE_LUMINOSITE_MAX) } else { 0.0 };
     let decale = |degres: f32, delta: f32| {
-        let c = if degres == 0.0 { surface } else { teinte_decalee(surface, degres) };
+        let c = if degres == 0.0 { surface } else { teinte_marquee(surface, degres) };
         if delta == 0.0 { c } else { tone(c, delta) }
     };
     [
@@ -765,6 +779,19 @@ pub fn barres_harmonisees(surface: [f32; 3], ecart_teinte: f32, ecart_luminosite
         rendre_lisible(decale(teinte, marche), surface),
         rendre_lisible(decale(2.0 * teinte, -marche), surface),
     ]
+}
+
+/// Décalage de teinte qui SE VOIT : la saturation croît avec l'écart, relative
+/// à celle de la couleur elle-même (`s × (1 + gain × écart/max)`, plafonnée à
+/// 1) — même remède que la zone centrale (`CENTRE_SATURATION_GAIN`) : sur une
+/// couleur sombre ou presque grise, un décalage de teinte seul est invisible à
+/// l'écran. Un gris (s = 0) reste gris : le gain ne fabrique pas de la
+/// saturation là où il n'y en a pas. Voir `BARRES_SATURATION_GAIN`.
+fn teinte_marquee(base: [f32; 3], degres: f32) -> [f32; 3] {
+    let (h, s, l) = rgb_to_hsl(base);
+    let part = degres.abs().min(HARMONIE_TEINTE_MAX) / HARMONIE_TEINTE_MAX;
+    let s = (s * (1.0 + BARRES_SATURATION_GAIN * part)).min(1.0);
+    hsl_to_rgb((h + degres).rem_euclid(360.0), s, l)
 }
 
 /// Part de l'accent mêlée à chaque barre `[haut, gauche, droite, bas]` à 100 % du
@@ -1684,6 +1711,27 @@ mod tests {
             assert_ne!(barres[i], surface, "la barre {i} doit s'écarter de la surface");
         }
         assert_ne!(barres[1], barres[2], "gauche et droite sont de part et d'autre de la teinte");
+    }
+
+    /// ⭐ DEMANDE EXPLICITE (2026-12-09) : « l'écart de teinte entre les barres
+    /// est trop faible, il faut que son action soit plus marquée ». Le gain de
+    /// saturation rend le décalage VISIBLE — ce test doit ÉCHOUER sur l'ancien
+    /// code, qui gardait la saturation de la surface pour les barres décalées.
+    #[test]
+    fn un_ecart_de_teinte_marque_ses_barres_par_la_saturation() {
+        let surface = rgb3(0x1E, 0x24, 0x3C); // bleu foncé, comme une famille de thème
+        let (h0, s0, _) = rgb_to_hsl(surface);
+        let barres = barres_harmonisees(surface, HARMONIE_TEINTE_MAX, 0.0);
+        for (i, barre) in barres.iter().enumerate().skip(1) {
+            let (h1, s1, _) = rgb_to_hsl(*barre);
+            let ecart = (h1 - h0).rem_euclid(360.0);
+            assert!(ecart > 1.0 && ecart < 359.0, "la teinte de la barre {i} doit bouger : {ecart}");
+            assert!(s1 > s0 + 1e-4, "la barre {i} ({barre:?}) doit être plus franche que la surface ({s0} → {s1})");
+        }
+        // Un gris n'a pas de saturation à grossir : le gain ne le colore pas.
+        for barre in barres_harmonisees([0.3, 0.3, 0.3], HARMONIE_TEINTE_MAX, 0.0) {
+            assert!((barre[0] - barre[1]).abs() < 1e-4 && (barre[1] - barre[2]).abs() < 1e-4);
+        }
     }
 
     #[test]
