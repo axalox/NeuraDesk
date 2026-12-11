@@ -188,12 +188,40 @@ pub fn chemin() -> Option<std::path::PathBuf> {
     config::config_path(FICHIER)
 }
 
-/// Le nom du fichier, pour `config::write_config_atomique`.
-pub const NOM_FICHIER: &str = FICHIER;
+/// Le texte que la synchro envoie au serveur : la liste en JSON compact (clés triées), lisible telle quelle par l'appli
+/// web du téléphone. ⛔ Ce n'est PAS le TOML du disque : le navigateur n'a pas d'analyseur TOML.
+pub fn texte_de_synchro(liste: &Liste) -> String {
+    vers_json(liste).to_string()
+}
 
-/// Ce texte est-il un `commandes.toml` lisible ? ⛔ Rien venu du serveur n'atteint le disque sans cela.
-pub fn toml_valide(texte: &str) -> bool {
-    texte.parse::<toml::Table>().is_ok()
+/// La liste que dit ce texte reçu du serveur : du JSON (le format actuel) ou, pour les versions du 2026-12-11, le TOML du
+/// disque. `None` si ce n'est ni l'un ni l'autre. ⛔ Rien venu du serveur n'atteint le disque sans passer par ici.
+pub fn liste_de_synchro(texte: &str) -> Option<Liste> {
+    if texte.trim_start().starts_with('{') {
+        return depuis_json(texte.as_bytes()).ok();
+    }
+    texte.parse::<toml::Table>().ok().map(|_| depuis_toml(texte))
+}
+
+/// Ce texte est-il une liste de commandes lisible ?
+pub fn texte_valide(texte: &str) -> bool {
+    liste_de_synchro(texte).is_some()
+}
+
+/// Le texte de synchro de `commandes.toml` tel qu'il est sur le disque (`None` : absent ou illisible).
+pub fn texte_de_synchro_du_disque() -> Option<String> {
+    let brut = std::fs::read_to_string(chemin()?).ok()?;
+    Some(texte_de_synchro(&depuis_toml(brut.trim_start_matches('\u{feff}'))))
+}
+
+/// Écrit sur le disque la liste reçue du serveur (au format du disque : TOML).
+pub fn ecrire_depuis_synchro(texte: &str) -> Result<(), String> {
+    let liste = liste_de_synchro(texte).ok_or("liste de commandes illisible")?;
+    if config::write_config_atomique(FICHIER, vers_toml(&liste)) {
+        Ok(())
+    } else {
+        Err(format!("{FICHIER} n'a pas pu être écrit"))
+    }
 }
 
 /// La synchro avec le serveur a changé `commandes.toml` : relire, puis redessiner les deux panneaux. Fil de l'interface.
@@ -307,6 +335,28 @@ pub const VOLET_JS: &str = include_str!("../../assets/popups/volet_commandes.js"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_synchro_envoie_du_json_et_relit_aussi_l_ancien_toml() {
+        let l = liste(vec![c("ping", "ping -n 4 1.1.1.1", true, "Réseau")], &["Réseau", "Vide"]);
+        let texte = texte_de_synchro(&l);
+        assert!(texte.starts_with('{'), "du JSON, pas du TOML : le navigateur ne lit pas le TOML");
+        assert_eq!(liste_de_synchro(&texte), Some(l.clone()));
+        assert_eq!(liste_de_synchro(&vers_toml(&l)), Some(l), "le TOML des versions du 2026-12-11 se relit");
+        assert_eq!(liste_de_synchro("pas une liste {"), None);
+        assert_eq!(liste_de_synchro("{ \"commandes\": 3 }"), None);
+        assert!(!texte_valide("commandes = [ {"));
+    }
+
+    /// ⛔ Le même cas que `test_commandes.mjs` : le texte envoyé doit être OCTET POUR OCTET celui que le navigateur écrit, sinon
+    /// chaque modification d'un côté serait renvoyée comme une modification de l'autre.
+    #[test]
+    fn le_texte_de_synchro_est_celui_du_cas_partage_avec_le_navigateur() {
+        let cas: serde_json::Value = serde_json::from_str(include_str!("../../serveur_agenda/cas_de_commandes.json")).unwrap();
+        let liste = depuis_json(cas["liste"].to_string().as_bytes()).unwrap();
+        assert_eq!(texte_de_synchro(&liste), cas["canonique"].as_str().unwrap());
+    }
+
 
     fn c(nom: &str, texte: &str, executer: bool, dossier: &str) -> Commande {
         Commande { nom: nom.into(), texte: texte.into(), executer, dossier: dossier.into() }

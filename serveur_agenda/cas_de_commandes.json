@@ -1,0 +1,55 @@
+{
+  "liste": {
+    "commandes": [
+      {
+        "nom": "ping",
+        "texte": "ping -n 4 1.1.1.1",
+        "executer": true,
+        "dossier": "Réseau"
+      },
+      {
+        "nom": "",
+        "texte": "echo \"a\"\tb 🥖 é",
+        "executer": false,
+        "dossier": ""
+      },
+      {
+        "nom": "ctrl",
+        "texte": "x\u0002y\nz",
+        "executer": true,
+        "dossier": ""
+      }
+    ],
+    "dossiers": [
+      "Réseau",
+      "Vide"
+    ]
+  },
+  "canonique": "{\"commandes\":[{\"dossier\":\"Réseau\",\"executer\":true,\"nom\":\"ping\",\"texte\":\"ping -n 4 1.1.1.1\"},{\"dossier\":\"\",\"executer\":false,\"nom\":\"\",\"texte\":\"echo \\\"a\\\"\\tb 🥖 é\"},{\"dossier\":\"\",\"executer\":true,\"nom\":\"ctrl\",\"texte\":\"x\\u0002y\\nz\"}],\"dossiers\":[\"Réseau\",\"Vide\"]}",
+  "ids": [
+    {
+      "famille": "commandes",
+      "dossier": false,
+      "ref": "commandes",
+      "id": "c77b01a5234faf35ebb722c796a2a005"
+    },
+    {
+      "famille": "script",
+      "dossier": false,
+      "ref": "Reseau/Ping.sh",
+      "id": "88123185439dfdf91649d95a5c8fa5a9"
+    },
+    {
+      "famille": "script",
+      "dossier": true,
+      "ref": "Reseau",
+      "id": "e1d24728996593f90730d03920f90529"
+    },
+    {
+      "famille": "touches",
+      "dossier": false,
+      "ref": "Jeux/Mine",
+      "id": "7515c2ff63c8bf24003f990047937e14"
+    }
+  ]
+}

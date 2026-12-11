@@ -175,7 +175,7 @@ pub fn element_de_objet(o: &Objet) -> Option<Element> {
     if famille == Famille::Touches && e.contenu.as_deref().is_some_and(|t| configs::analyser(t, "x").is_err()) {
         return None;
     }
-    if famille == Famille::Commandes && e.contenu.as_deref().is_some_and(|t| !crate::win32::commandes::toml_valide(t)) {
+    if famille == Famille::Commandes && e.contenu.as_deref().is_some_and(|t| !crate::win32::commandes::texte_valide(t)) {
         return None;
     }
     Some(e)
@@ -438,8 +438,8 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
             }
             Famille::Commandes => {
                 let Some(chemin) = crate::win32::commandes::chemin().filter(|c| c.is_file()) else { continue };
-                let Ok(brut) = std::fs::read_to_string(&chemin) else { return None };
-                let texte = brut.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+                // Illisible : on saute TOUTE la passe (un fichier tenu par un éditeur ne doit pas passer pour supprimé).
+                let Some(texte) = crate::win32::commandes::texte_de_synchro_du_disque() else { return None };
                 if texte.len() <= CONTENU_MAX {
                     let element = Element { famille: *f, reference: REFERENCE_COMMANDES.into(), contenu: Some(texte) };
                     sortie.push(Local { element, modifie: modifie_de(&chemin) });
@@ -479,15 +479,8 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
     match (e.famille, e.contenu.as_deref()) {
         (Famille::Commandes, None) => Ok(()),
         (Famille::Commandes, Some(texte)) => {
-            if !crate::win32::commandes::toml_valide(texte) {
-                return Err("liste de commandes illisible".into());
-            }
             // Directement : la page montre le texte de chaque commande avant qu'on la lance (contrairement à un script).
-            if crate::config::write_config_atomique(crate::win32::commandes::NOM_FICHIER, texte.to_string()) {
-                Ok(())
-            } else {
-                Err("commandes.toml n'a pas pu être écrit".into())
-            }
+            crate::win32::commandes::ecrire_depuis_synchro(texte)
         }
         (Famille::Script, None) => {
             if racine.join(&e.reference).is_dir() {
@@ -883,6 +876,18 @@ fn echanger_les_objets(client: &meteo::Client, cible: &str, jeton: &str, compte:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⛔ Les identifiants que calcule l'appli web (`fichiers.js`) : les mêmes que ceux d'ici, sinon ses objets seraient ignorés.
+    #[test]
+    fn les_identifiants_sont_ceux_de_l_appli_web() {
+        let cas: serde_json::Value = serde_json::from_str(include_str!("../../serveur_agenda/cas_de_commandes.json")).unwrap();
+        for c in cas["ids"].as_array().unwrap() {
+            let famille = Famille::lire(c["famille"].as_str().unwrap()).unwrap();
+            let attendu = c["id"].as_str().unwrap();
+            assert_eq!(id_de(famille, c["dossier"].as_bool().unwrap(), c["ref"].as_str().unwrap()), attendu);
+        }
+    }
+
     use crate::win32::agenda_echange::{appliquer_la_reponse_fichiers, requete, traiter_fichiers};
 
     fn script(reference: &str, texte: &str) -> Local {

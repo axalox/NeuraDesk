@@ -98,3 +98,6 @@ nav .actif { background: var(--accent); border-color: var(--accent); color: #fff
 .note-images { display: grid; gap: 8px; margin: 8px 0; }
 .note-image { max-width: 100%; height: auto; border-radius: 8px; display: block; }
 .cache { display: none; }
+textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; white-space: pre; overflow: auto; }
+.ligne { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.ligne input[type="checkbox"] { width: auto; min-height: 0; }
