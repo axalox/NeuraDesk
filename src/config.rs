@@ -6594,8 +6594,19 @@ pub fn load_clipboard_history() -> Vec<ClipboardEntry> {
                 // c'est lui que `ClipboardEntry` garde pour relire l'image à la
                 // demande, sans avoir à retrouver le dossier (voir sa doc).
                 let chemin = images_dir.join(file_name);
+                // ⭐ La miniature en cache d'abord : sans elle, chaque image est décodée en
+                // pleine résolution au lancement (718 Mo de blocs mesurés, 2026-12-11).
+                // (Dimensions absentes d'un vieux fichier : on retombe sur le décodage complet.)
+                let dimension = |cle: &str| entry.get(cle).and_then(|v| v.as_integer()).and_then(|v| u32::try_from(v).ok());
+                if let (Some(largeur), Some(hauteur)) = (dimension("width"), dimension("height")) {
+                    if let Some(entree) = ClipboardEntry::depuis_cache_vignette(&chemin, largeur, hauteur) {
+                        return Some(entree);
+                    }
+                }
                 let bytes = fs::read(&chemin).ok()?;
-                ClipboardEntry::from_png_bytes(&bytes, chemin)
+                let entree = ClipboardEntry::from_png_bytes(&bytes, chemin)?;
+                entree.ecrire_cache_vignette();
+                Some(entree)
             }
             _ => None,
         })
@@ -6633,6 +6644,7 @@ pub fn save_clipboard_history(history: &mut [ClipboardEntry]) {
         }
 
         let Some((file_name, width, height)) = persister_image(entry, &images_dir) else { continue };
+        kept_files.insert(format!("{file_name}.vig"));
         kept_files.insert(file_name.clone());
 
         let mut row = toml::Table::new();

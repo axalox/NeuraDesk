@@ -7227,6 +7227,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Les horloges du monde du même menu (voir `win32::horloges_monde`).
     crate::win32::horloges_monde::charger();
     let mut preload_queue: Vec<fn(&GfxDevice)> = vec![
+        // ⭐ APPLETS À LA DEMANDE (mesuré le 2026-12-11 : ~15 Mo de mémoire privée par page
+        // préchargée, surtout dans le processus GPU). Ne sont PAS préchargés : les jeux, SSH,
+        // FTP, Terminal, Scanner, Shaders, Lueurs, Textures, Moniteur, Surveillance,
+        // Enregistrer, Maths, Phonétique, Caractères, Kaomojis, DNS, Capture, À propos et
+        // Automatisations : leur fenêtre naît au premier clic (`cef_popup::toggle_with`).
+        // Les MENUS et les panneaux d'usage courant restent préchargés (page vide au clic sinon).
         crate::win32::cef_test_window::preload,
         crate::win32::cef_calendar::preload,
         crate::win32::cef_context::preload,
@@ -7249,37 +7255,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         crate::win32::cef_minuteur::preload,
         // LA FENÊTRE DES CARACTÈRES — préchargée comme les autres : sans ça sa
         // grille serait VIDE au premier clic (voir `cef_caracteres::preload`).
-        crate::win32::cef_caracteres::preload,
-        crate::win32::cef_kaomoji::preload,
-        crate::win32::cef_shaders::preload,
-        crate::win32::cef_phonetique::preload,
-        crate::win32::cef_maths::preload,
-        crate::win32::cef_enregistrer::preload,
-        crate::win32::cef_jeu2048::preload,
-        crate::win32::cef_cinq_ou_plus::preload,
-        crate::win32::cef_quadrapassel::preload,
-        crate::win32::cef_lightsoff::preload,
-        crate::win32::cef_reversi::preload,
-        crate::win32::cef_bovo::preload,
-        crate::win32::cef_patience::preload,
-        crate::win32::cef_dns::preload,
         crate::win32::cef_agenda::preload,
-        crate::win32::cef_apropos::preload,
-        crate::win32::cef_capture::preload,
-        crate::win32::cef_lueurs::preload,
-        crate::win32::cef_textures::preload,
-        crate::win32::cef_moniteur::preload,
-        crate::win32::cef_surveillance::preload,
-        crate::win32::cef_scanner::preload,
         crate::win32::cef_calculatrice::preload,
         crate::win32::cef_recherche::preload,
-        crate::win32::cef_automatisations::preload,
         crate::win32::cef_meteo::preload,
         crate::win32::cef_aide::preload,
         crate::win32::bandeau::preload,
-        crate::win32::cef_ssh::preload,
-        crate::win32::cef_ftp::preload,
-        crate::win32::cef_terminal::preload,
         crate::win32::cef_fenetres::preload,
         // LE SOUS-DOCK — les enfants d'un dossier de la barre du bas (lot 1 de
         // `docs/plans/barre-du-bas.md`). Préchargé comme les autres : la page

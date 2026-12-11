@@ -166,6 +166,34 @@ impl ClipboardEntry {
         })
     }
 
+    /// **LA MINIATURE D'UNE IMAGE DÉJÀ SUR DISQUE, SANS DÉCODER LE PNG** (2026-12-11).
+    ///
+    /// Au lancement, `from_png_bytes` décodait chaque image de l'historique en pleine résolution
+    /// (22 à 31 Mo pour une capture 4K) rien que pour en tirer 440 px : 718 Mo de blocs mesurés
+    /// avec `trace-valloc`. Le fichier `<png>.vig` garde la miniature ; on le relit à la place.
+    /// `None` si absent, d'une autre version ou d'une autre taille de miniature (le décodage
+    /// complet reprend alors, puis réécrit le cache).
+    pub fn depuis_cache_vignette(chemin: &std::path::Path, width: u32, height: u32) -> Option<Self> {
+        let octets = std::fs::read(vignette_chemin(chemin)).ok()?;
+        let (thumb_width, thumb_height, thumb_rgba) = lire_vignette(&octets, width, height)?;
+        Some(ClipboardEntry::Image {
+            width,
+            height,
+            rgba: None,
+            fichier: Some(chemin.to_path_buf()),
+            thumb_width,
+            thumb_height,
+            thumb_rgba,
+        })
+    }
+
+    /// Écrit le cache de miniature de cette entrée (sans effet pour du texte). Best-effort.
+    pub fn ecrire_cache_vignette(&self) {
+        if let ClipboardEntry::Image { width, height, fichier: Some(chemin), thumb_width, thumb_height, thumb_rgba, .. } = self {
+            let _ = std::fs::write(vignette_chemin(chemin), coder_vignette(*width, *height, *thumb_width, *thumb_height, thumb_rgba));
+        }
+    }
+
     /// **LE PNG DE CETTE IMAGE, D'OÙ QU'IL VIENNE** — encodé depuis le `rgba`
     /// quand il est encore en mémoire, ou **relu tel quel** sur le disque (le
     /// fichier EST un PNG : il n'y a rien à réencoder). `None` pour du texte, ou
@@ -703,7 +731,9 @@ unsafe fn write_dibv5(width: u32, height: u32, rgba: &[u8]) {
 /// SIDE` codé en dur ici) : `win32::notes` réutilise cette fonction avec sa
 /// propre borne, plus petite (voir `notes::NOTE_THUMB_MAX_SIDE`).
 pub(crate) fn make_thumbnail(width: u32, height: u32, rgba: &[u8], max_side: u32) -> (u32, u32, Vec<u8>) {
-    let Some(image) = image::RgbaImage::from_raw(width, height, rgba.to_vec()) else {
+    // ⛔ EMPRUNT, PAS `rgba.to_vec()` : une capture 4K pèse 30 Mo, et la copier ne servait qu'à
+    // satisfaire `from_raw` (le tampon peut très bien être un `&[u8]`).
+    let Some(image) = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, rgba) else {
         return (0, 0, Vec::new());
     };
     let longest = width.max(height).max(1);
@@ -712,6 +742,45 @@ pub(crate) fn make_thumbnail(width: u32, height: u32, rgba: &[u8], max_side: u32
     let thumb_height = ((height as f64 * scale).round() as u32).max(1);
     let thumb = image::imageops::resize(&image, thumb_width, thumb_height, image::imageops::FilterType::Triangle);
     (thumb_width, thumb_height, thumb.into_raw())
+}
+
+/// Le fichier de cache de miniature d'une image du presse-papiers : `<png>.vig`.
+pub(crate) fn vignette_chemin(png: &std::path::Path) -> std::path::PathBuf {
+    let mut nom = png.as_os_str().to_owned();
+    nom.push(".vig");
+    std::path::PathBuf::from(nom)
+}
+
+const VIGNETTE_MAGIE: &[u8; 4] = b"NDV1";
+const VIGNETTE_ENTETE: usize = 4 + 5 * 4;
+
+/// `NDV1` · côté max · largeur · hauteur · largeur miniature · hauteur miniature · pixels RGBA.
+fn coder_vignette(width: u32, height: u32, tw: u32, th: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut sortie = Vec::with_capacity(VIGNETTE_ENTETE + rgba.len());
+    sortie.extend_from_slice(VIGNETTE_MAGIE);
+    for v in [CLIPBOARD_THUMB_MAX_SIDE, width, height, tw, th] {
+        sortie.extend_from_slice(&v.to_le_bytes());
+    }
+    sortie.extend_from_slice(rgba);
+    sortie
+}
+
+/// Relit une miniature ; `None` si l'en-tête ne correspond pas (version, côté max, dimensions de
+/// l'image) ou si la longueur n'est pas celle annoncée — jamais de pixels douteux.
+fn lire_vignette(octets: &[u8], width: u32, height: u32) -> Option<(u32, u32, Vec<u8>)> {
+    if octets.len() < VIGNETTE_ENTETE || &octets[..4] != VIGNETTE_MAGIE {
+        return None;
+    }
+    let champ = |i: usize| u32::from_le_bytes(octets[4 + i * 4..8 + i * 4].try_into().unwrap());
+    if champ(0) != CLIPBOARD_THUMB_MAX_SIDE || champ(1) != width || champ(2) != height {
+        return None;
+    }
+    let (tw, th) = (champ(3), champ(4));
+    let attendu = (tw as usize).checked_mul(th as usize)?.checked_mul(4)?;
+    if tw == 0 || th == 0 || octets.len() != VIGNETTE_ENTETE + attendu {
+        return None;
+    }
+    Some((tw, th, octets[VIGNETTE_ENTETE..].to_vec()))
 }
 
 /// Encode un buffer RGBA8 en PNG (voir `win32::dash::encode_png`, la même
@@ -737,7 +806,7 @@ pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>
 /// miniature a été perdue/corrompue indépendamment (voir sa doc).
 pub(crate) fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let img = image::load_from_memory(bytes).ok()?;
-    let rgba = img.to_rgba8();
+    let rgba = img.into_rgba8();
     Some((rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
@@ -856,6 +925,42 @@ mod tests_pivoter {
 mod tests {
     use super::*;
 
+    // ---- cache de miniature (2026-12-11) ----
+    fn png_de_test(l: u32, h: u32) -> Vec<u8> {
+        let rgba: Vec<u8> = (0..l * h * 4).map(|i| (i % 251) as u8).collect();
+        encode_png(l, h, &rgba).unwrap()
+    }
+
+    #[test]
+    fn le_cache_de_vignette_rend_la_meme_miniature_sans_decoder_le_png() {
+        let dossier = std::env::temp_dir().join(format!("nd_vig_{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        let chemin = dossier.join("a.png");
+        let png = png_de_test(900, 500);
+        std::fs::write(&chemin, &png).unwrap();
+        let direct = ClipboardEntry::from_png_bytes(&png, chemin.clone()).unwrap();
+        direct.ecrire_cache_vignette();
+        // Le PNG disparaît : seule la miniature en cache peut répondre.
+        std::fs::remove_file(&chemin).unwrap();
+        let relu = ClipboardEntry::depuis_cache_vignette(&chemin, 900, 500).unwrap();
+        assert_eq!(direct, relu);
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
+
+    #[test]
+    fn un_cache_de_vignette_douteux_est_refuse() {
+        let cache = coder_vignette(900, 500, 2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(lire_vignette(&cache, 900, 500).is_some());
+        assert!(lire_vignette(&cache, 901, 500).is_none(), "autre image");
+        assert!(lire_vignette(&cache[..cache.len() - 1], 900, 500).is_none(), "tronqué");
+        let mut autre_taille = cache.clone();
+        autre_taille[4..8].copy_from_slice(&(CLIPBOARD_THUMB_MAX_SIDE + 1).to_le_bytes());
+        assert!(lire_vignette(&autre_taille, 900, 500).is_none(), "autre côté max");
+        let mut magie = cache;
+        magie[0] = b'X';
+        assert!(lire_vignette(&magie, 900, 500).is_none(), "autre version");
+    }
+
     /// Une image de `cote` × `cote` dont les pixels VARIENT — une image unie
     /// pourrait passer un test de miniature par accident.
     fn image(cote: u32) -> (u32, u32, Vec<u8>) {
@@ -961,6 +1066,7 @@ mod tests {
 
 #[cfg(test)]
 mod tests_secret {
+
     /// SONDE sur le VRAI presse-papiers : un secret est marqué « hors
     /// historique », un texte ordinaire non. Remet le texte d'avant.
     /// `cargo test --bins sonde_secret_hors_historique -- --ignored --nocapture`
