@@ -2172,6 +2172,10 @@
       ["display_settings", "Réglages de l'écran"],
       ["calculatrice", "Calculatrice"],
       ["ssh", "Serveurs SSH"],
+      // DEMANDE EXPLICITE (2026-12-10) : « j'aimerais maintenant avoir une
+      // applet client ftp ». Un PANNEAU — voir `docs/plans/ftp.md` et
+      // `win32::cef_ftp`.
+      ["ftp", "Client FTP"],
       // DEMANDE EXPLICITE (2026-09-27) : « sur l'applet color picker dans la
       // zone Intégrés de la barre de droite ». Une FENÊTRE, pas un panneau.
       ["couleurs", "Sélecteur de couleurs"],
@@ -2277,7 +2281,7 @@
     // case restait trompeur, et ils sont désactivés d'office côté Rust (voir
     // `app::SECONDARY_DEFAULT_DISABLED_FEATURES`).
     const SECONDARY_TOPBAR_FEATURES =
-      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches"].includes(name));
+      TOPBAR_FEATURES.filter(([name]) => !["terminal", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp"].includes(name));
     // Noms de `SECONDARY_TOPBAR_FEATURES` dont l'état par défaut (avant tout
     // réglage propre à cet écran) est désactivé, indépendamment du réglage
     // PRIMAIRE — même liste que `app::SECONDARY_DEFAULT_DISABLED_FEATURES`
@@ -3879,7 +3883,7 @@
 
     // Panneaux à un seul curseur « Contenu » dans « Taille du contenu des
     // dashs » — même liste que win32::taille_panneaux::PANNEAUX.
-    const PANEL_SCALE_TARGETS = [["Calendrier", "calendar"], ["Minuteur", "minuteur"], ["Surveillance", "surveillance"], ["Calculatrice", "calculatrice"], ["Serveurs SSH", "ssh"], ["Terminal", "terminal"], ["Dash dossier", "dossier"], ["Visionneuse", "visionneuse"], ["Sélecteur de couleurs", "couleurs"], ["Aide", "aide"], ["Scanner", "scanner"], ["Recherche", "recherche"], ["Automatisations", "automatisations"], ["Météo", "meteo"], ["Éditeur de shaders", "shaders"], ["Éditeur de lueurs", "lueurs"], ["Éditeur de textures", "textures"], ["Éditeur d'image", "editeur_image"], ["Moniteur système", "moniteur"]];
+    const PANEL_SCALE_TARGETS = [["Calendrier", "calendar"], ["Minuteur", "minuteur"], ["Surveillance", "surveillance"], ["Calculatrice", "calculatrice"], ["Serveurs SSH", "ssh"], ["Client FTP", "ftp"], ["Terminal", "terminal"], ["Dash dossier", "dossier"], ["Visionneuse", "visionneuse"], ["Sélecteur de couleurs", "couleurs"], ["Aide", "aide"], ["Scanner", "scanner"], ["Recherche", "recherche"], ["Automatisations", "automatisations"], ["Météo", "meteo"], ["Éditeur de shaders", "shaders"], ["Éditeur de lueurs", "lueurs"], ["Éditeur de textures", "textures"], ["Éditeur d'image", "editeur_image"], ["Moniteur système", "moniteur"]];
 
     // La rubrique demandée par `window.ouvrirRubrique` (plus bas), rejouée par
     // chaque reconstruction tant qu'elle est armée.
@@ -7286,7 +7290,7 @@
       // menus pour lesquels je n'ai pas accès au réglage de la couleur ». La
       // liste doit rester IDENTIQUE à `FENETRES_ACCENT` (test de parité côté
       // `win32::cef_settings`).
-      const ACCENT_TARGETS = [["Dash", "dash"], ["Réglages", "settings"], ["Presse-papiers", "clipboard"], ["Notes", "notes"], ["Calendrier", "calendar"], ["Minuteur", "minuteur"], ["Surveillance", "surveillance"], ["Calculatrice", "calculatrice"], ["Serveurs SSH", "ssh"], ["Terminal", "terminal"], ["Dash dossier", "dossier"], ["Visionneuse", "visionneuse"], ["Sélecteur de couleurs", "couleurs"], ["Éditeur d'image", "editeur"], ["Scanner", "scanner"], ["Dégradé animé", "shaders"], ["Lueurs", "lueurs"], ["Textures", "textures"], ["Moniteur système", "moniteur"], ["Recherche", "recherche"], ["Automatisations", "automatisations"], ["Météo", "meteo"], ["Aide", "aide"], ["Caractères", "caracteres"], ["Kaomojis", "kaomoji"], ["Symboles phonétiques", "phonetique"], ["Mathématiques", "maths"], ["Enregistrement d'écran", "enregistrer"], ["2048", "jeu2048"], ["Cinq ou plus", "cinq_ou_plus"], ["Quadrapassel", "quadrapassel"], ["Lights Off", "lightsoff"], ["Reversi", "reversi"], ["Bovo", "bovo"], ["Patience", "patience"], ["Réglages réseau", "dns"], ["Agenda partagé", "agenda"], ["À propos", "apropos"], ["Capture d'écran", "capture"], ["Dash fenêtres", "fenetres"]];
+      const ACCENT_TARGETS = [["Dash", "dash"], ["Réglages", "settings"], ["Presse-papiers", "clipboard"], ["Notes", "notes"], ["Calendrier", "calendar"], ["Minuteur", "minuteur"], ["Surveillance", "surveillance"], ["Calculatrice", "calculatrice"], ["Serveurs SSH", "ssh"], ["Client FTP", "ftp"], ["Terminal", "terminal"], ["Dash dossier", "dossier"], ["Visionneuse", "visionneuse"], ["Sélecteur de couleurs", "couleurs"], ["Éditeur d'image", "editeur"], ["Scanner", "scanner"], ["Dégradé animé", "shaders"], ["Lueurs", "lueurs"], ["Textures", "textures"], ["Moniteur système", "moniteur"], ["Recherche", "recherche"], ["Automatisations", "automatisations"], ["Météo", "meteo"], ["Aide", "aide"], ["Caractères", "caracteres"], ["Kaomojis", "kaomoji"], ["Symboles phonétiques", "phonetique"], ["Mathématiques", "maths"], ["Enregistrement d'écran", "enregistrer"], ["2048", "jeu2048"], ["Cinq ou plus", "cinq_ou_plus"], ["Quadrapassel", "quadrapassel"], ["Lights Off", "lightsoff"], ["Reversi", "reversi"], ["Bovo", "bovo"], ["Patience", "patience"], ["Réglages réseau", "dns"], ["Agenda partagé", "agenda"], ["À propos", "apropos"], ["Capture d'écran", "capture"], ["Dash fenêtres", "fenetres"]];
       // Seuls ces panneaux ont une icône de dock qui sait prendre leur fond
       // (voir `app::run`, `*_accent.icon_bg`) — ailleurs la case serait MORTE.
       const ICON_BG_TARGETS = ["dash", "settings", "clipboard", "notes"];

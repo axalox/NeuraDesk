@@ -3064,6 +3064,20 @@ impl Dock {
             hidden: false,
             sorte: SorteEspace::Rond,
         });
+        // ⭐ **CLIENT FTP** (voir `win32::cef_ftp`) — EN DERNIER (après le
+        // remappage de touches), même règle. Sa place par défaut (barre de
+        // droite, zone Intégrés) est posée par `app::run` (voir `zones.toml`).
+        icons.push(Icon {
+            label: 'x',
+            color: bar_fg,
+            has_texture: false,
+            external_texture: true,
+            is_spacer: false,
+            spacer_size: 0.0,
+            zone_height: 0.0, zone_lead: 0.0, zone_columns: DEFAULT_ZONE_COLUMNS, zone_locked: false, zone_show_name: false, zone_permanent: false,
+            hidden: false,
+            sorte: SorteEspace::Rond,
+        });
         // Les épingles de la VRAIE barre des tâches Windows (voir
         // `win32::taskbar_pins`) ne sont PAS créées ici — voir
         // `ensure_winpin_capacity`, appelée PLUS TARD par `app::run`, après
@@ -13258,8 +13272,9 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // 2026-11-10 : 8 épingles dynamiques débordaient encore d'une case ;
         // puis 7 → 6 à l'ajout de la Mascotte, 2026-11-14 ; 6 → 5 à l'ajout du
         // DNS, 2026-11-22 ; 5 → 4 à l'ajout de l'Agenda partagé, 2026-11-30 ; 4 → 3 à la Batterie,
-        // 2026-12-03 ; 3 → 2 à la Lecture à voix haute, 2026-12-03).
-        dock.set_dynamic_apps(1); // 2 → 1 à la Remappage de touches, 2026-12-04
+        // 2026-12-03 ; 3 → 2 à la Lecture à voix haute, 2026-12-03 ; 2 → 1 au Remappage de
+        // touches, 2026-12-04).
+        dock.set_dynamic_apps(0); // 1 → 0 à l'ajout du client FTP, 2026-12-10
         dock.empilement_force = Some(reglage);
         dock
     }
@@ -16612,14 +16627,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // ⚠️ **JUSQU'À 55** — la Batterie (2026-12-03), même raison.
         // ⚠️ **JUSQU'À 56** — la Lecture à voix haute (2026-12-03), même raison.
         // ⚠️ **JUSQU'À 57** — le Remappage de touches (2026-12-04), même raison.
-        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 92, 93];
+        // ⚠️ **JUSQU'À 58** — le client FTP (2026-12-10), même raison.
+        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 92, 93];
         dock.set_icon_order(avant.clone(), vec![], vec![], vec![]);
 
         // --- RETRAIT de l'épingle 5 ---
         dock.decaler_le_bloc_des_epingles(5, limite, true);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 92, 93],
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 92, 93],
             "sa citation part, celles de ]5, 92[ reculent d'un cran, et RIEN au-dessus ne bouge"
         );
 
@@ -16627,7 +16643,7 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.decaler_le_bloc_des_epingles(5, limite, false);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 92, 93],
+            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 92, 93],
             "l'ajout est l'inverse du retrait — la citation de 5, elle, est reposée par l'APPELANT"
         );
     }

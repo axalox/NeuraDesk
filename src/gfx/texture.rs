@@ -245,6 +245,11 @@ pub(crate) const SHOW_DESKTOP_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcon
 /// avant d'entrer dans les thèmes d'icônes (2026-10-12).
 pub(crate) const MASQUE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/masque.png");
 
+/// L'applet « FTP » : le disque dur de `TopbarIcons/ftp.png` (SVG Keyline
+/// `hard-drive`, voir `TopbarIcons/SOURCE.md`), rastérisé au gabarit des
+/// autres icônes.
+pub(crate) const FTP_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ftp.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

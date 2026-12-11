@@ -728,3 +728,22 @@ DEMANDE : lire les notifications, le texte copié, les notes ; une applet dans I
 - `fluent_couleur/` et `fluent_3d/` : 💬 « Speech balloon » de Fluent Emoji (MIT, © Microsoft),
   rendu par `tools/rasteriser_fluent_emoji.py` (entrée `lecture_voix`).
 - Glyphe Fluent : E8D6 (distinct de tous les autres glyphes des applets).
+
+## ftp.png — un disque dur, dans les quatre thèmes (2026-12-10)
+
+DEMANDE : « j'aimerais maintenant avoir une applet client ftp » (`win32::cef_ftp`).
+Le DISQUE DUR : même idée dans les trois jeux, pour se reconnaître d'un coup d'œil.
+
+- `ftp.png` : RASTÉRISÉ depuis le SVG Keyline `hard-drive` (MIT, Iconify
+  `keyline-icons/hard-drive`, conservé octet pour octet dans
+  `svg/keyline-icons/`) — `resvg --width 128 --height 128`, comme
+  `bell.png`/`power.png`. ⭐ La racine n'est PAS une copie d'`energy/` cette fois :
+  le SVG Keyline est la source de la racine, les autres thèmes reprennent la même idée.
+- `energy/` : `hard-drive` d'Energy Icons (MIT, © 2026 Sam Passmore), graisse
+  `48-bold.svg`, rendu par `tools/rasteriser_energy.py` (entrée `ftp`).
+- `fluent_couleur/` et `fluent_3d/` : 💾 « Computer disk » de Fluent Emoji (MIT, © Microsoft),
+  rendu par `tools/rasteriser_fluent_emoji.py` (entrée `ftp`).
+- Script de la seule icône : `C:/ndwork/scripts/ftp_icones.py`.
+  Glyphe Fluent : E7B3 — un DISQUE vu par la sonde `sonde_des_glyphes` le
+  2026-12-10 ; E718 d'abord cité est REJETÉ, il dessinait une courbe
+  diagonale.

@@ -92,6 +92,9 @@ EMOJI = [
     ("lecture_voix", "Speech balloon"),
     ("batterie", "Battery"),
     ("remappage", "Computer mouse"),
+    # L'applet « FTP » (2026-12-10) : le disque dur, même idée que le SVG
+    # Keyline `hard-drive` de la racine et l'Energy Icons `hard-drive`.
+    ("ftp", "Computer disk"),
 ]
 
 

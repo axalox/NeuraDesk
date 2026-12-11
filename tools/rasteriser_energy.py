@@ -62,6 +62,9 @@ ICONES = [
     ("lecture_voix", "message-dots"),
     ("batterie", "battery-half"),
     ("remappage", "keyboard"),
+    # L'applet « FTP » (2026-12-10) : le disque dur — même idée que le SVG
+    # Keyline `hard-drive` de la racine et l'emoji Fluent « Computer disk ».
+    ("ftp", "hard-drive"),
 ]
 
 

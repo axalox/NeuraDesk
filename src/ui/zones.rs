@@ -1201,7 +1201,10 @@ mod tests {
         // redevenu une APPLET**, les trois remplisseurs sont **64, 62 et 63**.
         // ⚠️ **REMONTÉES UNE VINGT-DEUXIÈME FOIS le 2026-12-03** (la Lecture à voix haute, 58ᵉ applet) :
         // **62 est redevenu une APPLET**, les trois remplisseurs sont **65, 63 et 64**.
-        let haut_droite = vec![9, 11, 10, 66, 2, 64, 12, 1, 8, 148, 147, 146, 65];
+        // ⚠️ **REMONTÉES UNE VINGT-TROISIÈME FOIS le 2026-12-10** (le client FTP, 60ᵉ applet — le
+        // Remappage de touches, 59ᵉ, est passé sans commentaire) : **64 est redevenu une APPLET**,
+        // les trois remplisseurs sont **67, 65 et 66**.
+        let haut_droite = vec![9, 11, 10, 67, 2, 65, 12, 1, 8, 148, 147, 146, 66];
         (gauche, droite, haut_gauche, haut_droite)
     }
 
@@ -1609,7 +1612,9 @@ mod tests {
         // ⚠️ Puis **57** le 2026-11-10 (Reversi), avec la fixture.
         // ⚠️ Puis **58** le 2026-11-10 (Bovo), avec la fixture.
         // ⚠️ Puis **59** le 2026-11-10 (la Patience), avec la fixture.
-        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(65));
+        // ⚠️ Puis **66** le 2026-12-10 (le client FTP), avec la fixture — la chaîne n'a plus été
+        // tenue à jour depuis 59 : la valeur avait déjà atteint 65 au Remappage de touches.
+        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(66));
         // Au-dela du dernier rang, aucun espace.
         assert_eq!(dock.spacer_index_at_rank(ordres, cle(4)), None);
     }
@@ -1645,7 +1650,8 @@ mod tests {
         // remplisseurs de `haut_droite`, donc celui qui reste un espace le plus longtemps.
         // ⚠️ 58 → 59 le 2026-11-10 (Bovo), même raison.
         // ⚠️ 59 → 60 le 2026-11-10 (la Patience), même raison.
-        assert!(dock.is_spacer(66), "premisse : un remplisseur est bien un espace");
+        // ⚠️ Puis **67** le 2026-12-10 (le client FTP), même raison.
+        assert!(dock.is_spacer(67), "premisse : un remplisseur est bien un espace");
         // ⚠️ Les remplisseurs SONT des espaces, mais seuls ceux qu'une liste cite prennent un
         // rang. La barre de gauche en cite 3 (116..118) et non les 77 remplisseurs ; celle du
         // haut en cite 3 d'entre eux (35, 33, 34) en plus de ses 4 espaces « vrais ».

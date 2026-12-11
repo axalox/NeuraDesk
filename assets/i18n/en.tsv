@@ -45,6 +45,7 @@ Après l'installation	After installing
 Avant de commencer : les programmes à installer	Before you start: programs to install
 Avec le réglage	With the setting
 C'est le cas des	This is the case for
+Cette première version est le squelette du panneau : la connexion et la navigation arrivent dans une prochaine mise à jour.	This first version is the skeleton of the panel: the connection and navigation arrive in an upcoming update.
 Chaque	Each
 Chrome, Edge, Brave, Opera, Vivaldi :	Chrome, Edge, Brave, Opera, Vivaldi:
 Clic droit	Right-click
@@ -52,6 +53,7 @@ Clic droit sur un espace vide	Right-click on an empty space
 Clic droit sur un séparateur	Right-click on a separator
 Clic droit sur une icône de la zone de notification	Right-click on a notification area icon
 Clic gauche	Left-click
+Client FTP	FTP client
 Dans le Moniteur système,	In System Monitor,
 Dans le dash dossier,	In the folder dash,
 Désépingler	Unpin
@@ -104,6 +106,7 @@ Survol	Hover
 Télécharger VLC sur	Download VLC from
 Télécharger, puis installer	Download, then install
 Un menu s'ouvre	A menu opens
+Un navigateur pour les serveurs FTP : parcourir les dossiers, télécharger et téléverser des fichiers avec la progression, créer, renommer et supprimer, et des serveurs mémorisés. Comme l'applet SSH, elle ouvre un panneau à deux volets : le serveur FTP d'un côté, « ce PC » de l'autre. FTP en clair ou FTPS explicite (chiffré), choisi par serveur.	A browser for FTP servers: walk the folders, download and upload files with progress, create, rename and delete, and remembered servers. Like the SSH applet, it opens a two-pane panel: the FTP server on one side, “This PC” on the other. Plain FTP or explicit FTPS (encrypted), chosen per server.
 Un panneau et un menu ne se ressemblent pas par hasard : un	A panel and a menu don't look different by accident: a
 Voir l'aide	See help
 Windows 64 bits	Windows 64-bit
@@ -738,6 +741,25 @@ Votre voix	Your voice
 Aucune fenêtre sur ce bureau — Échap : revenir.	No windows on this desktop — Esc: go back.
 Glisser : tourner · Molette : zoomer · Clic : choisir · Clic molette, double-clic ou Entrée : basculer vers la fenêtre · Clic molette dans le vide ou Échap : fermer	Drag: rotate · Wheel: zoom · Click: select · Middle-click, double-click or Enter: switch to the window · Middle-click on empty space or Esc: close
 réduite	minimized
+# == ftp.html
+Client FTP et FTPS.	FTP and FTPS client.
+Fermer le panneau	Close the panel
+Serveurs FTP	FTP servers
+Transport	Transport
+Port	Port
+192.168.1.1 ou serveur.exemple.fr	192.168.1.1 or server.example.com
+FTP clair (port 21)	Plain FTP (port 21)
+FTPS explicite avec TLS (port 21)	Explicit FTPS with TLS (port 21)
+Accepter un certificat auto-signé ou expiré	Accept a self-signed or expired certificate
+À ne cocher que pour un serveur que vous maîtrisez : la connexion reste chiffrée, mais son identité n'est plus vérifiée.	Only tick this for a server you control: the connection stays encrypted, but its identity is no longer checked.
+Oublier le mot de passe enregistré	Forget the saved password
+(enregistré — laisser vide pour le garder)	(saved — leave empty to keep it)
+Demandé à chaque connexion si vide	Asked on every connection if empty
+Modifier ce serveur	Edit this server
+Réponse illisible du serveur.	Unreadable reply from the server.
+Un transfert est déjà en cours sur cette connexion.	A transfer is already running on this connection.
+Le dossier local de destination n'existe pas.	The local destination folder does not exist.
+Le mot de passe n'a pas pu être chiffré.	The password could not be encrypted.
 # == jeu2048.html
 Annuler le coup précédent	Undo last move
 Flèches ou Z Q S D — ou glissez — pour déplacer les tuiles.	Arrow keys or W A S D — or swipe — to move the tiles.

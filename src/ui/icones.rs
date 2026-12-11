@@ -187,6 +187,7 @@ macro_rules! jeu_couleur {
         pub const BATTERIE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/batterie.png"));
         pub const LECTURE_VOIX: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecture_voix.png"));
         pub const REMAPPAGE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/remappage.png"));
+        pub const FTP: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ftp.png"));
         }
     };
 }
@@ -368,10 +369,15 @@ const LOUPE: Icone = Icone { png: texture::LOUPE_ICON_PNG, fluent: '\u{E8A3}', f
 /// **LE MONITEUR SYSTÈME** (voir `win32::cef_moniteur`). Le glyphe Segoe Fluent
 /// `E9D9` (« Diagnostic ») : un écran traversé d'un tracé de pouls — VU au rendu.
 const MONITEUR: Icone = Icone { png: texture::MONITEUR_ICON_PNG, fluent: '\u{E9D9}', fluent_couleur: fluent_couleur::MONITEUR, fluent_3d: fluent_3d::MONITEUR, energy: energy::MONITEUR };
+/// **L'APPLET « FTP »** (voir `win32::cef_ftp`). Le glyphe Segoe Fluent `E7B3`
+/// dessine un DISQUE — vu par la sonde `sonde_des_glyphes` le 2026-12-10, même
+/// idée que les PNG `hard-drive` des thèmes (E718, d'abord cité, dessinait une
+/// courbe diagonale : REJETÉ).
+const FTP: Icone = Icone { png: texture::FTP_ICON_PNG, fluent: '\u{E7B3}', fluent_couleur: fluent_couleur::FTP, fluent_3d: fluent_3d::FTP, energy: energy::FTP };
 
-/// Les cinquante-sept icônes, pour les tests qui les parcourent toutes.
+/// Les soixante icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 59] = [
+const TOUTES: [Icone; 60] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -431,6 +437,7 @@ const TOUTES: [Icone; 59] = [
     NARRATEUR,
     LOUPE,
     MONITEUR,
+    FTP,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -496,6 +503,7 @@ pub struct JeuIcones {
     pub narrateur: Texture,
     pub loupe: Texture,
     pub moniteur: Texture,
+    pub ftp: Texture,
 }
 
 impl JeuIcones {
@@ -567,6 +575,7 @@ impl JeuIcones {
             narrateur: charger(NARRATEUR)?,
             loupe: charger(LOUPE)?,
             moniteur: charger(MONITEUR)?,
+            ftp: charger(FTP)?,
         })
     }
 }
@@ -781,6 +790,10 @@ mod tests {
             0xEC4A, 0xE8A5, // candidats « scanner »
             0xE8FE, 0xE91B, 0xE7B3, 0xE7E8, 0xE838, 0xE945,
             0xE943, // candidat « éditeur de shaders »
+            // E718 a été ESSAYÉ pour « FTP » (2026-12-10) et REJETÉ : la sonde montre
+            // une courbe diagonale, pas un disque dur. C'est E7B3 — DÉJÀ dans cette
+            // liste (candidat scanner, non retenu) — qui dessine un DISQUE : c'est lui
+            // que l'applet FTP a retenu, même idée que ses PNG `hard-drive`.
         ];
         for point in A_ESSAYER {
             let Some(c) = char::from_u32(point) else { continue };

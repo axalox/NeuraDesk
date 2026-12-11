@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<!--
+  SERVEURS FTP (voir `win32::cef_ftp`, qui porte la liste des actions,
+  `win32::ftp` le client, `win32::ftp_serveurs` les serveurs enregistrés, et
+  `docs/plans/ftp.md`). Modèle : Submarine — un onglet par connexion.
+
+  ÉTAT REÇU (window.setState) :
+    { serveurs: [{ id, nom, libelle, hote, port, utilisateur, tls: "clair" | "explicite",
+                   ignorerCertificat }],
+      contentScale
+  ⚠️ Le secret n'arrive JAMAIS ici — seulement `secretDefini`. Un secret saisi
+  part par le canal POST (`ftp/secret/{onglet}`, `ftp/fiche`), jamais dans une
+  URL.
+
+  APPELS DE RUST (window.ftp.*) : etat(onglet, nom), erreur(onglet, message),
+  ftp(onglet, réponse), ficheEnregistree(id, erreur), local(onglet, réponse).
+
+  ⚠️ **LES ONGLETS VIVENT ICI** : la page numérote les connexions. Masquer le
+  panneau ne recharge pas la page — les connexions survivent, et Rust continue
+  d'y verser l'état.
+
+  RÉPONSES FTP (window.ftp(onglet, r)) :
+    r.chemin + r.entrees [{ nom, dossier, lien, taille, modifie }]  listage
+    r.fait (message) + r.erreurs [lignes]  une opération est finie → on relit
+    r.progres { nom, fait, total }         un transfert avance
+    r.erreur (message)
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<link rel="stylesheet" href="fonts/polices.css">
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .zoome { zoom: var(--text-scale); }
+  button {
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    color: inherit;
+    border: none;
+    border-radius: var(--nd-rayon-controle);
+    padding: 5px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button.principal { background: rgb(var(--popup-accent-solid-rgb)); }
+  button.discret { background: none; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  button.discret:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  .cache { display: none !important; }
+  input {
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.18 * var(--popup-fond-alpha, 1)));
+    border-radius: var(--nd-rayon-controle);
+    color: inherit;
+    font: inherit;
+    padding: 5px 8px;
+    box-sizing: border-box;
+    width: 100%;
+  }
+  input:focus { outline: none; border-color: rgb(var(--popup-accent-solid-rgb)); }
+
+  /* ---- LA BARRE D'ONGLETS ---- */
+  #haut { display: flex; align-items: center; gap: 4px; padding: 8px 10px 0; flex: 0 0 auto; }
+  #onglets { display: flex; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .onglet {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 6px 6px 10px;
+    border-radius: var(--nd-rayon-controle) var(--nd-rayon-controle) 0 0;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1)));
+    white-space: nowrap; cursor: pointer; flex: 0 0 auto; max-width: 220px;
+  }
+  .onglet:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1))); }
+  .onglet.actif { background: rgba(var(--popup-accent-rgb), calc(0.35 * var(--popup-fond-alpha, 1))); }
+  .onglet .titre { overflow: hidden; text-overflow: ellipsis; }
+  .onglet .compte { font-size: 11px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
+  .onglet .fermer { background: none; padding: 0 5px; opacity: calc(.6 * max(1, var(--popup-alpha, 1))); font-size: 12px; }
+  .onglet .fermer:hover { opacity: 1; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+  .point { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.35 * var(--popup-fond-alpha, 1))); }
+  .point.connexion, .point.authentification { background: rgb(240, 190, 80); }
+  .point.ouvert { background: rgb(90, 200, 120); }
+  .point.ferme { background: rgb(230, 100, 90); }
+  #fermer-panneau { background: none; font-size: 16px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
+
+  #milieu { flex: 1 1 auto; min-height: 0; display: flex; }
+  #milieu > #corps { flex: 1 1 auto; min-width: 0; }
+  #corps {
+    flex: 1 1 auto; min-height: 0; position: relative;
+    border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
+  }
+  .vue { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+  /* ---- L'ACCUEIL : LES SERVEURS ---- */
+  #accueil { overflow-y: auto; padding: 12px 16px 16px; display: block; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  h2 { margin: 16px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); }
+  .ligne { display: flex; align-items: center; gap: 8px; }
+  .pousse { flex: 1 1 auto; }
+  #liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+  .serveur {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px;
+    border-radius: var(--nd-rayon-controle);
+    background: rgba(var(--popup-accent-rgb), calc(0.14 * var(--popup-fond-alpha, 1)));
+  }
+  .serveur .texte { flex: 1 1 auto; min-width: 0; cursor: pointer; }
+  .serveur .nom { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .serveur .adresse { font-size: 12px; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vide { opacity: calc(.55 * max(1, var(--popup-alpha, 1))); font-style: italic; }
+
+  #formulaire { max-width: 520px; }
+  #formulaire .champ { margin-bottom: 10px; }
+  #formulaire label { display: block; font-size: 12px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); margin-bottom: 3px; }
+  .deux { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+  .choix button.actif { background: rgb(var(--popup-accent-solid-rgb)); }
+  .erreur { color: rgb(255, 130, 120); min-height: 18px; font-size: 13px; }
+  .aide { font-size: 12px; opacity: calc(.55 * max(1, var(--popup-alpha, 1))); }
+
+  /* ---- UNE SESSION ---- */
+  .etat-session {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 10px; font-size: 12px; flex: 0 0 auto;
+  }
+  .etat-session .message { flex: 1 1 auto; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .etat-session .message.erreur { opacity: 1; }
+  .etat-session button { padding: 2px 8px; font-size: 12px; }
+
+  /* ---- LA VUE FICHIERS ---- */
+  .fichiers { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: row; }
+  .fichiers .volet { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .fichiers .volet.local { flex: 0 0 45%; }
+  .fichiers .volet.distant { flex: 1 1 0; }
+  .fichiers .hote-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .fichiers .titre-volet { font-size: 12px; font-weight: 600; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); margin-right: 2px; }
+  .fichiers .separation {
+    flex: 0 0 34px; display: flex; align-items: center; justify-content: center; cursor: col-resize;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1)));
+    border-left: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
+    border-right: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
+  }
+  .fichiers .separation:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.09 * var(--popup-fond-alpha, 1))); }
+  .fichiers .transferts { display: flex; flex-direction: column; gap: 10px; }
+  .fichiers .transferts button { padding: 4px 7px; cursor: pointer; }
+  .fichiers .transferts button:disabled { opacity: calc(.35 * max(1, var(--popup-alpha, 1))); cursor: default; }
+  body.glisse, body.glisse * { cursor: col-resize !important; user-select: none; }
+  .fichiers .outils { display: flex; align-items: center; gap: 4px; padding: 6px 10px; flex: 0 0 auto; flex-wrap: wrap; }
+  .fichiers .outils button { padding: 3px 8px; font-size: 13px; }
+  .fichiers .outils button:disabled { opacity: calc(.35 * max(1, var(--popup-alpha, 1))); cursor: default; }
+  .fichiers .chemin { flex: 1 1 200px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  .fichiers .filtre { flex: 0 1 150px; font-size: 12px; }
+  .fichiers .statut { padding: 2px 10px 6px; font-size: 12px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); min-height: 16px; flex: 0 0 auto;
+                      white-space: pre-wrap; max-height: 5.5em; overflow-y: auto; }
+  .fichiers .statut.erreur { opacity: 1; }
+  .fichiers .table { flex: 1 1 auto; min-height: 0; overflow-y: auto; outline: none; background: rgba(0, 0, 0, .18); }
+  .fichiers .rangee {
+    display: grid; grid-template-columns: minmax(0, 1fr) 70px 110px;
+    gap: 8px; padding: 3px 10px; font-size: 13px; cursor: default; user-select: none;
+  }
+  .fichiers .local .rangee { grid-template-columns: minmax(0, 1fr) 70px 110px; }
+  .fichiers .rangee > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fichiers .rangee .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .fichiers .rangee:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
+  .fichiers .rangee.choisie { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  .fichiers .entete { position: sticky; top: 0; font-size: 12px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); cursor: pointer;
+                      background: rgb(var(--popup-bg-rgb, 32, 32, 36)); }
+  .fichiers .entete:hover { background: rgb(var(--popup-bg-rgb, 32, 32, 36)); }
+  .fichiers .dossier-nom { font-weight: 600; }
+  .case { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: 1 !important; }
+  .case input { width: auto; }
+  .nom-session { font-weight: 600; cursor: text; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+  .nom-champ {
+    font: inherit; font-size: 12px; width: 160px; color: inherit;
+    background: rgba(0, 0, 0, .35); border: 1px solid rgba(var(--popup-accent-rgb), calc(.8 * var(--popup-fond-alpha, 1)));
+    border-radius: 3px; padding: 0 3px; outline: none;
+  }
+  .dialogue-fond {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .45);
+  }
+  .dialogue {
+    max-width: 480px; margin: 16px; padding: 16px;
+    border-radius: var(--nd-rayon-controle);
+    background: rgb(var(--popup-bg-rgb, 32, 32, 36));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+  }
+  .dialogue h3 { margin: 0 0 8px; font-size: 15px; }
+  .dialogue p { margin: 0 0 10px; font-size: 13px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
+  .dialogue .ligne { justify-content: flex-end; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="haut" class="zoome">
+  <div id="onglets"></div>
+  <button id="fermer-panneau" class="discret" onclick="go('close')" title="Fermer le panneau (les connexions restent ouvertes)"><span class="ico ico-x"></span></button>
+</div>
+
+<div id="milieu">
+<div id="corps">
+  <section id="accueil" class="vue zoome">
+    <div class="ligne">
+      <h1 class="pousse">Serveurs FTP</h1>
+      <button id="ajouter" class="principal">+ Ajouter un serveur</button>
+    </div>
+    <div id="liste-bloc">
+      <h2>Enregistrés</h2>
+      <div id="liste"></div>
+      <div class="aide" style="margin-top: 10px">Un clic sur un serveur ouvre une connexion dans un nouvel onglet.</div>
+    </div>
+
+    <div id="formulaire" class="cache">
+      <h2 id="formulaire-titre">Nouveau serveur</h2>
+      <div class="champ"><label for="f-nom">Nom (facultatif)</label><input id="f-nom" type="text" spellcheck="false" placeholder="ex. NAS maison"></div>
+      <div class="champ deux">
+        <div><label for="f-hote">Adresse</label><input id="f-hote" type="text" spellcheck="false" placeholder="192.168.1.1 ou serveur.exemple.fr"></div>
+        <div><label for="f-port">Port</label><input id="f-port" type="text" inputmode="numeric" placeholder="21"></div>
+      </div>
+      <div class="champ"><label for="f-utilisateur">Identifiant</label><input id="f-utilisateur" type="text" spellcheck="false" placeholder="ftpuser"></div>
+      <div class="champ"><label for="f-secret">Mot de passe</label><input id="f-secret" type="password" autocomplete="off"></div>
+      <div class="champ cache" id="f-oublier-champ"><label class="case"><input type="checkbox" id="f-oublier"> Oublier le mot de passe enregistré</label></div>
+      <div class="champ">
+        <label>Transport</label>
+        <div class="ligne choix">
+          <button id="f-transport-clair" type="button">FTP clair (port 21)</button>
+          <button id="f-transport-explicite" type="button">FTPS explicite avec TLS (port 21)</button>
+        </div>
+      </div>
+      <div class="champ" id="f-tls-champ">
+        <label class="case"><input type="checkbox" id="f-ignore-cert"> Accepter un certificat auto-signé ou expiré</label>
+        <div class="aide">À ne cocher que pour un serveur que vous maîtrisez : la connexion reste chiffrée, mais son identité n'est plus vérifiée.</div>
+      </div>
+      <div class="erreur" id="f-erreur"></div>
+      <div class="ligne">
+        <button id="f-supprimer" class="discret">Supprimer ce serveur</button>
+        <span class="pousse"></span>
+        <button id="f-annuler">Annuler</button>
+        <button id="f-enregistrer" class="principal">Enregistrer</button>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script>
+  // `el` et `go` — MÊMES HELPERS que les autres pages du dépôt.
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (key === "class") node.className = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value);
+    }
+    for (const child of children || []) {
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
+
+  const actions = [];
+  let actionsPrevues = false;
+  function go(...segments) {
+    actions.push("neuradesk://ftp/" + segments.map((s) => encodeURIComponent(String(s))).join("/"));
+    if (!actionsPrevues) viderActions();
+  }
+  function viderActions() {
+    const suivante = actions.shift();
+    if (!suivante) { actionsPrevues = false; return; }
+    actionsPrevues = true;
+    location.href = suivante;
+    setTimeout(viderActions, 0);
+  }
+
+  const CANAL = "http://neuradesk-data.invalid/";
+  const encodeur = new TextEncoder();
+  function poster(route, texte) {
+    return fetch(CANAL + route, { method: "POST", body: encodeur.encode(texte) });
+  }
+
+  let state = { serveurs: [], contentScale: 1 };
+  const $ = (id) => document.getElementById(id);
+
+  // =========================================================================
+  // LES ONGLETS — une connexion par onglet, l'accueil étant l'onglet 0
+  // =========================================================================
+
+  const sessions = new Map();
+  let prochainOnglet = 1;
+  let actif = 0; // 0 = l'accueil
+
+  // Qui est montré : l'accueil seul quand il est choisi, sinon la connexion
+  // active et elle seule. Les autres restent dans `#corps`, cachées.
+  function disposer() {
+    $("accueil").classList.toggle("cache", actif !== 0);
+    for (const x of sessions.values()) x.vue.classList.toggle("cache", x.id !== actif);
+  }
+
+  // **LE NOM DE CHAQUE CONNEXION**
+  function etiqueter(s) {
+    if (s.edition) return;
+    s.etiquette.replaceChildren(s.nom || s.libelle);
+    s.etiquette.title = (s.nom || s.libelle) + "\nDouble-clic : renommer";
+  }
+
+  function renommer(id) {
+    const s = sessions.get(id);
+    if (!s || s.edition) return;
+    s.edition = true;
+    const champ = el("input", { class: "nom-champ", type: "text", maxlength: "60", placeholder: s.libelle, value: s.nom || "" });
+    const finir = (valeur) => {
+      if (!s.edition) return;
+      s.edition = false;
+      if (valeur !== null) s.nom = valeur.trim().slice(0, 60);
+      etiqueter(s);
+      renderOnglets();
+      focaliser(s);
+    };
+    champ.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finir(champ.value);
+      else if (e.key === "Escape") finir(null);
+    });
+    champ.addEventListener("blur", () => finir(champ.value));
+    for (const type of ["click", "dblclick", "mousedown", "auxclick"]) champ.addEventListener(type, (e) => e.stopPropagation());
+    s.etiquette.replaceChildren(champ);
+    requestAnimationFrame(() => { champ.focus(); champ.select(); });
+  }
+
+  function renderOnglets() {
+    const barre = $("onglets");
+    barre.replaceChildren(el("div", {
+      class: "onglet" + (actif === 0 ? " actif" : ""),
+      title: "Serveurs enregistrés",
+      onclick: () => activer(0),
+    }, [el("span", { class: "titre" }, ["Serveurs"])]));
+    for (const s of sessions.values()) {
+      barre.appendChild(el("div", {
+        class: "onglet" + (s.id === actif ? " actif" : ""),
+        title: `${s.nom ? s.nom + "\n" : ""}${s.utilisateur}@${s.hote}:${s.port}\nDouble-clic : renommer`,
+        onclick: () => activer(s.id),
+        ondblclick: (e) => { if (e.button === 0) renommer(s.id); },
+      }, [
+        el("span", { class: "point " + s.etat }),
+        el("span", { class: "titre" }, [s.nom || s.libelle]),
+        el("button", {
+          class: "fermer",
+          title: "Fermer cette connexion",
+          onclick: (e) => { e.stopPropagation(); fermerOnglet(s.id); },
+        }, ["✕"]),
+      ]));
+    }
+  }
+
+  function activer(id) {
+    actif = sessions.has(id) ? id : 0;
+    disposer();
+    renderOnglets();
+    const s = sessions.get(actif);
+    if (s) requestAnimationFrame(() => focaliser(s));
+  }
+
+  const LIBELLES_ETAT = {
+    connexion: "Connexion…",
+    authentification: "Authentification…",
+    ouvert: "Connecté",
+    ferme: "Déconnecté",
+  };
+
+  function renderEtat(s) {
+    s.point.className = "point " + s.etat;
+    s.message.textContent = s.erreur || LIBELLES_ETAT[s.etat] || "";
+    s.message.className = "message" + (s.erreur ? " erreur" : "");
+    s.reconnecter.classList.toggle("cache", s.etat !== "ferme");
+    renderOnglets();
+    renderOutils(s);
+  }
+
+  function ouvrirOnglet(serveur) {
+    const id = prochainOnglet++;
+    const vue = el("section", { class: "vue session cache" });
+    const etiquette = el("span", { class: "nom-session" });
+    const point = el("span", { class: "point connexion" });
+    const message = el("span", { class: "message" });
+    const reconnecter = el("button", { class: "cache", onclick: () => connecter(sessions.get(id)) }, ["Reconnecter"]);
+    const f = creerVueFichiers(id);
+    vue.append(
+      el("div", { class: "etat-session zoome" }, [etiquette, point, message, reconnecter]),
+      f.racine,
+    );
+    $("corps").appendChild(vue);
+
+    const s = {
+      id, serveur: serveur.id, libelle: serveur.libelle,
+      hote: serveur.hote, port: serveur.port, utilisateur: serveur.utilisateur,
+      etat: "connexion", erreur: "", vue, point, message, reconnecter,
+      f, l: f.local, nom: "", etiquette, edition: false,
+    };
+    sessions.set(id, s);
+    etiqueter(s);
+    activer(id);
+    connecter(s);
+  }
+
+  function fermerOnglet(id) {
+    const s = sessions.get(id);
+    if (!s) return;
+    go("fermer", id);
+    s.vue.remove();
+    sessions.delete(id);
+    if (actif === id) {
+      const restants = [...sessions.keys()];
+      activer(restants.length ? restants[restants.length - 1] : 0);
+    } else {
+      renderOnglets();
+    }
+  }
+
+  // ---- Connexion ----
+  function connecter(s) {
+    if (!s) return;
+    const serveur = state.serveurs.find((x) => x.id === s.serveur);
+    if (!serveur) {
+      s.erreur = "Ce serveur n'existe plus.";
+      s.etat = "ferme";
+      renderEtat(s);
+      return;
+    }
+    if (!serveur.secretDefini) {
+      demanderSecret(s, serveur);
+      return;
+    }
+    lancer(s);
+  }
+
+  function lancer(s) {
+    s.erreur = "";
+    s.etat = "connexion";
+    renderEtat(s);
+    go("connecter", s.serveur, s.id);
+  }
+
+  // ---- Les dialogues d'une session ----
+  function dialogue(s, contenu) {
+    const fond = el("div", { class: "dialogue-fond zoome" }, [el("div", { class: "dialogue" }, contenu)]);
+    s.vue.appendChild(fond);
+    return fond;
+  }
+
+  function demanderSecret(s, serveur) {
+    const champ = el("input", { type: "password", autocomplete: "off" });
+    let fond;
+    const valider = () => {
+      const secret = champ.value;
+      fond.remove();
+      poster("ftp/secret/" + s.id, secret).then(() => lancer(s), () => {
+        s.erreur = "Le mot de passe n'a pas pu être transmis.";
+        s.etat = "ferme";
+        renderEtat(s);
+      });
+    };
+    const annuler = () => {
+      fond.remove();
+      s.etat = "ferme";
+      s.erreur = "Connexion annulée.";
+      renderEtat(s);
+    };
+    champ.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); valider(); }
+      else if (e.key === "Escape") { e.preventDefault(); annuler(); }
+    });
+    fond = dialogue(s, [
+      el("h3", {}, ["Mot de passe"]),
+      el("p", {}, [`${serveur.utilisateur}@${serveur.hote}`]),
+      champ,
+      el("p", { class: "aide", style: "margin-top: 6px" }, ["Utilisé pour cette connexion seulement. Pour l'enregistrer, modifiez le serveur."]),
+      el("div", { class: "ligne" }, [
+        el("button", { onclick: annuler }, ["Annuler"]),
+        el("button", { class: "principal", onclick: valider }, ["Se connecter"]),
+      ]),
+    ]);
+    s.etat = "authentification";
+    renderEtat(s);
+    setTimeout(() => champ.focus(), 0);
+  }
+
+  function copier(texte) {
+    if (!texte) return;
+    poster("ftp/copie", texte).then(() => go("copier"), () => {});
+  }
+
+  // ---- Ce que Rust appelle ----
+  window.ftp = {
+    etat(onglet, nom) {
+      const s = sessions.get(onglet);
+      if (!s) return;
+      s.etat = nom;
+      if (nom === "ferme") s.vue.querySelectorAll(".dialogue-fond").forEach((d) => d.remove());
+      if (nom === "ouvert") {
+        s.erreur = "";
+        if (!s.f.charge) listerRacine(s);
+        if (!s.l.charge) listerLocal(s, "~");
+      }
+      renderEtat(s);
+    },
+    erreur(onglet, message) {
+      const s = sessions.get(onglet);
+      if (!s) return;
+      s.erreur = message;
+      renderEtat(s);
+    },
+    ftp(onglet, r) {
+      const s = sessions.get(onglet);
+      if (s) recevoirFichiers(s, r);
+    },
+    local(onglet, r) {
+      const s = sessions.get(onglet);
+      if (s) recevoirLocal(s, r);
+    },
+    ficheEnregistree(id, erreur) {
+      if (erreur) { $("f-erreur").textContent = erreur; return; }
+      fermerFormulaire();
+    },
+  };
+
+  // =========================================================================
+  // LA VUE FICHIERS (FTP) — une par onglet
+  // =========================================================================
+
+  function focaliser(s) {
+    s.f.table.focus();
+  }
+
+  let partage = 0.45;
+
+  function creerVolet(id, classe, rendre) {
+    const v = {
+      chemin: "", parent: null, entrees: [], choisis: new Set(), ancre: null, charge: false,
+      tri: "nom", inverse: false,
+      rendre: () => { const s = sessions.get(id); if (s) rendre(s); },
+      majChoix: () => {
+        for (const r of v.table.children) if (r.nomEntree !== undefined) r.classList.toggle("choisie", v.choisis.has(r.nomEntree));
+        const s = sessions.get(id);
+        if (s) renderOutils(s);
+      },
+    };
+    v.cheminChamp = el("input", { class: "chemin", type: "text", spellcheck: "false", title: "Entrée pour y aller" });
+    v.filtre = el("input", { class: "filtre", type: "text", spellcheck: "false", placeholder: "Filtrer…" });
+    v.filtre.addEventListener("input", v.rendre);
+    v.statut = el("div", { class: "statut" });
+    v.table = el("div", { class: "table", tabindex: "0" });
+    v.outils = el("div", { class: "outils zoome" });
+    v.racine = el("div", { class: "volet " + classe }, [
+      v.outils,
+      el("div", { class: "zoome" }, [v.statut]),
+      el("div", { class: "zoome hote-table" }, [v.table]),
+    ]);
+    return v;
+  }
+
+  function creerVueFichiers(id) {
+    const avec = (action) => () => { const s = sessions.get(id); if (s) action(s); };
+    const bouton = (texte, titre, action) => el("button", { title: titre, onclick: avec(action) }, [texte]);
+    const surEntree = (champ, action) => champ.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const s = sessions.get(id);
+      if (s) action(s, champ.value.trim());
+    });
+
+    // ---- à gauche : ce PC ----
+    const l = creerVolet(id, "local", renderLocal);
+    l.boutons = {
+      parent: bouton("↑", "Dossier parent (Retour arrière)", (s) => { if (s.l.parent) listerLocal(s, s.l.parent); }),
+      relire: bouton("⟳", "Relire", (s) => listerLocal(s, s.l.chemin)),
+    };
+    surEntree(l.cheminChamp, listerLocal);
+    l.table.addEventListener("keydown", (e) => { const s = sessions.get(id); if (s) toucheLocal(s, e); });
+    l.outils.append(el("span", { class: "titre-volet" }, ["Ce PC"]), l.boutons.parent, l.boutons.relire, l.cheminChamp, l.filtre);
+
+    // ---- à droite : le serveur ----
+    const f = creerVolet(id, "distant", renderFichiers);
+    f.local = l;
+    f.boutons = {
+      parent: bouton("↑", "Dossier parent (Retour arrière)", (s) => lister(s, parentDe(s.f.chemin))),
+      relire: bouton("⟳", "Relire", (s) => lister(s, s.f.chemin)),
+      dossier: bouton("+ Dossier", "Nouveau dossier", demanderNouveauDossier),
+      renommer: bouton("Renommer", "Renommer (F2)", demanderRenommage),
+      supprimer: bouton("Supprimer", "Supprimer la sélection (Suppr)", demanderSuppression),
+      envoyer: bouton("→", "Envoyer la sélection de gauche dans le dossier du serveur", televerser),
+      recevoir: bouton("←", "Recevoir la sélection du serveur dans le dossier de gauche", telecharger),
+    };
+    surEntree(f.cheminChamp, lister);
+    f.table.addEventListener("keydown", (e) => { const s = sessions.get(id); if (s) toucheFichiers(s, e); });
+    f.outils.append(
+      el("span", { class: "titre-volet" }, ["Serveur"]), f.boutons.parent, f.boutons.relire, f.cheminChamp, f.filtre,
+      f.boutons.dossier, f.boutons.renommer, f.boutons.supprimer,
+    );
+
+    // ---- la séparation : les transferts ----
+    const separation = el("div", { class: "separation", title: "Glisser pour redimensionner" }, [
+      el("div", { class: "transferts zoome" }, [f.boutons.envoyer, f.boutons.recevoir]),
+    ]);
+    separation.addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) glisserSeparation(e, f); });
+
+    // ---- le clic droit ----
+    const brancherMenu = (v, elements) => v.table.addEventListener("contextmenu", (ev) => {
+      const s = sessions.get(id);
+      if (!s) return;
+      ev.preventDefault();
+      const rangee = ev.target.closest(".rangee");
+      const nom = rangee ? rangee.nomEntree : undefined;
+      if (nom !== undefined && !v.choisis.has(nom)) { v.choisis = new Set([nom]); v.ancre = nom; v.majChoix(); }
+      v.table.focus();
+      menuContextuel.ouvrir(ev, elements(s, nom !== undefined ? choisis(v) : []));
+    });
+    brancherMenu(f, (s, liste) => {
+      const ouvert = s.etat === "ouvert" && s.f.charge;
+      const un = liste.length === 1 ? liste[0] : null;
+      if (liste.length) return [
+        { texte: "Ouvrir", raccourci: "Entrée", actif: !!un && (un.dossier || un.lien), action: () => ouvrir(s, un) },
+        { texte: "Recevoir dans le dossier de gauche", raccourci: "←", actif: ouvert && dossierLocalOuvert(s), action: () => telecharger(s) },
+        "-",
+        { texte: "Renommer", raccourci: "F2", actif: ouvert && !!un, action: () => demanderRenommage(s) },
+        { texte: "Supprimer", raccourci: "Suppr", actif: ouvert, action: () => demanderSuppression(s) },
+        "-",
+        { texte: "Copier le chemin", action: () => copier(liste.map((e) => joindre(s.f.chemin, e.nom)).join("\n")) },
+      ];
+      return [
+        { texte: "Nouveau dossier", actif: ouvert, action: () => demanderNouveauDossier(s) },
+        { texte: "Actualiser", raccourci: "F5", actif: s.etat === "ouvert", action: () => lister(s, s.f.chemin) },
+        { texte: "Dossier parent", raccourci: "Retour arrière", actif: ouvert && s.f.chemin !== "/", action: () => lister(s, parentDe(s.f.chemin)) },
+        "-",
+        { texte: "Tout sélectionner", raccourci: "Ctrl+A", actif: s.f.entrees.length > 0, action: () => toutChoisir(s.f) },
+        { texte: "Copier le chemin du dossier", actif: s.f.charge, action: () => copier(s.f.chemin) },
+      ];
+    });
+    brancherMenu(l, (s, liste) => {
+      const serveur = s.etat === "ouvert" && s.f.charge;
+      const un = liste.length === 1 ? liste[0] : null;
+      if (liste.length) return [
+        { texte: "Ouvrir", raccourci: "Entrée", actif: !!un && un.dossier, action: () => ouvrirLocal(s, un) },
+        { texte: "Envoyer sur le serveur", raccourci: "→", actif: serveur && dossierLocalOuvert(s), action: () => televerser(s) },
+        "-",
+        { texte: "Copier le chemin", action: () => copier(liste.map((e) => e.chemin).join("\n")) },
+      ];
+      return [
+        { texte: "Actualiser", raccourci: "F5", action: () => listerLocal(s, s.l.chemin) },
+        { texte: "Dossier parent", raccourci: "Retour arrière", actif: !!s.l.parent, action: () => listerLocal(s, s.l.parent) },
+        "-",
+        { texte: "Tout sélectionner", raccourci: "Ctrl+A", actif: s.l.entrees.length > 0, action: () => toutChoisir(s.l) },
+        { texte: "Copier le chemin du dossier", actif: dossierLocalOuvert(s), action: () => copier(s.l.chemin) },
+      ];
+    });
+    f.racine = el("div", { class: "fichiers" }, [l.racine, separation, f.racine]);
+    appliquerPartage(f);
+    return f;
+  }
+
+  function appliquerPartage(f) {
+    f.local.racine.style.flexBasis = (partage * 100).toFixed(1) + "%";
+  }
+
+  function glisserSeparation(e, f) {
+    e.preventDefault();
+    const bouge = (ev) => {
+      const r = f.racine.getBoundingClientRect();
+      if (r.width <= 0) return;
+      partage = Math.min(0.8, Math.max(0.2, (ev.clientX - r.left) / r.width));
+      appliquerPartage(f);
+    };
+    const lache = () => {
+      window.removeEventListener("mousemove", bouge);
+      window.removeEventListener("mouseup", lache);
+      document.body.classList.remove("glisse");
+    };
+    window.addEventListener("mousemove", bouge);
+    window.addEventListener("mouseup", lache);
+    document.body.classList.add("glisse");
+  }
+
+  function joindre(dossier, nom) {
+    return dossier.endsWith("/") ? dossier + nom : dossier + "/" + nom;
+  }
+
+  function parentDe(chemin) {
+    const net = chemin.replace(/\/+$/, "");
+    const i = net.lastIndexOf("/");
+    return i <= 0 ? "/" : net.slice(0, i);
+  }
+
+  // Le dossier courant du serveur (celui que rend `PWD`) : pas de chemin.
+  function listerRacine(s) {
+    statut(s, "Lecture…");
+    go("lister", s.id);
+  }
+
+  function lister(s, chemin) {
+    if (s.etat !== "ouvert") return;
+    statut(s, "Lecture…");
+    go("lister", s.id, chemin);
+  }
+
+  function listerLocal(s, chemin) {
+    if (!chemin || chemin === "Ce PC") chemin = "*";
+    statutVolet(s.l, "Lecture…");
+    go("lister-local", s.id, chemin);
+  }
+
+  function statutVolet(v, texte, erreur) {
+    v.statut.textContent = texte || "";
+    v.statut.classList.toggle("erreur", !!erreur);
+  }
+
+  function statut(s, texte, erreur) {
+    statutVolet(s.f, texte, erreur);
+  }
+
+  function taille(octets) {
+    if (octets < 1024) return octets + " o";
+    const unites = ["Ko", "Mo", "Go", "To"];
+    let v = octets / 1024, i = 0;
+    while (v >= 1024 && i < unites.length - 1) { v /= 1024; i++; }
+    return v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 ? 1 : 0 }) + " " + unites[i];
+  }
+
+  function date(secondes) {
+    if (!secondes) return "";
+    return new Date(secondes * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  function visibles(v) {
+    const filtre = v.filtre.value.trim().toLowerCase();
+    const liste = v.entrees.filter((e) => !filtre || e.nom.toLowerCase().includes(filtre));
+    if (v.chemin === "*") return liste;
+    const cle = { nom: (e) => e.nom.toLowerCase(), taille: (e) => e.taille, modifie: (e) => e.modifie }[v.tri];
+    const sens = v.inverse ? -1 : 1;
+    return liste.sort((a, b) => (b.dossier - a.dossier) || (cle(a) < cle(b) ? -sens : cle(a) > cle(b) ? sens : 0));
+  }
+
+  function choisis(v) {
+    return v.entrees.filter((e) => v.choisis.has(e.nom));
+  }
+
+  function dossierLocalOuvert(s) {
+    return s.l.charge && s.l.chemin !== "*";
+  }
+
+  function renderOutils(s) {
+    const b = s.f.boutons;
+    const ouvert = s.etat === "ouvert" && s.f.charge;
+    const n = s.f.choisis.size;
+    b.parent.disabled = !ouvert || s.f.chemin === "/";
+    b.relire.disabled = s.etat !== "ouvert";
+    b.dossier.disabled = !ouvert;
+    b.supprimer.disabled = !ouvert || n === 0;
+    b.renommer.disabled = !ouvert || n !== 1;
+    b.recevoir.disabled = !ouvert || n === 0 || !dossierLocalOuvert(s);
+    b.envoyer.disabled = !ouvert || s.l.choisis.size === 0 || !dossierLocalOuvert(s);
+    s.l.boutons.parent.disabled = !s.l.parent;
+  }
+
+  function trier(v, colonne) {
+    if (v.tri === colonne) v.inverse = !v.inverse;
+    else { v.tri = colonne; v.inverse = false; }
+    v.rendre();
+  }
+
+  const nomAffiche = (e) => (e.dossier ? "📁 " : "") + e.nom + (e.lien ? "  ↪" : "");
+  const classeNom = (e) => (e.dossier ? "dossier-nom" : "");
+  const tailleAffichee = (e) => (e.dossier ? "" : taille(e.taille));
+
+  function renderTable(v, colonnes, ouvrirEntree) {
+    const fleche = (c) => (v.tri === c ? (v.inverse ? " ▾" : " ▴") : "");
+    const classe = (c, e) => (typeof c === "function" ? c(e) : c);
+    const entete = el("div", { class: "rangee entete" }, colonnes.map(([titre, tri, c]) =>
+      el("span", tri ? { class: classe(c, {}), onclick: () => trier(v, tri) } : { class: classe(c, {}) }, [titre + (tri ? fleche(tri) : "")])));
+    const rangees = visibles(v).map((e, index, liste) => {
+      const rangee = el("div", {
+        class: "rangee" + (v.choisis.has(e.nom) ? " choisie" : ""),
+        title: e.nom,
+        onclick: (ev) => choisir(v, e, liste, ev),
+        ondblclick: () => ouvrirEntree(e),
+      }, colonnes.map(([, , c, contenu]) => el("span", { class: classe(c, e) }, [contenu(e)])));
+      rangee.nomEntree = e.nom;
+      return rangee;
+    });
+    if (!rangees.length && v.charge) {
+      rangees.push(el("div", { class: "rangee vide" }, [el("span", {}, [v.entrees.length ? "Aucun élément ne correspond au filtre." : "Dossier vide."])]));
+    }
+    v.table.replaceChildren(entete, ...rangees);
+  }
+
+  function renderFichiers(s) {
+    renderTable(s.f, [
+      ["Nom", "nom", classeNom, nomAffiche],
+      ["Taille", "taille", "num", tailleAffichee],
+      ["Modifié", "modifie", "", (e) => date(e.modifie)],
+    ], (e) => ouvrir(s, e));
+    renderOutils(s);
+  }
+
+  function renderLocal(s) {
+    renderTable(s.l, [
+      ["Nom", "nom", classeNom, nomAffiche],
+      ["Taille", "taille", "num", tailleAffichee],
+      ["Modifié", "modifie", "", (e) => date(e.modifie)],
+    ], (e) => ouvrirLocal(s, e));
+    renderOutils(s);
+  }
+
+  function choisir(v, e, liste, ev) {
+    if (ev.shiftKey && v.ancre !== null) {
+      const a = liste.findIndex((x) => x.nom === v.ancre);
+      const b = liste.indexOf(e);
+      if (a >= 0) {
+        if (!ev.ctrlKey) v.choisis.clear();
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) v.choisis.add(liste[i].nom);
+        v.majChoix();
+        return;
+      }
+    }
+    if (ev.ctrlKey) {
+      if (v.choisis.has(e.nom)) v.choisis.delete(e.nom); else v.choisis.add(e.nom);
+    } else {
+      v.choisis.clear();
+      v.choisis.add(e.nom);
+    }
+    v.ancre = e.nom;
+    v.majChoix();
+  }
+
+  function ouvrir(s, e) {
+    if (e.dossier || e.lien) lister(s, joindre(s.f.chemin, e.nom));
+    else { s.f.choisis = new Set([e.nom]); telecharger(s); }
+  }
+
+  function ouvrirLocal(s, e) {
+    if (e.dossier) listerLocal(s, e.chemin);
+    else { s.l.choisis = new Set([e.nom]); televerser(s); }
+  }
+
+  function toutChoisir(v) {
+    v.choisis = new Set(visibles(v).map((x) => x.nom));
+    v.rendre();
+  }
+
+  function toucheFichiers(s, e) {
+    const f = s.f;
+    if (e.key === "Backspace") { e.preventDefault(); if (f.chemin !== "/") lister(s, parentDe(f.chemin)); }
+    else if (e.key === "Delete" && f.choisis.size) { e.preventDefault(); demanderSuppression(s); }
+    else if (e.key === "F2" && f.choisis.size === 1) { e.preventDefault(); demanderRenommage(s); }
+    else if (e.key === "F5") { e.preventDefault(); lister(s, f.chemin); }
+    else if (e.key === "Enter" && f.choisis.size === 1) { e.preventDefault(); ouvrir(s, choisis(f)[0]); }
+    else if (e.key === "a" && e.ctrlKey) { e.preventDefault(); toutChoisir(f); }
+  }
+
+  function toucheLocal(s, e) {
+    const l = s.l;
+    if (e.key === "Backspace") { e.preventDefault(); if (l.parent) listerLocal(s, l.parent); }
+    else if (e.key === "F5") { e.preventDefault(); listerLocal(s, l.chemin); }
+    else if (e.key === "Enter" && l.choisis.size === 1) { e.preventDefault(); ouvrirLocal(s, choisis(l)[0]); }
+    else if (e.key === "a" && e.ctrlKey) { e.preventDefault(); toutChoisir(l); }
+  }
+
+  function recevoirListe(v, r, affiche) {
+    const autreDossier = r.chemin !== v.chemin;
+    v.chemin = r.chemin;
+    v.entrees = r.entrees;
+    v.charge = true;
+    v.cheminChamp.value = affiche;
+    if (autreDossier) { v.choisis.clear(); v.ancre = null; v.filtre.value = ""; }
+    else v.choisis = new Set([...v.choisis].filter((nom) => r.entrees.some((e) => e.nom === nom)));
+    if (v.statut.textContent === "Lecture…") statutVolet(v, "");
+  }
+
+  function recevoirFichiers(s, r) {
+    const f = s.f;
+    if (r.chemin !== undefined) {
+      recevoirListe(f, r, r.chemin);
+      renderFichiers(s);
+    } else if (r.fait !== undefined) {
+      const erreurs = r.erreurs || [];
+      statut(s, erreurs.length ? r.fait + " — " + erreurs.length + " échec(s) :\n" + erreurs.join("\n") : r.fait, erreurs.length > 0);
+      if (f.charge) go("lister", s.id, f.chemin);
+      if (s.l.charge) go("lister-local", s.id, s.l.chemin);
+    } else if (r.progres) {
+      const p = r.progres;
+      const pour = p.total ? " — " + Math.floor((100 * p.fait) / p.total) + " %" : "";
+      statut(s, `${p.nom} : ${taille(p.fait)}${p.total ? " / " + taille(p.total) : ""}${pour}`);
+    } else if (r.erreur !== undefined) {
+      statut(s, r.erreur, true);
+    }
+  }
+
+  function recevoirLocal(s, r) {
+    if (r.erreur !== undefined) { statutVolet(s.l, r.erreur, true); return; }
+    s.l.parent = r.parent;
+    recevoirListe(s.l, r, r.chemin === "*" ? "Ce PC" : r.chemin);
+    renderLocal(s);
+  }
+
+  function telecharger(s) {
+    const chemins = choisis(s.f).map((e) => joindre(s.f.chemin, e.nom));
+    if (!chemins.length) return;
+    if (!dossierLocalOuvert(s)) { statut(s, "Ouvrez d'abord, à gauche, le dossier qui recevra les fichiers.", true); return; }
+    statut(s, "Téléchargement…");
+    go("telecharger", s.id, s.l.chemin, ...chemins);
+  }
+
+  function televerser(s) {
+    const chemins = choisis(s.l).map((e) => e.chemin);
+    if (!chemins.length || !dossierLocalOuvert(s)) return;
+    if (s.etat !== "ouvert" || !s.f.charge) { statutVolet(s.l, "Le serveur n'est pas connecté.", true); return; }
+    statut(s, "Téléversement…");
+    go("televerser", s.id, s.f.chemin, ...chemins);
+  }
+
+  function demanderTexte(s, titre, texte, valeur, action) {
+    const champ = el("input", { type: "text", spellcheck: "false" });
+    champ.value = valeur;
+    let fond;
+    const fermer = () => { fond.remove(); s.f.table.focus(); };
+    const valider = () => { const v = champ.value.trim(); if (!v) return; fermer(); action(v); };
+    champ.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); valider(); }
+      else if (e.key === "Escape") { e.preventDefault(); fermer(); }
+    });
+    fond = dialogue(s, [
+      el("h3", {}, [titre]),
+      texte ? el("p", {}, [texte]) : el("span"),
+      champ,
+      el("div", { class: "ligne" }, [
+        el("button", { onclick: fermer }, ["Annuler"]),
+        el("button", { class: "principal", onclick: valider }, ["Valider"]),
+      ]),
+    ]);
+    setTimeout(() => {
+      champ.focus();
+      const point = valeur.lastIndexOf(".");
+      champ.setSelectionRange(0, point > 0 ? point : valeur.length);
+    }, 0);
+    return champ;
+  }
+
+  function demanderNouveauDossier(s) {
+    demanderTexte(s, "Nouveau dossier", "Dans " + s.f.chemin, "", (nom) => go("creer-dossier", s.id, s.f.chemin, nom));
+  }
+
+  function demanderRenommage(s) {
+    const [e] = choisis(s.f);
+    if (!e) return;
+    demanderTexte(s, "Renommer", e.nom, e.nom, (nom) => {
+      if (nom !== e.nom) go("renommer", s.id, joindre(s.f.chemin, e.nom), nom);
+    });
+  }
+
+  function demanderSuppression(s) {
+    const liste = choisis(s.f);
+    if (!liste.length) return;
+    const dossiers = liste.filter((e) => e.dossier).length;
+    let fond;
+    const fermer = () => { fond.remove(); s.f.table.focus(); };
+    const confirmer = () => {
+      fermer();
+      statut(s, "Suppression…");
+      go("effacer", s.id, ...liste.map((e) => joindre(s.f.chemin, e.nom)));
+    };
+    const titre = liste.length === 1 ? "Supprimer « " + liste[0].nom + " » ?" : "Supprimer " + liste.length + " éléments ?";
+    const bouton = el("button", { class: "principal", onclick: confirmer }, ["Supprimer"]);
+    fond = dialogue(s, [
+      el("h3", {}, [titre]),
+      el("p", {}, [dossiers ? "Les dossiers sont supprimés AVEC TOUT LEUR CONTENU. " : "", "Rien ne pourra être récupéré."]),
+      el("div", { class: "ligne" }, [el("button", { onclick: fermer }, ["Annuler"]), bouton]),
+    ]);
+    fond.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fermer(); } });
+    setTimeout(() => bouton.focus(), 0);
+  }
+
+  // =========================================================================
+  // L'ACCUEIL : LES SERVEURS ENREGISTRÉS
+  // =========================================================================
+
+  function renderListe() {
+    const liste = $("liste");
+    liste.replaceChildren();
+    if (!state.serveurs.length) {
+      liste.appendChild(el("div", { class: "vide" }, ["Aucun serveur enregistré."]));
+      return;
+    }
+    for (const serveur of state.serveurs) {
+      const port = serveur.port === 21 ? "" : ":" + serveur.port;
+      liste.appendChild(el("div", { class: "serveur" }, [
+        el("div", { class: "texte", title: "Se connecter", onclick: () => ouvrirOnglet(serveur) }, [
+          el("div", { class: "nom" }, [serveur.libelle]),
+          el("div", { class: "adresse" }, [`${serveur.utilisateur}@${serveur.hote}${port}${serveur.tls === "explicite" ? " · FTPS" : ""}`]),
+        ]),
+        el("button", { class: "discret", title: "Modifier ce serveur", onclick: () => ouvrirFormulaire(serveur) }, ["Modifier"]),
+      ]));
+    }
+  }
+
+  // ---- Le formulaire ----
+  let fiche = null;
+
+  function renderMethode() {
+    const explicite = fiche.tls === "explicite";
+    $("f-transport-clair").classList.toggle("actif", !explicite);
+    $("f-transport-explicite").classList.toggle("actif", explicite);
+    $("f-tls-champ").classList.toggle("cache", !explicite);
+  }
+
+  function ouvrirFormulaire(serveur) {
+    fiche = serveur
+      ? { id: serveur.id, tls: serveur.tls || "clair", secretDefini: !!serveur.secretDefini }
+      : { id: 0, tls: "clair", secretDefini: false };
+    $("formulaire-titre").textContent = serveur ? "Modifier « " + serveur.libelle + " »" : "Nouveau serveur";
+    $("f-nom").value = serveur ? serveur.nom : "";
+    $("f-hote").value = serveur ? serveur.hote : "";
+    $("f-port").value = serveur && serveur.port !== 21 ? String(serveur.port) : "";
+    $("f-utilisateur").value = serveur ? serveur.utilisateur : "";
+    $("f-secret").value = "";
+    $("f-secret").placeholder = fiche.secretDefini ? "(enregistré — laisser vide pour le garder)" : "Demandé à chaque connexion si vide";
+    $("f-oublier").checked = false;
+    $("f-oublier-champ").classList.toggle("cache", !fiche.secretDefini);
+    $("f-ignore-cert").checked = !!(serveur && serveur.ignorerCertificat);
+    $("f-erreur").textContent = "";
+    $("f-supprimer").classList.toggle("cache", !serveur);
+    $("formulaire").classList.remove("cache");
+    $("liste-bloc").classList.add("cache");
+    $("ajouter").classList.add("cache");
+    renderMethode();
+    $(serveur ? "f-nom" : "f-hote").focus();
+  }
+
+  function fermerFormulaire() {
+    fiche = null;
+    $("f-secret").value = "";
+    $("formulaire").classList.add("cache");
+    $("liste-bloc").classList.remove("cache");
+    $("ajouter").classList.remove("cache");
+  }
+
+  function enregistrerFiche() {
+    const donnees = {
+      id: fiche.id,
+      nom: $("f-nom").value,
+      hote: $("f-hote").value,
+      port: $("f-port").value.trim() || null,
+      utilisateur: $("f-utilisateur").value,
+      tls: fiche.tls,
+      ignorerCertificat: fiche.tls === "explicite" && $("f-ignore-cert").checked,
+      // null : garder le mot de passe enregistré ; "" : l'effacer.
+      secret: $("f-oublier").checked ? "" : ($("f-secret").value || null),
+    };
+    $("f-erreur").textContent = "";
+    poster("ftp/fiche", JSON.stringify(donnees)).then(() => go("enregistrer"), () => {
+      $("f-erreur").textContent = "Le formulaire n'a pas pu être transmis.";
+    });
+  }
+
+  $("f-transport-clair").addEventListener("click", () => { fiche.tls = "clair"; renderMethode(); });
+  $("f-transport-explicite").addEventListener("click", () => { fiche.tls = "explicite"; renderMethode(); });
+  $("ajouter").addEventListener("click", () => ouvrirFormulaire(null));
+  $("f-annuler").addEventListener("click", fermerFormulaire);
+  $("f-enregistrer").addEventListener("click", enregistrerFiche);
+  $("f-supprimer").addEventListener("click", () => {
+    const bouton = $("f-supprimer");
+    if (bouton.dataset.confirmer !== "1") {
+      bouton.dataset.confirmer = "1";
+      bouton.textContent = "Confirmer la suppression";
+      setTimeout(() => { bouton.dataset.confirmer = ""; bouton.textContent = "Supprimer ce serveur"; }, 3000);
+      return;
+    }
+    bouton.dataset.confirmer = "";
+    bouton.textContent = "Supprimer ce serveur";
+    go("supprimer", fiche.id);
+    fermerFormulaire();
+  });
+  $("formulaire").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); enregistrerFiche(); }
+    else if (e.key === "Escape") { e.preventDefault(); fermerFormulaire(); }
+  });
+
+  let dernierJson = null;
+  window.setState = function (next) {
+    const json = JSON.stringify(next);
+    if (json === dernierJson) return;
+    dernierJson = json;
+    state = next;
+    document.documentElement.style.setProperty("--text-scale", state.contentScale || 1);
+    renderListe();
+  };
+
+  // =========================================================================
+
+  window.poster = poster;
+
+  renderOnglets();
+  renderListe();
+  go("ready");
+</script>
+</body>
+</html>

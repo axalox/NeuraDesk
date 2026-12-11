@@ -87,6 +87,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_automatisations::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::bandeau::hide_if_visible();
+    crate::win32::cef_ftp::hide_if_visible();
 }
 
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
@@ -370,11 +371,11 @@ mod tests {
     /// ⚠️ Il ne peut pas vérifier l'EXHAUSTIVITÉ (il ne connaît pas les panneaux
     /// qui existent) : il gèle ce qui est là, pour qu'un retrait se voie.
     #[test]
-    fn masquer_les_voisins_en_masque_vingt() {
+    fn masquer_les_voisins_en_masque_vingt_et_un() {
         let source = include_str!("cef_aide.rs");
         let corps = source.split("fn masquer_les_voisins()").nth(1).unwrap_or("");
         let corps = corps.split("\n}").next().unwrap_or("");
         let n = corps.matches("hide_if_visible()").count();
-        assert_eq!(n, 20, "vingt panneaux partagent la zone libre (le moniteur système depuis le 2026-10-20), pas {n}");
+        assert_eq!(n, 21, "vingt et un panneaux partagent la zone libre (le client FTP depuis le 2026-12-10), pas {n}");
     }
 }

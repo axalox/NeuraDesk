@@ -316,6 +316,18 @@ cef = { version = "151.8.0", default-features = false, features = ["resources"] 
 # docs du test `russh_est_au_moins_en_0_65`).
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "3.0"
+# Applet FTP / FTPS (voir `docs/plans/ftp.md`) : client FTP pur Rust sur le
+# même runtime `tokio` à part que SSH. `default-features = false` pour ne PAS
+# tirer `native-tls` (Schannel) ; `tokio-rustls-ring` = TLS par rustls + ring,
+# même leçon que `russh` ci-dessus : pas de NASM sur cette machine.
+suppaftp = { version = "13.1", default-features = false, features = ["tokio-rustls-ring"] }
+# Les MÊMES crates que `tokio-rustls-ring` ci-dessus (rustls 0.23 + ring, les
+# racines webpki déjà tirées par `ureq`) : suppaftp ne ré-exporte PAS
+# `rustls` sous ses features async — on le prend en direct pour composer le
+# `ClientConfig` (racines vérifiées, ou `ignorer_certificat`).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Racines de confiance Mozilla pour le FTPS (déjà dans le graphe via `ureq`).
+webpki-roots = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util", "fs"] }
 # L'export et l'import de la configuration (voir `sauvegarde_config`) — une
 # archive .zip, que l'Explorateur ouvre sans rien installer. Deflate par

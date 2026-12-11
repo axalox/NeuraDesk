@@ -100,6 +100,7 @@ fn masquer_les_voisins() {
     // céder devant nous.
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_aide::hide_if_visible();
+    crate::win32::cef_ftp::hide_if_visible();
 }
 
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {

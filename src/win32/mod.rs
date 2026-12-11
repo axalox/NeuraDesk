@@ -285,6 +285,12 @@ pub mod clic_molette_bureau;
 pub mod cef_terminal;
 pub mod ssh;
 pub mod ssh_serveurs;
+/// Le DASH du client FTP (lot 0 : squelette — voir `docs/plans/ftp.md`).
+pub mod cef_ftp;
+/// Le cœur client FTP/FTPS (lot 1 : connexion et navigation).
+pub mod ftp;
+/// Les serveurs FTP mémorisés (`ftp.toml`) — lot 3 : profils.
+pub mod ftp_serveurs;
 pub mod commandes;
 pub mod monitors;
 pub mod network;

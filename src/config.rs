@@ -3721,6 +3721,9 @@ pub const LECTURE_VOIX_INTEGRES: &str = "lecture_voix_integres";
 /// **DRAPEAU DE MIGRATION DU REMAPPAGE DE TOUCHES** (voir `win32::remappage`) : posé une fois dans la barre
 /// de DROITE, après la lecture à voix haute. Le nom porte la ZONE.
 pub const REMAPPAGE_INTEGRES: &str = "remappage_integres";
+/// **DRAPEAU DE MIGRATION DU CLIENT FTP** (voir `win32::cef_ftp`, `win32::ftp`) : posé une fois dans la
+/// barre de DROITE, après le remappage de touches (la dernière applet d'Intégrés). Le nom porte la ZONE.
+pub const FTP_INTEGRES: &str = "ftp_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.

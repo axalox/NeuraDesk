@@ -1059,6 +1059,12 @@ impl DockInstance {
         if let Some(instance) = &moniteur_instance {
             push_icon_batch(&mut batches, &textures.moniteur, instance, clipped_for(moniteur_icon_index));
         }
+        // CLIENT FTP (voir `win32::cef_ftp`) — même règle, `+ 1`, EN FIN.
+        let ftp_icon_index = remappage_icon_index + 1;
+        let ftp_instance = self.dock.external_glyph_instance(ftp_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &ftp_instance {
+            push_icon_batch(&mut batches, &textures.ftp, instance, clipped_for(ftp_icon_index));
+        }
 
         // Icône "réglages" : BUG RÉEL SIGNALÉ ("toutes les icones ne
         // s'affichent pas sur l'interface secondaire") — contrairement à
@@ -1723,6 +1729,7 @@ pub struct DockTextures {
     pub batterie: Texture,
     pub lecture_voix: Texture,
     pub remappage: Texture,
+    pub ftp: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1754,7 +1761,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 55] = [
+    const APPLETS: [&str; 56] = [
         "alimentation",
         "terminal",
         "son",
@@ -1839,6 +1846,8 @@ mod tests {
         "lecture_voix",
         // REMAPPAGE DE TOUCHES (2026-12-04) EN FIN.
         "remappage_touches",
+        // CLIENT FTP (2026-12-10) EN FIN.
+        "ftp",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1968,6 +1977,7 @@ mod tests {
             batterie: true,
             lecture_voix: true,
             remappage_touches: true,
+            ftp: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

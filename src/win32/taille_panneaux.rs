@@ -27,7 +27,7 @@ use std::cell::Cell;
 // l'être — sa page lit déjà `state.echelle` (`sous_dock.html`) et `composer` porte
 // déjà le champ ; l'éditeur d'image, lui, n'a AUCUN `--text-scale` : son facteur
 // passe par le zoom CEF (`cef_popup::regler_zoom_textes`).
-pub const PANNEAUX: [&str; 19] =
+pub const PANNEAUX: [&str; 20] =
     // ⭐ **L'AIDE** (2026-10-07) : son module CONSOMME ce facteur (voir
     // `cef_aide::toggle`), donc son curseur n'est pas un no-op. C'est la règle —
     // n'ajouter un nom ici qu'avec le module qui le lit.
@@ -41,6 +41,9 @@ pub const PANNEAUX: [&str; 19] =
         "aide", "scanner", "recherche", "automatisations", "meteo", "shaders", "lueurs", "textures", "editeur_image",
         // ⭐ LE MONITEUR SYSTÈME (2026-10-20) : `cef_moniteur::toggle` lit `facteur("moniteur")`.
         "moniteur",
+        // ⭐ LE CLIENT FTP (2026-12-10) : même règle — `cef_ftp::toggle` lit
+        // `facteur("ftp")`.
+        "ftp",
     ];
 
 const MIN_SCALE: f32 = 0.25;
