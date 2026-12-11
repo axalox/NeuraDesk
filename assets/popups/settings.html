@@ -1395,7 +1395,7 @@
       ],
       systeme: [
         "Langue", "Modules et applets", "Remappage de touches", "Batterie des périphériques", "Performances", "Affichage et DPI",
-        "Sauvegarde de la configuration",
+        "Configuration du serveur", "Sauvegarde de la configuration",
       ],
     };
     function rangDansGroupe(label, groupe) {
@@ -7349,6 +7349,38 @@
           }
         }
         rendreAccent();
+      });
+      // **CONFIGURATION DU SERVEUR** — DEMANDE EXPLICITE (2026-12-11) : « que les clés pour le serveur se rentrent dans
+      // Système, pour centraliser ». Un seul champ ; le préfixe du code dit s'il s'agit de la clé personnelle (NDNT1 : notes,
+      // scripts, commandes, touches) ou de celle du groupe (NDAG1 : agenda partagé). Voir `win32::serveur_cles`.
+      // ⛔ Le code se vide dès l'envoi et n'est jamais relu : l'état ne porte que « configurée » et le serveur visé.
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Configuration du serveur"]));
+        box.appendChild(el("p", { class: "hint" }, ["Collez ici le code reçu de votre serveur : il commence par NDNT1. (clé personnelle : notes, scripts, commandes, touches) ou par NDAG1. (clé du groupe : agenda partagé). Le serveur le fournit une seule fois."]));
+        const cles = state.serveurCles || {};
+        const ligneCle = (titre, c, quoi) => {
+          const configuree = !!(c && c.configuree);
+          const serveur = c && c.serveur ? (typeof c.serveur === "string" ? c.serveur : "") : "";
+          const rang = el("div", { class: "row" });
+          rang.appendChild(el("span", { class: "hint", "data-no-i18n": "" }, [titre + " : " + (configuree ? "✓ configurée" + (serveur ? " (" + serveur + ")" : "") : "non configurée")]));
+          if (configuree) rang.appendChild(el("button", { type: "button", class: "action", onclick: () => go("serveur-quitter", quoi) }, ["Retirer"]));
+          box.appendChild(rang);
+        };
+        ligneCle("Clé personnelle", cles.personnelle, "personnelle");
+        ligneCle("Clé du groupe", cles.groupe, "groupe");
+        const champ = el("input", { type: "text", id: "serveur-code", class: "saisie", placeholder: "NDNT1.… ou NDAG1.…", spellcheck: "false", maxlength: "2000", "data-no-i18n": "" });
+        const envoyer = () => {
+          const code = champ.value.trim();
+          if (!code) return;
+          champ.value = "";
+          go("serveur-code", code);
+        };
+        champ.addEventListener("keydown", (e) => { if (e.key === "Enter") envoyer(); });
+        const saisie = el("div", { class: "row" });
+        saisie.appendChild(champ);
+        saisie.appendChild(el("button", { type: "button", class: "action principale", onclick: envoyer }, ["Enregistrer la clé"]));
+        box.appendChild(saisie);
+        if (cles.message) box.appendChild(el("p", { class: "hint", "data-no-i18n": "" }, [cles.message]));
       });
       // **SAUVEGARDE DE LA CONFIGURATION** — voir `sauvegarde_config` côté Rust.
       // L'import se fait en deux clics : choisir l'archive (vérifiée, rien ne

@@ -298,6 +298,7 @@ pub mod notification;
 pub mod notes;
 pub mod notes_echange;
 pub mod notes_sync;
+pub mod serveur_cles;
 pub mod power;
 /// La VERSION de Windows, lue une fois — la lignée (10 ou 11) se décide au
 /// BUILD, jamais au majeur : Windows 11 annonce un majeur de 10. L'application

@@ -14148,6 +14148,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if let Some(png) = crate::win32::cef_capture::prendre_resultat_a_annoter() {
                 crate::win32::cef_image_editor::ouvrir_capture(editeur_popup_rect, &gfx, &png);
             }
+            // « Éditer » depuis le presse-papiers.
+            crate::win32::cef_image_editor::ouvrir_la_demande(editeur_popup_rect, &gfx);
             crate::win32::texte_capture::poll();
             // Le sélecteur de couleurs (voir `win32::cef_couleurs`) — une VRAIE
             // FENÊTRE, la première depuis que l'éditeur d'image est devenu un

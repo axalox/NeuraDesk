@@ -1868,6 +1868,9 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             }
             ["touches-recu-refuser", reference] => crate::win32::remappage::refuser_config_recue(&percent_decode(reference)),
             ["touches-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Touches),
+            // Les clés du serveur, à un seul endroit : voir `win32::serveur_cles`.
+            ["serveur-code", code] => crate::win32::serveur_cles::saisir(&percent_decode(code)),
+            ["serveur-quitter", quoi] => crate::win32::serveur_cles::quitter(quoi),
             ["touches-sync-maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
             ["touches-en-plus", reference] => crate::win32::remappage::basculer_en_plus(&percent_decode(reference)),
             ["touches-deplacer", reference, vers] => {
@@ -5912,6 +5915,7 @@ fn push_state(refs: &mut SettingsRefs) {
             "saturation": forces_du_theme().0,
             "luminosite": forces_du_theme().1,
         },
+        "serveurCles": crate::win32::serveur_cles::etat_json(),
         "sauvegarde": {
             "message": SAUVEGARDE_MESSAGE.with(|m| m.borrow().clone()),
             "apercu": SAUVEGARDE_APERCU.with(|a| a.borrow().as_ref().map(|a| json!({

@@ -248,6 +248,8 @@ pub fn dispatch_actions(clipboard_history: &mut Vec<ClipboardEntry>) {
             // ⭐ UN QUART DE TOUR d'une image (demande 2026-11-08) : `sens` =
             // `droite` ou `gauche`.
             ["pivoter", index, sens] => handle_pivoter(clipboard_history, index, sens),
+            // ⭐ « ÉDITER » une image dans l'éditeur intégré (demande 2026-12-11).
+            ["editer", index] => handle_editer(clipboard_history, index),
             // ⭐ LE QR CODE d'une entrée texte (voir `win32::qr`) — rendu à la
             // page, qui le garde pour cette entrée.
             ["qr", index] => handle_qr(clipboard_history, index),
@@ -412,6 +414,17 @@ fn handle_pivoter(history: &mut [ClipboardEntry], index: &str, sens: &str) {
     handle_select(history, &index.to_string());
 }
 
+/// **OUVRE UNE IMAGE DE L'HISTORIQUE DANS L'ÉDITEUR** — le panneau de l'éditeur remplace celui-ci (voir `cef_image_editor::toggle`) ;
+/// l'image s'ouvre à la frame suivante (`app::run`), faute de rectangle et de périphérique graphique ici.
+fn handle_editer(history: &[ClipboardEntry], index: &str) {
+    let Ok(index) = index.parse::<usize>() else { return };
+    let Some(png) = history.get(index).and_then(ClipboardEntry::to_png_bytes) else {
+        crate::win32::bandeau::montrer("Presse-papiers", "Cette image n'a pas pu être ouverte (fichier illisible ?).");
+        return;
+    };
+    crate::win32::cef_image_editor::demander_edition(png, "Presse-papiers");
+}
+
 /// Voir `win32::clipboard_viewer::save_entry`, port direct (boîte de
 /// dialogue Win32 native, sans rapport avec CEF).
 fn save_entry(hwnd: HWND, entry: &ClipboardEntry) {
@@ -509,6 +522,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 #[cfg(test)]
 mod tests_texte {
+    /// Le bouton « Éditer » de la page et le dispatch parlent du même verbe (sinon le bouton ne ferait RIEN, sans erreur).
+    #[test]
+    fn la_page_et_le_dispatch_connaissent_le_verbe_editer() {
+        let page = include_str!("../../assets/popups/clipboard.html");
+        let source = include_str!("cef_clipboard.rs").split("#[cfg(test)]").next().unwrap_or_default();
+        assert!(page.contains("go(\"editer\", entry.index)"), "la page n'émet pas editer");
+        assert!(source.contains("[\"editer\", index]"), "le dispatch ne traite pas editer");
+    }
+
     use super::*;
 
     /// **LE VERBE DE LA RECONNAISSANCE DOIT EXISTER DES DEUX CÔTÉS**, et porter

@@ -45,6 +45,9 @@ use crate::win32::file_dialog;
 
 thread_local! {
     static SLOT: PopupSlot = const { PopupSlot::new() };
+    /// Une image à ouvrir, demandée par un autre panneau (le presse-papiers) qui n'a ni le rectangle ni le périphérique
+    /// graphique : `app::run` la prend (`prendre_demande_d_edition`) et l'ouvre.
+    static A_OUVRIR: RefCell<Option<(Vec<u8>, String)>> = const { RefCell::new(None) };
     /// `true` dès que la page a annoncé `editeur/pret` — avant, un `execute_js`
     /// part dans le vide sans le dire.
     static PRETE: Cell<bool> = const { Cell::new(false) };
@@ -157,15 +160,33 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
 /// Ouvre le panneau — s'il ne l'est pas déjà — sur une capture d'écran (PNG),
 /// qui REMPLACE l'image ouverte. Voir `win32::capture_ecran`.
 pub fn ouvrir_capture(rect: [i32; 4], gfx: &GfxDevice, png: &[u8]) {
+    ouvrir_image(rect, gfx, png, "Capture");
+}
+
+/// Ouvre le panneau sur une image (PNG) ; `prefixe` nomme le fichier proposé à l'enregistrement (`Capture`, `Presse-papiers`).
+fn ouvrir_image(rect: [i32; 4], gfx: &GfxDevice, png: &[u8], prefixe: &str) {
     if !cef_popup::is_visible(&SLOT) {
         toggle(rect, gfx);
     }
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     let nom = format!(
-        "Capture {}-{:02}-{:02} {:02}-{:02}-{:02}.png",
+        "{prefixe} {}-{:02}-{:02} {:02}-{:02}-{:02}.png",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     );
     charger_octets(png, "image/png", &nom, false);
+}
+
+/// Demande l'ouverture d'une image dans l'éditeur (bouton « Éditer » du presse-papiers) : elle s'ouvre à la prochaine image.
+pub fn demander_edition(png: Vec<u8>, prefixe: &str) {
+    A_OUVRIR.with(|a| *a.borrow_mut() = Some((png, prefixe.to_string())));
+}
+
+/// Ouvre l'image demandée par `demander_edition`, s'il y en a une — appelé à chaque image par `app::run`.
+pub fn ouvrir_la_demande(rect: [i32; 4], gfx: &GfxDevice) {
+    let demande = A_OUVRIR.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.take()));
+    if let Some((png, prefixe)) = demande {
+        ouvrir_image(rect, gfx, &png, &prefixe);
+    }
 }
 
 pub fn hide_if_visible() {

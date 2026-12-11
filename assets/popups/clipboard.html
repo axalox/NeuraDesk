@@ -793,6 +793,12 @@
           title: "Pivoter l'image d'un quart de tour à droite",
           onclick: () => go("pivoter", entry.index, "droite"),
         }, ["↻"]));
+        // ⭐ ÉDITER (demande 2026-12-11) : ouvre l'image dans l'éditeur intégré (annotations, flou, calques…).
+        actions.appendChild(el("button", {
+          class: "action",
+          title: "Ouvrir l'image dans l'éditeur (annoter, flouter, recadrer…)",
+          onclick: () => go("editer", entry.index),
+        }, ["Éditer"]));
       }
       preview.appendChild(actions);
 

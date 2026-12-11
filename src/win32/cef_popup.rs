@@ -3153,7 +3153,7 @@ pub fn drain_actions(slot: &'static LocalKey<PopupSlot>) -> Vec<String> {
 /// Les actions qui portent un SECRET, à ne jamais écrire dans le journal : le code d'invitation des notes contient le
 /// jeton personnel (en base64, donc lisible par n'importe qui qui ouvre le journal) — l'écrire contournerait le
 /// chiffrement DPAPI du disque.
-const ACTIONS_SECRETES: [&str; 1] = ["notes/synchro-rejoindre/"];
+const ACTIONS_SECRETES: [&str; 2] = ["notes/synchro-rejoindre/", "settings/serveur-code/"];
 
 /// Une copie des actions, sans le secret des actions de `ACTIONS_SECRETES` (le reste est inchangé).
 fn masquer_les_secrets(actions: &[String]) -> Vec<String> {

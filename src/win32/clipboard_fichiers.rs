@@ -91,6 +91,13 @@ pub fn ecrire(chemins: &[PathBuf], couper: bool) -> bool {
     if chemins.is_empty() {
         return false;
     }
+    // ⭐ **COMME L'EXPLORATEUR** (demande 2026-12-11 : « coller dans Discord, WhatsApp, Outlook comme le fait Windows ») : un
+    // objet de données du SHELL (liste d'éléments, `FileNameW`, `CF_HDROP`…), déposé par OLE. Un `CF_HDROP` seul est lu par
+    // l'Explorateur mais pas par toutes les applications. Repli sur le `CF_HDROP` brut si l'objet ne peut pas être fabriqué
+    // (fichiers de dossiers différents, chemin introuvable).
+    if unsafe { ecrire_comme_l_explorateur(chemins, couper) } {
+        return true;
+    }
     let bloc = bloc_hdrop(chemins);
     unsafe {
         if OpenClipboard(None).is_err() {
@@ -103,6 +110,60 @@ pub fn ecrire(chemins: &[PathBuf], couper: bool) -> bool {
         let _ = CloseClipboard();
         ecrit
     }
+}
+
+/// L'objet de données du shell pour ces fichiers (qui doivent être dans UN SEUL dossier), avec l'effet « copier / couper »,
+/// déposé dans le presse-papiers par OLE puis RENDU (`OleFlushClipboard`) : les données survivent à NeuraDesk.
+unsafe fn ecrire_comme_l_explorateur(chemins: &[PathBuf], couper: bool) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL};
+    use windows::Win32::System::Ole::{OleFlushClipboard, OleInitialize, OleSetClipboard};
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::{ILFindLastID, ILFree, SHCreateDataObject, SHParseDisplayName};
+
+    let Some(dossier) = chemins[0].parent() else { return false };
+    if chemins.iter().any(|c| c.parent() != Some(dossier)) {
+        return false;
+    }
+    let analyser = |chemin: &std::path::Path| -> Option<*mut ITEMIDLIST> {
+        let large: Vec<u16> = chemin.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+        let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+        unsafe { SHParseDisplayName(PCWSTR(large.as_ptr()), None, &mut pidl, 0, None) }.ok()?;
+        (!pidl.is_null()).then_some(pidl)
+    };
+    let _ = unsafe { OleInitialize(None) };
+    let Some(parent) = analyser(dossier) else { return false };
+    let absolus: Vec<*mut ITEMIDLIST> = chemins.iter().filter_map(|c| analyser(c)).collect();
+    let tout_analyse = absolus.len() == chemins.len();
+    let enfants: Vec<*const ITEMIDLIST> = absolus.iter().map(|&p| unsafe { ILFindLastID(p) } as *const ITEMIDLIST).collect();
+    let objet: Option<IDataObject> = if tout_analyse {
+        unsafe { SHCreateDataObject(Some(parent as *const ITEMIDLIST), Some(&enfants), None::<&IDataObject>) }.ok()
+    } else {
+        None
+    };
+    let ecrit = objet.is_some_and(|objet| {
+        let format = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };
+        let effet = if couper { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+        let Ok(memoire) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, 4) }) else { return false };
+        let pointeur = unsafe { GlobalLock(memoire) };
+        if pointeur.is_null() {
+            return false;
+        }
+        unsafe { std::ptr::copy_nonoverlapping(effet.to_le_bytes().as_ptr(), pointeur as *mut u8, 4) };
+        let _ = unsafe { GlobalUnlock(memoire) };
+        let forme = FORMATETC { cfFormat: format as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let support = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: memoire }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+        // `fRelease: true` : l'objet prend le bloc (et le libère). Un échec le laisse à nous — fuite de 4 octets, sans suite.
+        if unsafe { objet.SetData(&forme, &support, true) }.is_err() {
+            return false;
+        }
+        unsafe { OleSetClipboard(&objet) }.is_ok() && unsafe { OleFlushClipboard() }.is_ok()
+    });
+    for p in absolus {
+        unsafe { ILFree(Some(p as *const ITEMIDLIST)) };
+    }
+    unsafe { ILFree(Some(parent as *const ITEMIDLIST)) };
+    ecrit
 }
 
 /// Dépose UN format dans le presse-papiers, à partir d'octets bruts.
@@ -230,6 +291,32 @@ fn depuis_bloc(bloc: &[u8]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⚠️ Touche au VRAI presse-papiers : `cargo test -- --ignored copie_comme_l_explorateur`. Vérifie que les formats que lit
+    /// une application (liste d'éléments du shell, `FileNameW`, `CF_HDROP`, effet) sont tous là, et que `lire` retrouve les fichiers.
+    #[test]
+    #[ignore]
+    fn copie_comme_l_explorateur() {
+        use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let dossier = std::env::temp_dir().join("nd_test_copie");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let (a, b) = (dossier.join("a é.txt"), dossier.join("b.txt"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        assert!(ecrire(&[a.clone(), b.clone()], false));
+        let dispo = |nom: windows::core::PCWSTR| unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(nom)).is_ok() };
+        assert!(unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() }, "CF_HDROP");
+        assert!(dispo(w!("Shell IDList Array")), "Shell IDList Array");
+        assert!(dispo(w!("FileNameW")), "FileNameW");
+        assert!(dispo(w!("Preferred DropEffect")), "Preferred DropEffect");
+        let (lus, coupes) = lire().expect("lire");
+        assert_eq!(lus.len(), 2);
+        assert!(!coupes);
+        vider();
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
+
 
     /// **LE BLOC EST BIEN FORMÉ, ET SE RELIT.** C'est le seul garde-fou possible :
     /// un `CF_HDROP` mal formé est accepté par `SetClipboardData` et refusé (ou
