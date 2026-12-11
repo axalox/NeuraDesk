@@ -579,6 +579,13 @@ class FichiersSynchronises(NotesHttp):
         self.assertEqual(self.post("/v1/notes/echanger", self.anne, {"objets": [fichier(3, 10, "script", "x.sh")]})[0], 400)
         self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [note(4, 10, "n")]})[0], 400)
 
+    def test_la_liste_de_commandes_est_personnelle(self):
+        liste = 'dossiers = []' + chr(10) + 'commandes = [{ nom = "ls", texte = "ls -la", executer = true }]' + chr(10)
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "commandes", "commandes", liste)]})[0], 200)
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
+        self.assertEqual([(o["donnees"]["famille"], o["donnees"]["contenu"]) for o in rep["objets"]], [("commandes", liste)])
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.bob, {"objets": [], "resume": {}})[1], {"objets": [], "voulus": []})
+
     def test_ni_le_groupe_ni_un_faux_jeton(self):
         self.assertEqual(self.post("/v1/fichiers/echanger", self.groupe, {"objets": []})[0], 401)
         self.assertEqual(self.post("/v1/fichiers/echanger", None, {"objets": []})[0], 401)

@@ -183,6 +183,26 @@ thread_local! {
     static ETAT: RefCell<Liste> = RefCell::new(Liste::default());
 }
 
+/// Le chemin de `commandes.toml` (la synchro avec le serveur, `fichiers_sync`, lit et écrit CE fichier).
+pub fn chemin() -> Option<std::path::PathBuf> {
+    config::config_path(FICHIER)
+}
+
+/// Le nom du fichier, pour `config::write_config_atomique`.
+pub const NOM_FICHIER: &str = FICHIER;
+
+/// Ce texte est-il un `commandes.toml` lisible ? ⛔ Rien venu du serveur n'atteint le disque sans cela.
+pub fn toml_valide(texte: &str) -> bool {
+    texte.parse::<toml::Table>().is_ok()
+}
+
+/// La synchro avec le serveur a changé `commandes.toml` : relire, puis redessiner les deux panneaux. Fil de l'interface.
+pub fn recharger_apres_synchro() {
+    charger();
+    crate::win32::cef_terminal::refresh_if_visible();
+    crate::win32::cef_ssh::refresh_if_visible();
+}
+
 /// Relit `commandes.toml` — une fois, au démarrage (voir `app::run`).
 pub fn charger() {
     let texte = config::config_path(FICHIER).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();

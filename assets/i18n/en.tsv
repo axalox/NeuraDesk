@@ -3411,6 +3411,9 @@ Modifier (et changer de dossier)	Edit (and change folder)
 Monter le dossier	Move folder up
 Renommer le dossier	Rename folder
 Replier le volet	Collapse the pane
+Synchroniser les commandes avec le serveur	Sync the commands with the server
+Synchronisation avec le serveur : activée (cliquer pour l'arrêter)	Server sync: on (click to stop it)
+Configurez d'abord le serveur (compte des Notes)	Set up the server first (Notes account)
 Supprimer le dossier (ses commandes restent, hors dossier)	Delete folder (its commands remain, outside any folder)
 Sûr ?	Sure?
 Tirer : largeur du volet · double-clic : largeur d'origine	Drag: pane width · double-click: original width

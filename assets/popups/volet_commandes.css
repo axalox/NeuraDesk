@@ -94,3 +94,4 @@ body.glisse .terminal-hote, body.glisse .xterm { pointer-events: none; }
 #volet-commandes input::placeholder, #volet-commandes textarea::placeholder {
   color: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.45 * var(--popup-alpha, 1)));
 }
+@keyframes vc-tourne { to { transform: rotate(360deg); } }

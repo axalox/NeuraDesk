@@ -14100,6 +14100,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if crate::win32::fichiers_sync::prendre_les_changements() {
                 crate::win32::scripts::relever();
                 crate::win32::remappage::recharger_apres_synchro();
+                crate::win32::commandes::recharger_apres_synchro();
             }
             crate::win32::cef_notes::dispatch_actions(&mut notes);
             // La synchro des notes met la liste d'accord avec le serveur (voir `win32::notes_sync::tick`) ;

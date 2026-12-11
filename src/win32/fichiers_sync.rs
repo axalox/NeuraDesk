@@ -52,6 +52,8 @@ const JOUR_MS: i64 = 86_400_000;
 /// Moins de fichiers que cela et un disque vide ne dit rien de suspect.
 const SEUIL_SUSPECT: usize = 3;
 const DOSSIER_CONFLITS: &str = ".conflits";
+/// La référence du seul élément de la famille `Commandes`.
+const REFERENCE_COMMANDES: &str = "commandes";
 
 fn verrouiller<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -63,6 +65,8 @@ fn verrouiller<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub enum Famille {
     Script,
     Touches,
+    /// `commandes.toml` : la liste des commandes enregistrées (Terminal et SSH), UN seul fichier, propre au compte.
+    Commandes,
 }
 
 impl Famille {
@@ -70,6 +74,7 @@ impl Famille {
         match self {
             Famille::Script => "script",
             Famille::Touches => "touches",
+            Famille::Commandes => "commandes",
         }
     }
 
@@ -77,6 +82,7 @@ impl Famille {
         match code {
             "script" => Some(Famille::Script),
             "touches" => Some(Famille::Touches),
+            "commandes" => Some(Famille::Commandes),
             _ => None,
         }
     }
@@ -85,6 +91,7 @@ impl Famille {
         match self {
             Famille::Script => scripts::dossier(),
             Famille::Touches => configs::dossier_ici(),
+            Famille::Commandes => crate::win32::commandes::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
         }
     }
 }
@@ -142,6 +149,9 @@ fn nom_sur(famille: Famille, dossier: bool, reference: &str) -> bool {
             configs::sure(reference).as_deref() == Some(reference) && reference.split('/').count() <= configs::PROFONDEUR_MAX
         }
         (Famille::Touches, false) => configs::sure(reference).as_deref() == Some(reference),
+        // UN seul fichier, jamais de dossier.
+        (Famille::Commandes, true) => false,
+        (Famille::Commandes, false) => reference == REFERENCE_COMMANDES,
     }
 }
 
@@ -163,6 +173,9 @@ pub fn element_de_objet(o: &Objet) -> Option<Element> {
         return None;
     }
     if famille == Famille::Touches && e.contenu.as_deref().is_some_and(|t| configs::analyser(t, "x").is_err()) {
+        return None;
+    }
+    if famille == Famille::Commandes && e.contenu.as_deref().is_some_and(|t| !crate::win32::commandes::toml_valide(t)) {
         return None;
     }
     Some(e)
@@ -401,6 +414,7 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
         let dossiers = match f {
             Famille::Script => scripts::lister_dossiers(&racine),
             Famille::Touches => configs::lister_dossiers(&racine),
+            Famille::Commandes => Vec::new(),
         };
         sortie.extend(dossiers.into_iter().map(|d| Local { element: Element { famille: *f, reference: d, contenu: None }, modifie: 0 }));
         match f {
@@ -420,6 +434,15 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
                         let modifie = modifie_de(&crate::win32::recus::chemin(&racine, &r, None));
                         sortie.push(Local { element: Element { famille: *f, reference: r, contenu: Some(texte) }, modifie });
                     }
+                }
+            }
+            Famille::Commandes => {
+                let Some(chemin) = crate::win32::commandes::chemin().filter(|c| c.is_file()) else { continue };
+                let Ok(brut) = std::fs::read_to_string(&chemin) else { return None };
+                let texte = brut.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+                if texte.len() <= CONTENU_MAX {
+                    let element = Element { famille: *f, reference: REFERENCE_COMMANDES.into(), contenu: Some(texte) };
+                    sortie.push(Local { element, modifie: modifie_de(&chemin) });
                 }
             }
             Famille::Touches => {
@@ -454,6 +477,18 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
     let e = &g.element;
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
     match (e.famille, e.contenu.as_deref()) {
+        (Famille::Commandes, None) => Ok(()),
+        (Famille::Commandes, Some(texte)) => {
+            if !crate::win32::commandes::toml_valide(texte) {
+                return Err("liste de commandes illisible".into());
+            }
+            // Directement : la page montre le texte de chaque commande avant qu'on la lance (contrairement à un script).
+            if crate::config::write_config_atomique(crate::win32::commandes::NOM_FICHIER, texte.to_string()) {
+                Ok(())
+            } else {
+                Err("commandes.toml n'a pas pu être écrit".into())
+            }
+        }
         (Famille::Script, None) => {
             if racine.join(&e.reference).is_dir() {
                 return Ok(());
@@ -486,12 +521,17 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
 
 fn supprimer_un(g: &Geste) -> Result<(), String> {
     let e = &g.element;
+    // ⛔ Une liste de commandes ne se supprime JAMAIS à distance : un autre PC qui la vide l'écrit vide, il ne la détruit pas.
+    if e.famille == Famille::Commandes {
+        return Ok(());
+    }
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
     // Rien venu du serveur ne détruit un fichier sans en laisser une copie dans `.conflits\`.
     if !e.est_dossier() {
         let vivant = match e.famille {
             Famille::Script => scripts::lire(&racine, &e.reference).ok(),
             Famille::Touches => configs::lire_brut(&racine, &e.reference).ok(),
+            Famille::Commandes => None,
         };
         if let Some(t) = vivant {
             crate::win32::recus::garder(&racine, &e.reference, &t, crate::win32::agenda_partage::maintenant_ms());
@@ -501,6 +541,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
     let existe = |f: Famille| match f {
         Famille::Script => scripts::lire(&racine, &e.reference).is_ok(),
         Famille::Touches => configs::lire_brut(&racine, &e.reference).is_ok(),
+        Famille::Commandes => false,
     };
     if !e.est_dossier() && !existe(e.famille) {
         return Ok(());
@@ -510,6 +551,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         (Famille::Script, true) => scripts::supprimer_dossier(&racine, &e.reference),
         (Famille::Touches, false) => configs::supprimer(&racine, &e.reference),
         (Famille::Touches, true) => configs::supprimer_dossier(&racine, &e.reference),
+        (Famille::Commandes, _) => Ok(()),
     }
 }
 
@@ -549,11 +591,12 @@ pub fn appliquer_au_disque(plan: &Plan, maintenant: i64) -> Vec<Geste> {
 struct Reglages {
     scripts: bool,
     touches: bool,
+    commandes: bool,
 }
 
 impl Reglages {
     fn actives(self) -> Vec<Famille> {
-        [(self.scripts, Famille::Script), (self.touches, Famille::Touches)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
+        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
     }
 }
 
@@ -564,7 +607,7 @@ struct Statut {
     en_cours: bool,
 }
 
-static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false });
+static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false });
 static ETAT: Mutex<EtatFichiers> = Mutex::new(EtatFichiers { magasin: Magasin::new(), base: BTreeMap::new() });
 static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, en_cours: false });
 static COMPTE: Mutex<String> = Mutex::new(String::new());
@@ -583,14 +626,18 @@ fn lire_json(fichier: &str) -> Value {
 
 fn lire_les_reglages() -> Reglages {
     let v = lire_json(FICHIER_REGLAGES);
-    Reglages { scripts: v["scripts"].as_bool().unwrap_or(false), touches: v["touches"].as_bool().unwrap_or(false) }
+    Reglages {
+        scripts: v["scripts"].as_bool().unwrap_or(false),
+        touches: v["touches"].as_bool().unwrap_or(false),
+        commandes: v["commandes"].as_bool().unwrap_or(false),
+    }
 }
 
 fn ecrire_les_reglages(r: Reglages) {
     if cfg!(test) {
         return;
     }
-    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches }).to_string());
+    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes }).to_string());
 }
 
 fn etat_en_json(etat: &EtatFichiers, compte: &str) -> Value {
@@ -646,6 +693,7 @@ pub fn est_actif(famille: Famille) -> bool {
     match famille {
         Famille::Script => r.scripts,
         Famille::Touches => r.touches,
+        Famille::Commandes => r.commandes,
     }
 }
 
@@ -656,6 +704,7 @@ pub fn basculer(famille: Famille) {
         match famille {
             Famille::Script => r.scripts = !r.scripts,
             Famille::Touches => r.touches = !r.touches,
+            Famille::Commandes => r.commandes = !r.commandes,
         }
         *r
     };
@@ -1016,6 +1065,46 @@ mod tests {
         etat.magasin.fusionner(vec![mauvais_chemin, traversee]);
         let plan = reconcilier(&mut etat, &[], &TOUS, 10);
         assert!(plan.ecrire.is_empty() && plan.supprimer.is_empty());
+    }
+
+    fn commandes_du_serveur(reference: &str, texte: &str) -> Objet {
+        let id = id_de(Famille::Commandes, false, reference);
+        Objet { id, genre: Genre::Fichier, calendrier: String::new(), donnees: json!({ "famille": "commandes", "ref": reference, "contenu": texte }), modifie: 5, supprime: false, auteur: String::new() }
+    }
+
+    #[test]
+    fn la_famille_commandes_n_a_qu_un_fichier_et_pas_de_dossier() {
+        assert!(nom_sur(Famille::Commandes, false, "commandes"));
+        for r in ["autre", "commandes.toml", "../commandes", "a/commandes", ""] {
+            assert!(!nom_sur(Famille::Commandes, false, r), "{r}");
+        }
+        assert!(!nom_sur(Famille::Commandes, true, "commandes"));
+        assert_eq!(Famille::lire("commandes"), Some(Famille::Commandes));
+    }
+
+    #[test]
+    fn une_liste_de_commandes_illisible_venue_du_serveur_est_ignoree() {
+        let bonne = "dossiers = []
+commandes = []
+";
+        assert!(element_de_objet(&commandes_du_serveur("commandes", bonne)).is_some());
+        assert!(element_de_objet(&commandes_du_serveur("commandes", "commandes = [ {")).is_none(), "TOML cassé");
+        assert!(element_de_objet(&commandes_du_serveur("autre", bonne)).is_none(), "mauvaise référence");
+    }
+
+    #[test]
+    fn une_liste_de_commandes_du_serveur_est_ecrite_et_jamais_supprimee() {
+        let mut etat = EtatFichiers::default();
+        let texte = "dossiers = []
+commandes = [{ nom = \"ls\", texte = \"ls\", executer = true }]
+";
+        etat.magasin.fusionner(vec![commandes_du_serveur("commandes", texte)]);
+        let plan = reconcilier(&mut etat, &[], &[Famille::Commandes], 10);
+        assert_eq!(plan.ecrire.len(), 1, "un PC neuf reçoit la liste");
+        assert_eq!(plan.ecrire[0].element.famille, Famille::Commandes);
+        // Une suppression venue du serveur ne détruit pas la liste d'ici.
+        let geste = Geste { element: Element { famille: Famille::Commandes, reference: "commandes".into(), contenu: Some(String::new()) }, id: String::new(), base_avant: None };
+        assert!(supprimer_un(&geste).is_ok());
     }
 
     #[test]

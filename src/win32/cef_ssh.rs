@@ -170,6 +170,7 @@ fn etat_json(serveurs: &ssh_serveurs::Serveurs) -> serde_json::Value {
     json!({
         "serveurs": liste,
         "commandes": crate::win32::commandes::json(),
+        "syncCommandes": crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Commandes),
         "scripts": crate::win32::scripts::json_pour_le_volet(true),
         "contentScale": CONTENT_SCALE.with(Cell::get),
         // LA POLICE DES TERMINAUX — la MÊME que `cef_terminal` (voir
@@ -391,6 +392,7 @@ pub fn dispatch_actions() {
             ["commandes"] => crate::win32::commandes::remplacer_depuis("ssh/commandes"),
             // Le script lui-même part dans la session, en document ici (voir `scripts::commande_distante`).
             ["script", nom] => crate::win32::scripts::envoyer_dans_le_volet(&SLOT, crate::win32::scripts::commande_distante(nom)),
+            ["commandes-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Commandes),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }

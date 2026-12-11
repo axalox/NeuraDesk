@@ -38,6 +38,9 @@
   const CLE_REPLIS = "commandes-dossiers-replies";
   let o = null;
   let donnees = { commandes: [], dossiers: [] };
+  // La synchro de la liste avec le serveur (`fichiers_sync`, famille « commandes ») : { actif, compte, en_cours, erreur }.
+  let etatSynchro = null;
+  let boutonSynchro = null;
   let recherche = "";
   // null, ou { index (-1 : nouvelle), nom, texte, executer, dossier }.
   let edition = null;
@@ -427,17 +430,39 @@
         // à la liste, jamais à sa place) : `commandes::exporter` / `importer`.
         el("button", { class: "vc-outil", title: "Exporter les commandes dans un fichier", onclick: () => o.go("commandes-exporter") }, [el("span", { class: "ico ico-download-simple" })]),
         el("button", { class: "vc-outil", title: "Importer des commandes d'un fichier (ajoutées à la liste)", onclick: () => o.go("commandes-importer") }, [el("span", { class: "ico ico-upload-simple" })]),
+        // Garder la liste identique sur tous les PC, par le serveur (le compte des Notes).
+        boutonSynchro = el("button", { class: "vc-outil", onclick: clicSynchro }, [el("span", { class: "ico ico-arrows-clockwise" })]),
         el("button", { class: "vc-outil", title: "Replier le volet", onclick: () => basculer(false) }, ["»"]),
       ]),
       ligneCible,
       el("div", { class: "vc-recherche" }, [champRecherche]),
       corpsListe,
     ]);
+    rendreSynchro();
     o.milieu.appendChild(volet);
     installerPoignee();
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); basculer(); }
     }, true);
+  }
+
+  function clicSynchro() {
+    if (etatSynchro && !etatSynchro.compte && !etatSynchro.actif) {
+      dire("Configurez d'abord le serveur (compte des Notes)");
+      return;
+    }
+    o.go("commandes-sync");
+  }
+
+  // Le titre et l'apparence du bouton de synchro suivent l'état reçu de Rust.
+  function rendreSynchro() {
+    if (!boutonSynchro) return;
+    const e = etatSynchro || {};
+    boutonSynchro.style.opacity = e.actif ? "1" : "";
+    let titre = e.actif ? "Synchronisation avec le serveur : activée (cliquer pour l'arrêter)" : "Synchroniser les commandes avec le serveur";
+    if (e.actif && e.erreur) titre += " — " + e.erreur;
+    boutonSynchro.title = titre;
+    boutonSynchro.firstChild.style.animation = e.actif && e.en_cours ? "vc-tourne 1s linear infinite" : "";
   }
 
   window.voletCommandes = {
@@ -450,6 +475,12 @@
       if (JSON.stringify(n) === JSON.stringify(donnees)) return;
       donnees = n;
       if (!edition && saisieDossier === null) rendre();
+    },
+    // L'état de la synchro avec le serveur.
+    synchro(nouvel) {
+      if (JSON.stringify(nouvel || null) === JSON.stringify(etatSynchro)) return;
+      etatSynchro = nouvel || null;
+      rendreSynchro();
     },
     // Le terminal actif a changé.
     cible: rendreCible,

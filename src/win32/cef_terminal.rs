@@ -164,6 +164,7 @@ fn push_state() {
     let payload = json!({
         "shells": shells,
         "commandes": crate::win32::commandes::json(),
+        "syncCommandes": crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Commandes),
         "scripts": crate::win32::scripts::json_pour_le_volet(false),
         "contentScale": CONTENT_SCALE.with(Cell::get),
         // LA POLICE DES TERMINAUX, lue ICI à chaque push (`""` = la pile par
@@ -287,6 +288,7 @@ pub fn dispatch_actions() {
                 &SLOT,
                 crate::win32::scripts::commande_locale(nom, shell),
             ),
+            ["commandes-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Commandes),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }
