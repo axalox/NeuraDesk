@@ -236,7 +236,7 @@ export function ecranFichiers() {
   if (!fx.jeton) return h("section", { class: "carte" }, h("p", {}, "Reliez d'abord ce téléphone à vos notes privées (onglet Notes) : les commandes et les scripts utilisent le même compte."));
   const choix = (id, texte) => bouton(texte, () => maj({ vue: id, edition: null, erreur: "" }, true), fx.vue === id ? "actif" : "");
   return [
-    fx.edition === null && h("div", { class: "actions" }, choix("commandes", "Commandes"), choix("scripts", "Scripts")),
+    fx.edition === null && h("div", { class: "vues" }, choix("commandes", "Commandes"), choix("scripts", "Scripts")),
     fx.vue === "commandes" ? ecranCommandes() : ecranScripts(),
   ];
 }
