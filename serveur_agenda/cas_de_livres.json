@@ -1,0 +1,443 @@
+{
+ "commentaire": "Vecteurs PARTAGÉS par serveur_agenda.py (test_serveur_agenda.py) et win32/lecteur_sync.rs : l'identifiant d'un objet `livre` est les 32 premiers signes de l'empreinte du fichier ; celui d'une `annotation` est SHA-256(\"<empreinte>:<aid>\")[:32].",
+ "limites": {
+  "livres_objets_max": 4000,
+  "livres_octets_max": 6291456,
+  "objet_octets_max": 8192,
+  "corps_max": 8388608,
+  "objets_max_protocole": 5000
+ },
+ "ids_livres": [
+  {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "sha": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+   "id": "0123456789abcdef0123456789abcdef"
+  },
+  {
+   "sha": "c8f071fcb45fc339fd31b5f26c93c26dbc0d0351b61df339aa94a046a5384931",
+   "id": "c8f071fcb45fc339fd31b5f26c93c26d"
+  }
+ ],
+ "ids_annotations": [
+  {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "aid": "mxm15ctx-i1b8lwuz",
+   "id": "bba3fe65680fe2a18972966a4338c065"
+  },
+  {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "aid": "x1",
+   "id": "e3dc14a1247b4c8fa852042a582ba801"
+  },
+  {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "aid": "A_b-9",
+   "id": "aa3a3559abddfac614b7ffb49abd6f83"
+  }
+ ],
+ "donnees_valides": [
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": true,
+   "pourquoi": "fiche complète"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "valide": true,
+   "pourquoi": "fiche minimale"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5,
+    "taille": 1234
+   },
+   "valide": true,
+   "pourquoi": "avec taille"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 1,
+    "luMs": 5
+   },
+   "valide": true,
+   "pourquoi": "fraction entière 1"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5,
+    "chemin": "C:/a.epub"
+   },
+   "valide": false,
+   "pourquoi": "un chemin ne quitte jamais le PC"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "exe",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "extension hors liste"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "nom trop long"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": true,
+   "pourquoi": "300 caractères accentués"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 1.5,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "fraction > 1"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": -0.1,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "fraction < 0"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5,
+    "taille": -1
+   },
+   "valide": false,
+   "pourquoi": "taille négative"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5,
+    "taille": 536870913
+   },
+   "valide": false,
+   "pourquoi": "taille > 512 Mo"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "position trop longue"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": true
+   },
+   "valide": false,
+   "pourquoi": "booléen n'est pas un entier"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "empreinte en majuscules"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "empreinte trop courte"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "epubcfi(/6/4)",
+    "fraction": 0.25,
+    "luMs": 5
+   },
+   "valide": false,
+   "pourquoi": "sans empreinte"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": true,
+   "pourquoi": "surlignage complet"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "signet",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": true,
+   "pourquoi": "signet"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "fuchsia",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "couleur inconnue"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "gribouillis",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "genre inconnu"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "CFI vide"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "CFI trop long"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "note trop longue"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "extrait trop long"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "a b",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "identifiant avec espace"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "identifiant trop long"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "zz",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3
+   },
+   "valide": false,
+   "pourquoi": "livre sans empreinte"
+  },
+  {
+   "genre": "annotation",
+   "donnees": {
+    "livre": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aid": "x1",
+    "genre": "surlignage",
+    "cfi": "epubcfi(/6/4!/4)",
+    "couleur": "jaune",
+    "extrait": "un texte",
+    "note": "",
+    "creeMs": 3,
+    "extra": 1
+   },
+   "valide": false,
+   "pourquoi": "clé inconnue"
+  }
+ ]
+}

@@ -138,20 +138,29 @@ pub fn appliquer_la_reponse_fichiers(m: &mut Magasin, envoyes: &[Objet], reponse
     appliquer_portee(m, envoyes, reponse, Portee::Fichiers)
 }
 
-/// Les trois espaces d'objets, étanches entre eux.
+/// Comme `appliquer_la_reponse`, pour le magasin des LIVRES du Lecteur (réponse de `/v1/livres/echanger`).
+pub fn appliquer_la_reponse_livres(m: &mut Magasin, envoyes: &[Objet], reponse: &Value) -> Result<Appliquee, &'static str> {
+    appliquer_portee(m, envoyes, reponse, Portee::Livres)
+}
+
+/// Les quatre espaces d'objets, étanches entre eux.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Portee {
     Agenda,
     Notes,
     Fichiers,
+    Livres,
 }
 
 impl Portee {
     fn accepte(self, genre: Genre) -> bool {
         match self {
-            Portee::Agenda => !matches!(genre, Genre::Note | Genre::Fichier),
+            // ⛔ LISTE POSITIVE : l'agenda se joint par le jeton du GROUPE (la famille, des pairs sur Tailscale) ; une liste
+            // négative (« tout sauf notes et fichiers ») laisserait entrer chaque genre qu'on ajoutera, livres compris.
+            Portee::Agenda => matches!(genre, Genre::Calendrier | Genre::Evenement | Genre::Commentaire | Genre::Memo),
             Portee::Notes => genre == Genre::Note,
             Portee::Fichiers => genre == Genre::Fichier,
+            Portee::Livres => matches!(genre, Genre::Livre | Genre::Annotation),
         }
     }
 }
@@ -206,6 +215,11 @@ pub fn traiter_notes(m: &mut Magasin, requete: &Value) -> Result<(Value, usize),
 /// Comme `traiter`, pour un magasin de FICHIERS (les tests ici ; le serveur Python en vrai).
 pub fn traiter_fichiers(m: &mut Magasin, requete: &Value) -> Result<(Value, usize), &'static str> {
     traiter_portee(m, requete, Portee::Fichiers)
+}
+
+/// Comme `traiter`, pour un magasin de LIVRES (les tests ici ; le serveur Python en vrai).
+pub fn traiter_livres(m: &mut Magasin, requete: &Value) -> Result<(Value, usize), &'static str> {
+    traiter_portee(m, requete, Portee::Livres)
 }
 
 fn traiter_portee(m: &mut Magasin, requete: &Value, notes: Portee) -> Result<(Value, usize), &'static str> {
@@ -463,5 +477,61 @@ mod tests {
         // Valeurs de référence de FNV-1a 64 : le serveur Python doit donner les mêmes.
         assert_eq!(format!("{:016x}", fnv1a(b"")), "cbf29ce484222325");
         assert_eq!(format!("{:016x}", fnv1a(b"a")), "af63dc4c8601ec8c");
+    }
+
+    // ───────── les LIVRES du Lecteur : un espace de plus, étanche aux autres ─────────
+
+    fn objet_livre(n: u32, genre: Genre) -> Objet {
+        Objet { id: id(n), genre, calendrier: String::new(), donnees: json!({ "sha": "a".repeat(64) }), modifie: 10, supprime: false, auteur: "pc".into() }
+    }
+
+    /// ⛔ L'agenda se joint par le jeton du GROUPE : aucun genre d'un autre espace n'y entre. La liste est POSITIVE — un genre
+    /// ajouté plus tard n'y entrerait pas par défaut.
+    #[test]
+    fn l_agenda_n_accepte_que_ses_propres_genres() {
+        for genre in [Genre::Livre, Genre::Annotation, Genre::Note, Genre::Fichier] {
+            let requete = json!({ "objets": [objet_livre(1, genre).en_json()] });
+            assert!(traiter(&mut Magasin::default(), &requete).is_err(), "l'agenda a accepté {genre:?}");
+        }
+        for genre in [Genre::Calendrier, Genre::Evenement, Genre::Commentaire, Genre::Memo] {
+            assert!(traiter(&mut Magasin::default(), &json!({ "objets": [objet_livre(1, genre).en_json()] })).is_ok(), "l'agenda a refusé {genre:?}");
+        }
+    }
+
+    #[test]
+    fn l_espace_des_livres_n_accepte_que_livres_et_annotations_et_eux_seuls() {
+        for genre in [Genre::Livre, Genre::Annotation] {
+            let mut m = Magasin::default();
+            assert!(traiter_livres(&mut m, &json!({ "objets": [objet_livre(1, genre).en_json()] })).is_ok());
+            assert_eq!(m.objets.len(), 1);
+        }
+        for genre in [Genre::Memo, Genre::Note, Genre::Fichier, Genre::Calendrier] {
+            let mut m = Magasin::default();
+            assert!(traiter_livres(&mut m, &json!({ "objets": [objet_livre(1, genre).en_json()] })).is_err(), "les livres ont accepté {genre:?}");
+            assert!(m.objets.is_empty());
+        }
+        // et les autres espaces refusent un livre
+        let livre = json!({ "objets": [objet_livre(1, Genre::Livre).en_json()] });
+        assert!(traiter_notes(&mut Magasin::default(), &livre).is_err());
+        assert!(traiter_fichiers(&mut Magasin::default(), &livre).is_err());
+    }
+
+    #[test]
+    fn la_reponse_des_livres_ne_remplit_pas_l_agenda() {
+        let reponse = json!({ "objets": [objet_livre(1, Genre::Livre).en_json()], "voulus": [] });
+        let mut agenda = Magasin::default();
+        assert!(appliquer_la_reponse(&mut agenda, &[], &reponse).is_err());
+        assert!(agenda.objets.is_empty());
+        let mut livres = Magasin::default();
+        assert_eq!(appliquer_la_reponse_livres(&mut livres, &[], &reponse).map(|a| a.changes), Ok(1));
+    }
+
+    /// Les plafonds du serveur Python (`cas_de_livres.json`) sont ceux d'ici : un objet qui dépasserait serait refusé d'un côté seulement.
+    #[test]
+    fn les_plafonds_des_livres_sont_ceux_du_serveur() {
+        let cas: Value = serde_json::from_str(include_str!("../../serveur_agenda/cas_de_livres.json")).unwrap();
+        assert_eq!(cas["limites"]["objet_octets_max"].as_u64(), Some(crate::win32::agenda_partage::LIVRE_JSON_MAX as u64));
+        assert_eq!(cas["limites"]["objets_max_protocole"].as_u64(), Some(OBJETS_MAX as u64));
+        assert!(cas["limites"]["livres_objets_max"].as_u64().unwrap() < OBJETS_MAX as u64);
     }
 }

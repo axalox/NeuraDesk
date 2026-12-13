@@ -3408,7 +3408,12 @@ fn create_window(spec: &PopupSpec, gfx: &GfxDevice, rect @ [x, y, w, h]: [i32; 4
         if !html_path.is_file() {
             crate::diag!("[cef] LA PAGE EST INTROUVABLE : {}", html_path.display());
         }
-        let url = format!("file:///{}", html_path.display().to_string().replace('\\', "/"));
+        // Le lecteur est SERVI PAR LE CANAL (une vraie origine), pas lu en `file://` : voir `lecteur_fichiers`.
+        let url = if spec.html_file == crate::win32::lecteur_fichiers::PAGE {
+            crate::win32::lecteur_fichiers::url_de_la_page()
+        } else {
+            format!("file:///{}", html_path.display().to_string().replace('\\', "/"))
+        };
         eprintln!("[neuradesk][cef] chargement {url}");
         let browser = CefBrowserSurface::new(gfx.device.clone(), w.max(1), h.max(1), &url, content_zoom_level());
 

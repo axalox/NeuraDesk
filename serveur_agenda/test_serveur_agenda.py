@@ -1,6 +1,9 @@
+import hashlib
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -657,7 +660,7 @@ class PwaFichiers(unittest.TestCase):
         return trouves
 
     def test_chaque_fichier_servi_existe(self):
-        for chemin, (nom, _) in s.PAGES_PWA.items():
+        for chemin, (nom, *_) in s.PAGES_PWA.items():
             self.assertTrue(os.path.isfile(os.path.join(self.DOSSIER, nom)), chemin)
 
     def test_chaque_module_importe_est_servi(self):
@@ -696,6 +699,80 @@ class VecteursPartages(unittest.TestCase):
     def test_l_invitation_de_reference(self):
         inv = self.cas["invitation"]
         self.assertEqual(s.code_d_invitation(inv["jeton"], inv["cible"]), inv["code"])
+
+
+class PageDeLecture(unittest.TestCase):
+    """La page qui OUVRE des livres (contenu non fiable) sur l'origine qui garde le jeton des notes."""
+
+    DOSSIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pwa")
+    ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "popups", "lecteur")
+
+    def setUp(self):
+        import http.client
+        import threading
+        self.http = http.client
+        base = s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
+        self.serveur = s.ThreadingHTTPServer(("127.0.0.1", 0), s.fabriquer_le_gestionnaire(base, "j" * 20, self.DOSSIER))
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+        self.addCleanup(self.serveur.server_close)
+        self.addCleanup(self.serveur.shutdown)
+
+    def get(self, chemin):
+        cx = self.http.HTTPConnection("127.0.0.1", self.serveur.server_address[1], timeout=5)
+        cx.request("GET", chemin)
+        r = cx.getresponse()
+        return r.status, r.getheader("Content-Security-Policy"), r.read()
+
+    def test_le_moteur_servi_est_identique_a_celui_de_l_applet(self):
+        if not os.path.isdir(self.ASSETS):
+            self.skipTest("assets/ absent (le dossier du serveur seul)")
+        for chemin in s.FICHIERS_DU_LECTEUR:
+            with open(os.path.join(self.DOSSIER, "lecteur", chemin), "rb") as a, open(os.path.join(self.ASSETS, chemin), "rb") as b:
+                self.assertEqual(a.read(), b.read(), chemin + " a divergé de assets/popups/lecteur : recopiez-le")
+
+    def test_pas_de_pdf_dans_le_navigateur(self):
+        for chemin in ("/lecteur/foliate/pdf.js", "/lecteur/foliate/vendor/pdfjs/pdf.mjs", "/lecteur/foliate/vendor/pdfjs/pdf.worker.mjs"):
+            self.assertEqual(self.get(chemin)[0], 404, chemin)
+        self.assertFalse(any("pdf" in c for c in s.PAGES_PWA), "aucun fichier pdf dans la liste blanche")
+        self.assertTrue(any(f.endswith("view.js") for f in s.FICHIERS_DU_LECTEUR))
+
+    def test_la_page_de_lecture_a_sa_politique_et_les_autres_gardent_la_leur(self):
+        code, csp, corps = self.get("/lecteur.html")
+        self.assertEqual(code, 200)
+        self.assertEqual(csp, s.CSP_LECTEUR)
+        for exigé in ("script-src 'self'", "connect-src 'self' blob:", "frame-src blob:", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"):
+            self.assertIn(exigé, csp)
+        self.assertNotRegex(csp, r"script-src[^;]*(blob:|unsafe|data:|\*)", "jamais de script hors de 'self'")
+        self.assertNotIn("unsafe-eval", csp)
+        # le style en ligne n'est accordé qu'à cette page
+        self.assertIn("'unsafe-inline'", csp)
+        self.assertNotIn("unsafe-inline", self.get("/")[1] or "")
+        self.assertNotIn("unsafe-inline", self.get("/livres_ui.js")[1])
+
+    def test_aucun_script_ni_style_en_ligne_dans_la_page_de_lecture(self):
+        import re
+        html = open(os.path.join(self.DOSSIER, "lecteur.html"), encoding="utf-8").read()
+        self.assertEqual([m for m in re.findall(r"<script\b[^>]*>", html) if " src=" not in m], [], "script en ligne")
+        self.assertNotRegex(html, r"\sstyle=", "attribut style")
+        self.assertNotRegex(html, r"\son[a-z]+=", "gestionnaire d'événement en ligne")
+        self.assertNotRegex(html, r"<style", "feuille en ligne")
+
+    def test_la_page_de_lecture_et_l_onglet_n_utilisent_ni_innerhtml_ni_eval(self):
+        import re
+        for nom in ("lecteur_web.js", "livres_ui.js", "livres_stock.js", "livres.js"):
+            texte = open(os.path.join(self.DOSSIER, nom), encoding="utf-8").read()
+            sans_commentaires = re.sub(r"//[^\n]*", "", texte)
+            for interdit in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+                self.assertNotIn(interdit, sans_commentaires, nom + " : " + interdit)
+
+    def test_la_recherche_web_ne_part_que_d_un_clic(self):
+        import re
+        texte = open(os.path.join(self.DOSSIER, "lecteur_web.js"), encoding="utf-8").read()
+        self.assertEqual(len(re.findall(r"window\.open\(", texte)), 1)
+        corps = texte[texte.index("function chercher()"):texte.index("function moteurSuivant")]
+        self.assertIn("window.open(adresse", corps)
+        self.assertIn('"noopener,noreferrer"', corps)
+        self.assertNotIn("fetch(", texte.replace("fetchFn", ""), "rien ne part vers un service tiers")
 
 
 class Pwa(unittest.TestCase):
@@ -906,6 +983,304 @@ class ImagesDeNotes(unittest.TestCase):
     def test_une_note_sans_images_garde_la_meme_empreinte(self):
         o = s.objet_valide(note(1, 10, "a"), s.GENRES_NOTES)
         self.assertNotIn("images", o["donnees"])
+
+
+
+SHA = "a" * 64
+
+
+def livre(sha=SHA, modifie=10, auteur="pc1", supprime=False, **champs):
+    donnees = {"sha": sha, "nom": "Le livre.epub", "taille": 1234, "ext": "epub", "position": "epubcfi(/6/4)", "fraction": 0.25, "luMs": 5}
+    donnees.update(champs)
+    return {"id": s.id_de_livre(sha), "genre": "livre", "calendrier": "", "donnees": donnees, "modifie": modifie,
+            "supprime": supprime, "auteur": auteur}
+
+
+def annotation(aid="x1", sha=SHA, modifie=10, **champs):
+    donnees = {"livre": sha, "aid": aid, "genre": "surlignage", "cfi": "epubcfi(/6/4!/4)", "couleur": "jaune", "extrait": "un texte", "note": "", "creeMs": 3}
+    donnees.update(champs)
+    return {"id": s.id_d_annotation(sha, aid), "genre": "annotation", "calendrier": "", "donnees": donnees, "modifie": modifie,
+            "supprime": False, "auteur": "pc1"}
+
+
+def echanger_livres(b, objets, resume=None, **autres):
+    requete = {"objets": objets}
+    if resume is not None:
+        requete["resume"] = resume
+    return s.traiter(b, requete, proprietaire="anne", genres=s.GENRES_LIVRES, espace="livres", **autres)
+
+
+class Livres(unittest.TestCase):
+    def base(self):
+        return s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
+
+    def test_les_identifiants_sont_ceux_de_rust(self):
+        import json
+        with open(os.path.join(os.path.dirname(__file__), "cas_de_livres.json"), encoding="utf-8") as f:
+            cas = json.load(f)
+        for c in cas["ids_livres"]:
+            self.assertEqual(s.id_de_livre(c["sha"]), c["id"])
+        for c in cas["ids_annotations"]:
+            self.assertEqual(s.id_d_annotation(c["sha"], c["aid"]), c["id"])
+        self.assertEqual((s.LIVRES_OBJETS_MAX, s.LIVRES_OCTETS_MAX, s.LIVRE_OBJET_MAX),
+                         (cas["limites"]["livres_objets_max"], cas["limites"]["livres_octets_max"], cas["limites"]["objet_octets_max"]))
+
+    def test_les_donnees_valides_et_invalides_sont_celles_de_rust(self):
+        with open(os.path.join(os.path.dirname(__file__), "cas_de_livres.json"), encoding="utf-8") as f:
+            cas = json.load(f)["donnees_valides"]
+        for c in cas:
+            d = c["donnees"]
+            ident = s.id_de_livre(d["sha"]) if c["genre"] == "livre" and isinstance(d.get("sha"), str) else \
+                s.id_d_annotation(d["livre"], d["aid"]) if c["genre"] == "annotation" and isinstance(d.get("livre"), str) and isinstance(d.get("aid"), str) else i(0)
+            o = {"id": ident, "genre": c["genre"], "calendrier": "", "donnees": d, "modifie": 10, "supprime": False, "auteur": "pc"}
+            resultat = s.objet_valide(o, s.GENRES_LIVRES, s.LIVRE_OBJET_MAX) is not None
+            self.assertEqual(resultat, c["valide"], c["pourquoi"])
+
+    def test_un_livre_et_une_annotation_se_posent_et_se_relisent(self):
+        b = self.base()
+        echanger_livres(b, [livre(), annotation()])
+        r = echanger_livres(b, [], resume={})
+        self.assertEqual({o["genre"] for o in r["objets"]}, {"livre", "annotation"})
+
+    def test_ce_qui_n_est_pas_une_fiche_de_livre_valide_est_refuse(self):
+        b = self.base()
+        mauvais = [
+            livre(chemin="C:/livres/a.epub"),                     # un chemin ne quitte jamais le PC
+            livre(ext="exe"),
+            livre(nom="x" * 301),
+            livre(fraction=1.5),
+            livre(taille=-1),
+            livre(taille=s.LIVRE_FICHIER_MAX + 1),
+            livre(position="c" * 2049),
+        ]
+        for o in mauvais:
+            with self.assertRaises(ValueError, msg=str(o["donnees"])):
+                echanger_livres(b, [o])
+        menteur = livre(); menteur["id"] = s.id_de_livre("b" * 64)  # l'identifiant ne vient pas de l'empreinte annoncée
+        with self.assertRaises(ValueError):
+            echanger_livres(b, [menteur])
+        for sha in ("A" * 64, "a" * 63, "g" * 64):
+            o = livre(); o["donnees"]["sha"] = sha
+            with self.assertRaises(ValueError):
+                echanger_livres(b, [o])
+        self.assertEqual(echanger_livres(b, [], resume={})["objets"], [], "une requête refusée ne laisse rien")
+
+    def test_ce_qui_n_est_pas_une_annotation_valide_est_refuse(self):
+        b = self.base()
+        menteuse = annotation(); menteuse["id"] = s.id_d_annotation(SHA, "autre")
+        for o in (annotation(couleur="fuchsia"), annotation(genre="gribouillis"), annotation(cfi=""), annotation(cfi="c" * 2049),
+                  annotation(note="n" * 2001), annotation(extrait="e" * 601), annotation(aid="a b"), annotation(livre="zz"), menteuse):
+            with self.assertRaises(ValueError, msg=str(o["donnees"])):
+                echanger_livres(b, [o])
+
+    def test_une_annotation_supprimee_est_une_pierre_tombale_qui_gagne_si_elle_est_plus_recente(self):
+        b = self.base()
+        import time
+        maintenant = int(time.time() * 1000)  # une pierre tombale vieille de plus de 90 jours est purgée (voir TOMBE_JOURS)
+        echanger_livres(b, [annotation(modifie=maintenant - 10)])
+        morte = annotation(modifie=maintenant, note="", extrait="", cfi="epubcfi(/6/4!/4)"); morte["supprime"] = True
+        echanger_livres(b, [morte])
+        r = echanger_livres(b, [], resume={})
+        self.assertEqual([(o["supprime"], o["modifie"]) for o in r["objets"]], [(True, maintenant)])
+
+    def test_les_espaces_ne_se_melangent_pas(self):
+        b = self.base()
+        # un objet de livre est refusé partout ailleurs…
+        with self.assertRaises(ValueError):
+            s.traiter(b, {"objets": [livre()]})  # l'agenda partagé
+        with self.assertRaises(ValueError):
+            s.traiter(b, {"objets": [livre()]}, proprietaire="anne", genres=s.GENRES_NOTES)
+        with self.assertRaises(ValueError):
+            s.traiter(b, {"objets": [livre()]}, proprietaire="anne", genres=s.GENRES_FICHIERS, espace="fichiers")
+        # …et un objet des autres est refusé ici.
+        with self.assertRaises(ValueError):
+            echanger_livres(b, [obj(1, 10, "anne", "x")])
+        # un espace inconnu ne se traite pas (il tomberait sinon dans les limites des notes)
+        with self.assertRaises(ValueError):
+            s.traiter(b, {"objets": []}, proprietaire="anne", genres=s.GENRES_LIVRES, espace="autre")
+        # et chaque compte garde les siens
+        echanger_livres(b, [livre()])
+        autre = s.traiter(b, {"objets": [], "resume": {}}, proprietaire="bob", genres=s.GENRES_LIVRES, espace="livres")
+        self.assertEqual(autre["objets"], [])
+
+    def test_un_echange_de_livres_n_efface_aucune_image_de_note(self):
+        b = self.base()
+        nom = "0123456789abcdef.png"
+        self.assertTrue(b.ecrire_image("anne", nom, s.PNG_SIGNATURE + b"x" * 20))
+        b.cx.execute("UPDATE images SET cree = 1"); b.cx.commit()  # vieille de 50 ans, nommée par AUCUNE note
+        s.DERNIER_RAMASSAGE.clear()
+        echanger_livres(b, [livre()], maintenant_ms=2_000_000_000_000)
+        self.assertIsNotNone(b.lire_image("anne", nom), "le ramasse-miettes d'images ne doit tourner que sur les notes")
+
+    def test_les_plafonds_tiennent_dans_le_protocole(self):
+        self.assertLess(s.LIVRES_OBJETS_MAX, s.OBJETS_MAX, "le résumé d'un client doit rester sous OBJETS_MAX")
+        pire = s.LIVRES_OCTETS_MAX + s.LIVRES_OBJETS_MAX * 250  # données + enveloppe d'un objet (~200 octets, marge comprise)
+        self.assertLess(pire, s.CORPS_MAX, "la réponse d'un premier échange doit tenir dans CORPS_MAX")
+
+    def test_le_quota_d_objets_et_d_octets_est_applique(self):
+        b = self.base()
+        avant = s.LIVRES_OBJETS_MAX
+        s.LIVRES_OBJETS_MAX = 2
+        try:
+            echanger_livres(b, [annotation("a1"), annotation("a2")])
+            with self.assertRaises(ValueError):
+                echanger_livres(b, [annotation("a3")])
+        finally:
+            s.LIVRES_OBJETS_MAX = avant
+        b2 = self.base()
+        avant = s.LIVRES_OCTETS_MAX
+        s.LIVRES_OCTETS_MAX = 1500
+        try:
+            echanger_livres(b2, [annotation("a1", note="n" * 900)])
+            with self.assertRaises(ValueError):
+                echanger_livres(b2, [annotation("a2", note="n" * 900)])
+        finally:
+            s.LIVRES_OCTETS_MAX = avant
+
+    def test_la_reponse_du_pire_premier_echange_tient_sous_le_plafond_du_client(self):
+        b = self.base()
+        # des annotations aussi grosses que permis (~4,7 Ko chacune), jusqu'au plafond d'octets du compte
+        gros = dict(note="n" * 2000, extrait="e" * 600, cfi="c" * 2048)
+        n = s.LIVRES_OCTETS_MAX // len(s.canonique({"livre": SHA, "aid": "i0001", "genre": "surlignage", "couleur": "jaune", "creeMs": 3, **gros}))
+        objets = [annotation("i%04d" % k, **gros) for k in range(n - 2)]
+        for morceau in range(0, len(objets), 400):
+            echanger_livres(b, objets[morceau:morceau + 400])
+        r = echanger_livres(b, [], resume={})
+        octets = len(json.dumps(r, ensure_ascii=False).encode("utf-8"))
+        self.assertEqual(len(r["objets"]), len(objets))
+        self.assertLess(octets, s.CORPS_MAX)
+
+    def test_purger_un_compte_efface_aussi_ses_livres_et_l_ajout_d_un_compte_refuse_des_livres_orphelins(self):
+        b = self.base()
+        b.ajouter_utilisateur("anne")
+        echanger_livres(b, [livre()])
+        b.revoquer_utilisateur("anne")
+        with self.assertRaises(ValueError):
+            b.ajouter_utilisateur("anne")  # des données de ce nom existent encore
+        b.purger_notes("anne")
+        self.assertEqual(echanger_livres(b, [], resume={})["objets"], [])
+        b.ajouter_utilisateur("anne")
+
+
+
+class FichiersDeLivres(unittest.TestCase):
+    """Les fichiers des livres : sur le disque, par empreinte, en flux."""
+
+    def setUp(self):
+        import http.client
+        import threading
+        self.http = http.client
+        self.base = s.Base(os.path.join(tempfile.mkdtemp(), "a.sqlite3"))
+        self.anne = self.base.ajouter_utilisateur("anne")
+        self.bob = self.base.ajouter_utilisateur("bob")
+        self.serveur = s.ServeurBorne(("127.0.0.1", 0), s.fabriquer_le_gestionnaire(self.base, "g" * 20, None))
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+        self.addCleanup(self.serveur.server_close)
+        self.addCleanup(self.serveur.shutdown)
+
+    def appel(self, methode, chemin, jeton, corps=b""):
+        entetes = {"Content-Length": str(len(corps))}
+        if jeton is not None:
+            entetes["Authorization"] = "Bearer " + jeton
+        cx = self.http.HTTPConnection("127.0.0.1", self.serveur.server_address[1], timeout=5)
+        cx.request(methode, chemin, body=corps, headers=entetes)
+        r = cx.getresponse()
+        return r.status, r.read()
+
+    @staticmethod
+    def sha(octets):
+        return hashlib.sha256(octets).hexdigest()
+
+    def poser(self, jeton, octets):
+        return self.appel("PUT", "/v1/livres/fichier/" + self.sha(octets), jeton, octets)[0]
+
+    def test_un_fichier_se_pose_se_relit_a_l_identique_et_n_est_plus_manquant(self):
+        livre = os.urandom(3 * s.LIVRE_MORCEAU + 17)  # plusieurs morceaux
+        sha = self.sha(livre)
+        self.assertEqual(self.poser(self.anne, livre), 200)
+        self.assertEqual(self.appel("GET", "/v1/livres/fichier/" + sha, self.anne), (200, livre))
+        corps = json.dumps({"empreintes": [sha, "b" * 64]}).encode()
+        code, rep = self.appel("POST", "/v1/livres/manquants", self.anne, corps)
+        self.assertEqual((code, json.loads(rep)), (200, {"manquants": ["b" * 64]}))
+
+    def test_sans_jeton_ou_avec_un_faux_c_est_401_et_rien_n_est_ecrit(self):
+        livre = b"contenu"
+        for jeton in (None, "", "faux", self.anne[:-1]):
+            self.assertEqual(self.poser(jeton, livre), 401, jeton)
+            self.assertEqual(self.appel("GET", "/v1/livres/fichier/" + self.sha(livre), jeton)[0], 401)
+        self.assertFalse(os.path.exists(self.base.racine_des_livres))
+
+    def test_chacun_ne_voit_que_ses_fichiers(self):
+        livre = b"le livre d'anne"
+        self.assertEqual(self.poser(self.anne, livre), 200)
+        self.assertEqual(self.appel("GET", "/v1/livres/fichier/" + self.sha(livre), self.bob)[0], 404)
+        code, rep = self.appel("POST", "/v1/livres/manquants", self.bob, json.dumps({"empreintes": [self.sha(livre)]}).encode())
+        self.assertEqual(json.loads(rep), {"manquants": [self.sha(livre)]})
+
+    def test_un_contenu_qui_ne_correspond_pas_au_nom_est_refuse_et_ne_laisse_rien(self):
+        code, _ = self.appel("PUT", "/v1/livres/fichier/" + "c" * 64, self.anne, b"autre chose")
+        self.assertEqual(code, 400)
+        self.assertEqual(os.listdir(self.base.dossier_des_livres("anne")), [], "ni fichier ni reste temporaire")
+
+    def test_les_noms_et_les_tailles_invalides_sont_refuses(self):
+        for nom in ("A" * 64, "a" * 63, "../" + "a" * 61, "a" * 64 + "/x"):
+            self.assertEqual(self.appel("PUT", "/v1/livres/fichier/" + nom, self.anne, b"x")[0], 404, nom)
+        self.assertEqual(self.appel("PUT", "/v1/livres/fichier/" + "a" * 64, self.anne, b"")[0], 413)
+        for liste in ("x", ["A" * 64], ["a" * 64] * (s.LIVRES_MANQUANTS_MAX + 1)):
+            corps = json.dumps({"empreintes": liste}).encode()
+            self.assertEqual(self.appel("POST", "/v1/livres/manquants", self.anne, corps)[0], 400)
+
+    def test_le_quota_de_fichiers_et_d_octets_est_applique(self):
+        avant = s.LIVRES_FICHIERS_MAX
+        s.LIVRES_FICHIERS_MAX = 2
+        try:
+            self.assertEqual([self.poser(self.anne, b"un" * k) for k in (1, 2, 3)], [200, 200, 507])
+            self.assertEqual(self.poser(self.bob, b"un"), 200, "le quota est par compte")
+        finally:
+            s.LIVRES_FICHIERS_MAX = avant
+        avant = s.LIVRES_DISQUE_MAX
+        s.LIVRES_DISQUE_MAX = 10
+        try:
+            self.assertEqual(self.poser(self.bob, b"x" * 11), 507)
+            self.assertEqual(self.poser(self.bob, b"y" * 8), 200)
+        finally:
+            s.LIVRES_DISQUE_MAX = avant
+
+    def test_le_ramasse_miettes_efface_les_orphelins_vieux_et_garde_les_references(self):
+        gardé, orphelin, recent = b"garde", b"orphelin", b"recent"
+        for livre in (gardé, orphelin, recent):
+            self.poser(self.anne, livre)
+        vieux = time.time() - 8 * 24 * 3600
+        for livre in (gardé, orphelin):
+            os.utime(self.base.chemin_du_livre("anne", self.sha(livre)), (vieux, vieux))
+        reste = os.path.join(self.base.dossier_des_livres("anne"), ".tmp-abandonne")
+        open(reste, "wb").close()
+        os.utime(reste, (vieux, vieux))
+        self.assertEqual(self.base.ramasser_les_livres("anne", {self.sha(gardé)}), 2)
+        self.assertEqual(sorted(os.listdir(self.base.dossier_des_livres("anne"))), sorted([self.sha(gardé), self.sha(recent)]))
+
+    def test_un_echange_de_fiches_ramasse_les_fichiers_non_references(self):
+        livre = b"orphelin"
+        self.poser(self.anne, livre)
+        vieux = time.time() - 8 * 24 * 3600
+        os.utime(self.base.chemin_du_livre("anne", self.sha(livre)), (vieux, vieux))
+        s.DERNIER_RAMASSAGE_LIVRES.clear()
+        s.traiter(self.base, {"objets": []}, proprietaire="anne", genres=s.GENRES_LIVRES, espace="livres")
+        self.assertFalse(os.path.exists(self.base.chemin_du_livre("anne", self.sha(livre))))
+
+    def test_purger_un_compte_efface_ses_fichiers(self):
+        self.poser(self.anne, b"x")
+        self.base.revoquer_utilisateur("anne")
+        with self.assertRaises(ValueError):
+            self.base.ajouter_utilisateur("anne")
+        self.base.purger_notes("anne")
+        self.assertFalse(os.path.exists(self.base.dossier_des_livres("anne")))
+
+    def test_le_jeton_d_un_compte_ne_donne_pas_un_chemin_hors_de_son_dossier(self):
+        with self.assertRaises(ValueError):
+            self.base.dossier_des_livres("../bob")
+        with self.assertRaises(ValueError):
+            self.base.chemin_du_livre("anne", "../../x")
 
 
 if __name__ == "__main__":

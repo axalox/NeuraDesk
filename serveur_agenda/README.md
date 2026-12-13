@@ -66,6 +66,22 @@ commentaires, hors ligne). Elle parle au serveur par le MÊME protocole que les 
 ⚠️ Limite d'une appli web : les **rappels ne sonnent que quand l'appli est ouverte** (Android ne
 la réveille pas en arrière-plan). Les rappels fiables par téléphone demanderaient une appli native.
 
+## Livres (applet Lecteur) et onglet « Livres » de l'appli web
+
+Un espace À PART (jamais mêlé aux notes ni à l'agenda) : `POST /v1/livres/echanger` (fiches de livres et annotations, même
+protocole que les notes), `POST /v1/livres/manquants`, `PUT`/`GET /v1/livres/fichier/<sha256>` (les fichiers, rangés dans
+`<base>.livres/`, plafonds : 512 Mo par fichier, 500 fichiers, 2 Go par compte). Les envois et téléchargements ne se font
+qu'au clic, dans l'applet Lecteur.
+
+L'appli web a un onglet **Livres** (liste, progression) et une page de lecture `/lecteur.html` (EPUB, MOBI/AZW, FB2, CBZ).
+- **Pas de PDF dans le navigateur** : pdf.js exige `allow-scripts` + `allow-same-origin`, sur l'origine qui garde le jeton
+  des notes. Les PDF se lisent sur le PC.
+- La page de lecture a sa propre politique (`CSP_LECTEUR` : styles en ligne permis pour les livres, jamais de script hors de
+  `'self'`) ; les sections d'un livre vivent dans des iframes `blob:` sans scripts.
+- `pwa/lecteur/` est une COPIE de `assets/popups/lecteur/` (un test vérifie qu'elle est identique) : après une mise à jour du
+  moteur dans l'appli, recopier les fichiers listés dans `FICHIERS_DU_LECTEUR`.
+- `node pwa/test_livres.mjs` : tests du client web des livres.
+
 ## Vérifier
 
 ```sh

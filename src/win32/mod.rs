@@ -287,6 +287,12 @@ pub mod ssh;
 pub mod ssh_serveurs;
 /// Le DASH du client FTP (lot 0 : squelette — voir `docs/plans/ftp.md`).
 pub mod cef_ftp;
+pub mod cef_lecteur;
+pub mod lecteur;
+pub mod lecteur_annotations;
+pub mod lecteur_recherche;
+pub mod lecteur_sync;
+pub mod lecteur_fichiers;
 /// Le cœur client FTP/FTPS (lot 1 : connexion et navigation).
 pub mod ftp;
 /// Les serveurs FTP mémorisés (`ftp.toml`) — lot 3 : profils.

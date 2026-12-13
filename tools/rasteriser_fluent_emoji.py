@@ -95,6 +95,9 @@ EMOJI = [
     # L'applet « FTP » (2026-12-10) : le disque dur, même idée que le SVG
     # Keyline `hard-drive` de la racine et l'Energy Icons `hard-drive`.
     ("ftp", "Computer disk"),
+    # L'applet « Lecteur » (2026-12-13) : le livre ouvert, même idée que le SVG
+    # Keyline `book-open` de la racine et l'Energy Icons correspondant.
+    ("lecteur", "Open book"),
 ]
 
 

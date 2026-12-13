@@ -199,7 +199,16 @@ wrap_resource_handler! {
             let route = url.strip_prefix(PREFIXE).unwrap_or(&url).trim_end_matches('/').to_string();
             // Un fichier publié (voir `publier`), lu ici, sur le fil de travail.
             if methode == "GET" {
-                match publie(&route).map(|(chemin, mime)| (std::fs::read(&chemin), chemin, mime)) {
+                // Les fichiers du moteur de lecture (foliate-js, pdf.js) : liste fermée, voir `lecteur_fichiers`.
+                let source = if route.starts_with(crate::win32::lecteur_fichiers::ROUTE) {
+                    crate::win32::lecteur_fichiers::racine().and_then(|racine| crate::win32::lecteur_fichiers::resoudre(&route, &racine)).map(|(chemin, mime)| {
+                        // La page existe en une version par langue (`lecteur.en.html`) : on lit celle de l'interface.
+                        if mime.starts_with("text/html") { (crate::ui::langue::page_traduite(&chemin), mime) } else { (chemin, mime) }
+                    })
+                } else {
+                    publie(&route)
+                };
+                match source.map(|(chemin, mime)| (std::fs::read(&chemin), chemin, mime)) {
                     Some((Ok(octets), _, mime)) => {
                         crate::diag!("[canal] GET {route} : {} octets", octets.len());
                         reponse.statut = 200;

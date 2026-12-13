@@ -250,6 +250,10 @@ pub(crate) const MASQUE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/masq
 /// autres icônes.
 pub(crate) const FTP_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ftp.png");
 
+/// L'applet « Lecteur » : le livre ouvert de `TopbarIcons/lecteur.png` (SVG Keyline
+/// `book-open`, voir `TopbarIcons/SOURCE.md`), rastérisé au gabarit des autres icônes.
+pub(crate) const LECTEUR_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/lecteur.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

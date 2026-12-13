@@ -65,6 +65,9 @@ ICONES = [
     # L'applet « FTP » (2026-12-10) : le disque dur — même idée que le SVG
     # Keyline `hard-drive` de la racine et l'emoji Fluent « Computer disk ».
     ("ftp", "hard-drive"),
+    # L'applet « Lecteur » (2026-12-13) : le livre ouvert — même idée que le SVG
+    # Keyline `book-open` de la racine et l'emoji Fluent « Open book ».
+    ("lecteur", "book-open"),
 ]
 
 

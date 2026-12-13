@@ -1,0 +1,22 @@
+/* La page de lecture. ⛔ Aucun style en ligne dans le HTML : seuls ceux que le moteur de lecture ajoute aux livres. */
+body.lecture { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+body.lecture header { flex: none; }
+body.lecture header h1 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bouton-lien { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; font-size: 28px; color: inherit; text-decoration: none; }
+#zone { flex: 1; min-height: 0; position: relative; }
+#zone foliate-view { display: block; height: 100%; width: 100%; }
+footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--bord); }
+footer #progres { flex: 1; text-align: center; color: var(--discret); font-size: 13px; }
+#message { position: absolute; top: 60px; left: 12px; right: 12px; z-index: 5; padding: 10px 12px; border-radius: 10px; background: var(--carte); border: 1px solid var(--bord); }
+#message.erreur { color: var(--danger); }
+#panneau { position: absolute; top: 56px; bottom: 56px; left: 0; width: min(380px, 92vw); z-index: 4; overflow-y: auto; padding: 8px; background: var(--carte); border-right: 1px solid var(--bord); }
+#panneau h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--discret); margin: 10px 4px 4px; }
+#panneau button.entree { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 6px; min-height: 40px; }
+#panneau button.entree.sous { padding-left: 22px; }
+#panneau .annot { display: flex; gap: 8px; align-items: flex-start; padding: 8px 4px; border-top: 1px solid var(--bord); }
+#panneau .annot .corps { flex: 1; min-width: 0; }
+#panneau .annot .note { color: var(--discret); font-size: 14px; }
+#selection { position: absolute; left: 50%; transform: translateX(-50%); bottom: 70px; z-index: 6; display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: var(--carte); border: 1px solid var(--bord); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+#selection button { min-width: 40px; min-height: 40px; padding: 4px 8px; }
+.pastille { width: 36px; border-radius: 50% !important; }
+.pastille.jaune { background: #ffd54f; } .pastille.vert { background: #81c784; } .pastille.bleu { background: #64b5f6; } .pastille.rose { background: #f48fb1; }

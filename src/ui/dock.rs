@@ -3078,6 +3078,20 @@ impl Dock {
             hidden: false,
             sorte: SorteEspace::Rond,
         });
+        // ⭐ **LECTEUR DE LIVRES** (voir `win32::cef_lecteur`) — EN DERNIER (après le
+        // client FTP), même règle. Sa place par défaut (barre de
+        // droite, zone Intégrés) est posée par `app::run` (voir `zones.toml`).
+        icons.push(Icon {
+            label: 'x',
+            color: bar_fg,
+            has_texture: false,
+            external_texture: true,
+            is_spacer: false,
+            spacer_size: 0.0,
+            zone_height: 0.0, zone_lead: 0.0, zone_columns: DEFAULT_ZONE_COLUMNS, zone_locked: false, zone_show_name: false, zone_permanent: false,
+            hidden: false,
+            sorte: SorteEspace::Rond,
+        });
         // Les épingles de la VRAIE barre des tâches Windows (voir
         // `win32::taskbar_pins`) ne sont PAS créées ici — voir
         // `ensure_winpin_capacity`, appelée PLUS TARD par `app::run`, après
@@ -13195,7 +13209,12 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // retenir (voir `Dock::scroll_bar`, `zone_separator_at`), et c'est bien
         // la BARRE ENTIÈRE que ce test fait défiler.
         let y = layout.top_thickness + 100.0;
-        for _ in 0..20 {
+        // ⚠️ **LE NOMBRE DE CRANS SUIT LA LONGUEUR DE LA BARRE** : un cran vaut 400 px
+        // (mesuré), donc 20 crans ne parcourent que 8 000 px. Avec 61 applets le contenu
+        // dépasse la fenêtre de 8 048 px : 20 crans s'arrêtaient 48 px avant la fin (le
+        // défilement n'était PAS borné, il était court) — 30 crans, 12 000 px, laissent la
+        // marge d'une dizaine d'applets, et c'est `reclamp_scroll` qui borne.
+        for _ in 0..30 {
             dock.scroll_bar(Side::Left, -1000.0, y, &layout);
         }
         let rect = dock.icon_rect(last, &layout).expect("en défilant jusqu'au bout, la dernière réapparaît");
@@ -13274,7 +13293,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // DNS, 2026-11-22 ; 5 → 4 à l'ajout de l'Agenda partagé, 2026-11-30 ; 4 → 3 à la Batterie,
         // 2026-12-03 ; 3 → 2 à la Lecture à voix haute, 2026-12-03 ; 2 → 1 au Remappage de
         // touches, 2026-12-04).
-        dock.set_dynamic_apps(0); // 1 → 0 à l'ajout du client FTP, 2026-12-10
+        let base = dock.set_dynamic_apps(0); // 1 → 0 à l'ajout du client FTP, 2026-12-10
+        // ⚠️ **LE LEVIER DES APPLICATIONS OUVERTES EST ÉPUISÉ** (0 est le plancher) : à
+        // l'ajout du lecteur de livres (2026-12-13, 61ᵉ applet) la barre déborde de
+        // 1,5 px de plus que ce que le repliement maximal peut absorber (mesuré : la
+        // dernière case finissait à 2089,5 px pour une fenêtre de 2088). Le dock réel
+        // range les applets neuves dans la barre de DROITE (voir `LECTEUR_INTEGRES`) ;
+        // la dernière applet est donc masquée ici, comme l'utilisateur la masquerait
+        // dans les Réglages — le débordement redevient « modéré ».
+        dock.set_icon_hidden(base - 1, true);
         dock.empilement_force = Some(reglage);
         dock
     }
@@ -16628,14 +16655,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // ⚠️ **JUSQU'À 56** — la Lecture à voix haute (2026-12-03), même raison.
         // ⚠️ **JUSQU'À 57** — le Remappage de touches (2026-12-04), même raison.
         // ⚠️ **JUSQU'À 58** — le client FTP (2026-12-10), même raison.
-        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 92, 93];
+        // ⚠️ **JUSQU'À 59** — le lecteur de livres (2026-12-13), même raison.
+        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 92, 93];
         dock.set_icon_order(avant.clone(), vec![], vec![], vec![]);
 
         // --- RETRAIT de l'épingle 5 ---
         dock.decaler_le_bloc_des_epingles(5, limite, true);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 92, 93],
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 92, 93],
             "sa citation part, celles de ]5, 92[ reculent d'un cran, et RIEN au-dessus ne bouge"
         );
 
@@ -16643,7 +16671,7 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.decaler_le_bloc_des_epingles(5, limite, false);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 92, 93],
+            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 92, 93],
             "l'ajout est l'inverse du retrait — la citation de 5, elle, est reposée par l'APPELANT"
         );
     }

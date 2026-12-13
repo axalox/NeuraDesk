@@ -101,3 +101,12 @@ nav .actif { background: var(--accent); border-color: var(--accent); color: #fff
 textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; white-space: pre; overflow: auto; }
 .ligne { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 .ligne input[type="checkbox"] { width: auto; min-height: 0; }
+
+/* Onglet Livres */
+.livres { padding: 8px 12px; display: grid; gap: 10px; }
+.livre { display: flex; align-items: center; gap: 10px; padding: 10px; background: var(--carte); border-radius: var(--rayon); }
+.livre .texte { flex: 1; min-width: 0; }
+.livre strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.livre .barre { height: 4px; border-radius: 2px; background: var(--bord); margin-top: 6px; overflow: hidden; }
+.livre .barre i { display: block; height: 100%; background: var(--accent); }
+.livre a.lire { padding: 10px 16px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }

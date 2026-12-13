@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::{
     WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
-    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpWriteData, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
     WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_IPV6_FAST_FALLBACK, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_STATUS_CODE,
 };
@@ -831,6 +831,92 @@ impl Client {
                 corps.truncate(debut + lus as usize);
             }
             Ok((statut, corps))
+        }
+    }
+}
+
+impl Client {
+    /// Ouvre la requête et rend (connexion, requête) ; la connexion doit vivre autant que la requête.
+    fn ouvrir_la_requete(&self, methode: &str, url: &str) -> Result<(crate::win32::surveillance::Handle, crate::win32::surveillance::Handle), String> {
+        let url = decouper_url(url).ok_or("URL illisible")?;
+        unsafe {
+            let connexion = ouvrir(WinHttpConnect(self.session.0, &HSTRING::from(url.hote.as_str()), url.port, 0), "connexion")?;
+            let drapeaux = if url.securisee { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+            let demande = ouvrir(
+                WinHttpOpenRequest(connexion.0, &HSTRING::from(methode), &HSTRING::from(url.chemin.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), drapeaux),
+                "requête",
+            )?;
+            Ok((connexion, demande))
+        }
+    }
+
+    fn statut_de(demande: *mut core::ffi::c_void) -> Result<u32, String> {
+        let mut statut = 0u32;
+        let mut taille = std::mem::size_of::<u32>() as u32;
+        unsafe {
+            WinHttpQueryHeaders(demande, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&mut statut as *mut u32).cast()), &mut taille, std::ptr::null_mut())
+                .map_err(|e| format!("statut : {e}"))?;
+        }
+        Ok(statut)
+    }
+
+    /// **ENVOIE UN FICHIER EN FLUX** (`PUT`) : lu et écrit par morceaux, jamais entier en mémoire — un livre fait des centaines
+    /// de Mo. `longueur` est la taille annoncée : si le fichier n'en fournit pas autant, l'envoi échoue. Rend le statut HTTP ;
+    /// le corps de la réponse (petit) est lu jusqu'à `reponse_max`.
+    pub(crate) fn envoyer_fichier(&self, url: &str, entetes: &[String], source: &mut impl std::io::Read, longueur: u64) -> Result<u32, String> {
+        let total = u32::try_from(longueur).map_err(|_| "fichier trop gros".to_string())?;
+        let (_connexion, demande) = self.ouvrir_la_requete("PUT", url)?;
+        let entetes: Vec<u16> = entetes.join("\r\n").encode_utf16().collect();
+        unsafe {
+            WinHttpSendRequest(demande.0, Some(&entetes), None, 0, total, 0).map_err(|e| format!("envoi : {e}"))?;
+            let mut tampon = vec![0u8; 256 * 1024];
+            let mut reste = u64::from(total);
+            while reste > 0 {
+                let voulu = usize::try_from(reste.min(tampon.len() as u64)).unwrap_or(tampon.len());
+                source.read_exact(&mut tampon[..voulu]).map_err(|e| format!("lecture du fichier : {e}"))?;
+                let mut ecrits = 0u32;
+                WinHttpWriteData(demande.0, Some(tampon.as_ptr().cast()), voulu as u32, &mut ecrits).map_err(|e| format!("envoi : {e}"))?;
+                if ecrits == 0 {
+                    return Err("envoi : connexion coupée".into());
+                }
+                // WinHTTP peut en écrire moins : on ne compte que ce qui est parti (le reste est relu au tour suivant).
+                reste -= u64::from(ecrits);
+                if (ecrits as usize) < voulu {
+                    return Err("envoi partiel".into());
+                }
+            }
+            WinHttpReceiveResponse(demande.0, std::ptr::null_mut()).map_err(|e| format!("réponse : {e}"))?;
+            Self::statut_de(demande.0)
+        }
+    }
+
+    /// **TÉLÉCHARGE EN FLUX** (`GET`) vers `destination`, par morceaux, en s'arrêtant (erreur) au-delà de `octets_max`. Rend le
+    /// statut ; le corps n'est écrit QUE si le statut est 200 (sinon il est ignoré). Aussi le nombre d'octets écrits.
+    pub(crate) fn telecharger(&self, url: &str, entetes: &[String], destination: &mut impl std::io::Write, octets_max: u64) -> Result<(u32, u64), String> {
+        let (_connexion, demande) = self.ouvrir_la_requete("GET", url)?;
+        let entetes: Vec<u16> = entetes.join("\r\n").encode_utf16().collect();
+        unsafe {
+            WinHttpSendRequest(demande.0, Some(&entetes), None, 0, 0, 0).map_err(|e| format!("envoi : {e}"))?;
+            WinHttpReceiveResponse(demande.0, std::ptr::null_mut()).map_err(|e| format!("réponse : {e}"))?;
+            let statut = Self::statut_de(demande.0)?;
+            if statut != 200 {
+                return Ok((statut, 0));
+            }
+            let mut tampon = vec![0u8; 256 * 1024];
+            let mut ecrits = 0u64;
+            loop {
+                let mut lus = 0u32;
+                WinHttpReadData(demande.0, tampon.as_mut_ptr().cast(), tampon.len() as u32, &mut lus).map_err(|e| format!("lecture : {e}"))?;
+                if lus == 0 {
+                    break;
+                }
+                ecrits += u64::from(lus);
+                if ecrits > octets_max {
+                    return Err(format!("fichier de plus de {octets_max} octets : abandonné"));
+                }
+                destination.write_all(&tampon[..lus as usize]).map_err(|e| format!("écriture du fichier : {e}"))?;
+            }
+            Ok((statut, ecrits))
         }
     }
 }

@@ -219,6 +219,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_aide::hide_if_visible();
     crate::win32::cef_ftp::hide_if_visible();
+    crate::win32::cef_lecteur::hide_if_visible();
 }
 
 /// **UN MESSAGE ARRIVE — il est enregistré, et il sera montré.**

@@ -278,6 +278,10 @@ base64 = "0.23"
 # esprit que le reste du projet (accès direct aux champs voulus, pas de
 # structs miroir de tout le format).
 serde_json = "1"
+
+# L'empreinte du CONTENU d'un livre (applet « Lecteur », `win32::lecteur`) : son identité d'un PC à l'autre, pour la synchro —
+# le chemin change, le contenu non.
+sha2 = "0.10"
 # Kitten anglais (port de misaki) : normalisation NFKC/NFKD et le motif `subtokenize`
 # (anticipations que `regex` n'a pas).
 unicode-normalization = "0.1"

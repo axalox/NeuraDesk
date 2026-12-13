@@ -747,3 +747,20 @@ Le DISQUE DUR : même idée dans les trois jeux, pour se reconnaître d'un coup 
   Glyphe Fluent : E7B3 — un DISQUE vu par la sonde `sonde_des_glyphes` le
   2026-12-10 ; E718 d'abord cité est REJETÉ, il dessinait une courbe
   diagonale.
+
+## lecteur.png — un livre ouvert, dans les quatre thèmes (2026-12-13)
+
+Applet « Lecteur » (lecteur de livres électroniques ; `win32::cef_lecteur`). Le LIVRE OUVERT :
+même idée dans les trois jeux, pour se reconnaître d'un coup d'œil.
+
+- `lecteur.png` : RASTÉRISÉ depuis le SVG Keyline `book-open` (MIT, Iconify
+  `keyline-icons/book-open`, récupéré par `https://api.iconify.design/keyline-icons/book-open.svg`
+  et conservé octet pour octet dans `svg/keyline-icons/`) — `resvg --width 128 --height 128`,
+  comme `ftp.png`/`bell.png`.
+- `energy/` : `book-open` d'Energy Icons (MIT, © 2026 Sam Passmore), graisse
+  `48-bold.svg`, rendu par `tools/rasteriser_energy.py` (entrée `lecteur`).
+- `fluent_couleur/` et `fluent_3d/` : 📖 « Open book » de Fluent Emoji (MIT, © Microsoft),
+  rendu par `tools/rasteriser_fluent_emoji.py` (entrée `lecteur`).
+- Script de la seule icône : `C:/ndwork/scripts/lecteur_icones.py`.
+- Glyphe Fluent : E736 — un LIVRE OUVERT vu par la sonde `sonde_des_glyphes` le 2026-12-13
+  (E8F1 « Library » dessine des livres debout sur une étagère : écarté).

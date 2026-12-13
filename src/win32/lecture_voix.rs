@@ -708,6 +708,12 @@ pub fn dire_un_mot(texte: &str, langue: &str) -> bool {
     lance.is_ok()
 }
 
+/// Combien de textes restent à dire : ceux de la file, plus celui qu'on synthétise ou joue en ce moment (le fil de lecture
+/// est lancé tant qu'il y en a un). Sert au Lecteur de livres pour savoir où en est la lecture.
+pub fn restants() -> usize {
+    verrou(&FILE).len() + usize::from(LECTEUR_LANCE.load(Ordering::Acquire))
+}
+
 /// Coupe la lecture en cours et vide la file.
 pub fn faire_taire() {
     verrou(&FILE).clear();

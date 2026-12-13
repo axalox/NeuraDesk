@@ -3724,6 +3724,9 @@ pub const REMAPPAGE_INTEGRES: &str = "remappage_integres";
 /// **DRAPEAU DE MIGRATION DU CLIENT FTP** (voir `win32::cef_ftp`, `win32::ftp`) : posé une fois dans la
 /// barre de DROITE, après le remappage de touches (la dernière applet d'Intégrés). Le nom porte la ZONE.
 pub const FTP_INTEGRES: &str = "ftp_integres";
+/// **DRAPEAU DE MIGRATION DU LECTEUR DE LIVRES** (voir `win32::cef_lecteur`, `win32::lecteur`) : posé une fois dans la
+/// barre de DROITE, après le client FTP (la dernière applet d'Intégrés). Le nom porte la ZONE.
+pub const LECTEUR_INTEGRES: &str = "lecteur_integres";
 
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.

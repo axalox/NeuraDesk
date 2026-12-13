@@ -188,6 +188,7 @@ macro_rules! jeu_couleur {
         pub const LECTURE_VOIX: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecture_voix.png"));
         pub const REMAPPAGE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/remappage.png"));
         pub const FTP: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ftp.png"));
+        pub const LECTEUR: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecteur.png"));
         }
     };
 }
@@ -374,10 +375,16 @@ const MONITEUR: Icone = Icone { png: texture::MONITEUR_ICON_PNG, fluent: '\u{E9D
 /// idée que les PNG `hard-drive` des thèmes (E718, d'abord cité, dessinait une
 /// courbe diagonale : REJETÉ).
 const FTP: Icone = Icone { png: texture::FTP_ICON_PNG, fluent: '\u{E7B3}', fluent_couleur: fluent_couleur::FTP, fluent_3d: fluent_3d::FTP, energy: energy::FTP };
+/// **L'APPLET « LECTEUR »** (voir `win32::cef_lecteur`). Le glyphe Segoe Fluent `E736`
+/// dessine un LIVRE OUVERT (deux pages, le dos au milieu) — vu par la sonde
+/// `sonde_des_glyphes` le 2026-12-13, même idée que les PNG `book-open` des thèmes.
+/// `E8F1` (« Library », d'abord cité) dessine des livres debout sur une étagère :
+/// écarté, il ressemble moins à l'icône du thème ; `E82D` dessine un seul livre fermé.
+const LECTEUR: Icone = Icone { png: texture::LECTEUR_ICON_PNG, fluent: '\u{E736}', fluent_couleur: fluent_couleur::LECTEUR, fluent_3d: fluent_3d::LECTEUR, energy: energy::LECTEUR };
 
-/// Les soixante icônes, pour les tests qui les parcourent toutes.
+/// Les soixante et une icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 60] = [
+const TOUTES: [Icone; 61] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -438,6 +445,7 @@ const TOUTES: [Icone; 60] = [
     LOUPE,
     MONITEUR,
     FTP,
+    LECTEUR,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -504,6 +512,7 @@ pub struct JeuIcones {
     pub loupe: Texture,
     pub moniteur: Texture,
     pub ftp: Texture,
+    pub lecteur: Texture,
 }
 
 impl JeuIcones {
@@ -576,6 +585,7 @@ impl JeuIcones {
             loupe: charger(LOUPE)?,
             moniteur: charger(MONITEUR)?,
             ftp: charger(FTP)?,
+            lecteur: charger(LECTEUR)?,
         })
     }
 }
@@ -785,7 +795,7 @@ mod tests {
         // (2026-10-09) : il n'existe aucun catalogue qui dise lequel de ces points
         // de code dessine un SCANNER — et « E8FE » était cité dans une liste de
         // candidats du dépôt sans que rien ne prouve sa forme. On les regarde.
-        const A_ESSAYER: [u32; 21] = [
+        const A_ESSAYER: [u32; 24] = [
             0xE790, 0xE8EF, 0xEF3C, 0xE7E6, 0xE8D3, 0xE70F, 0xE71C, 0xF0E2, 0xEB9F, 0xE9A6, 0xE7A1, 0xE708,
             0xEC4A, 0xE8A5, // candidats « scanner »
             0xE8FE, 0xE91B, 0xE7B3, 0xE7E8, 0xE838, 0xE945,
@@ -794,6 +804,7 @@ mod tests {
             // une courbe diagonale, pas un disque dur. C'est E7B3 — DÉJÀ dans cette
             // liste (candidat scanner, non retenu) — qui dessine un DISQUE : c'est lui
             // que l'applet FTP a retenu, même idée que ses PNG `hard-drive`.
+            0xE8F1, 0xE736, 0xE82D, // candidats « lecteur de livres » : E736 (livre ouvert) retenu
         ];
         for point in A_ESSAYER {
             let Some(c) = char::from_u32(point) else { continue };

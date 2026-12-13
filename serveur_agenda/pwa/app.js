@@ -5,6 +5,7 @@ import { bouton, h } from "./dom.js";
 import * as N from "./notes.js";
 import * as Notes from "./notes_ui.js";
 import * as Fichiers from "./fichiers_ui.js";
+import * as Livres from "./livres_ui.js";
 
 const CLE = "ndag1";
 const SYNCHRO_MS = 60_000;
@@ -336,23 +337,25 @@ function formulaireEvenement() {
 }
 
 function ecranPrincipal() {
-  const onglet = (id, texte) => bouton(texte, () => { maj({ onglet: id }); if (id === "fichiers") void Fichiers.synchroniserFichiers(); }, etat.onglet === id ? "actif" : "");
+  const onglet = (id, texte) => bouton(texte, () => { maj({ onglet: id }); if (id === "fichiers") void Fichiers.synchroniserFichiers(); if (id === "livres") { Livres.actualiserLeCompte(); void Livres.synchroniserLivres(); } }, etat.onglet === id ? "actif" : "");
   const enNotes = etat.onglet === "notes";
   const enFichiers = etat.onglet === "fichiers";
+  const enLivres = etat.onglet === "livres";
   const agendaPret = Boolean(etat.jeton && etat.nom);
   // Un onglet d'agenda sans invitation d'agenda montre la même carte d'invitation (le téléphone peut n'avoir que les notes).
   const corps = enNotes ? Notes.ecranNotes()
     : enFichiers ? Fichiers.ecranFichiers()
+    : enLivres ? Livres.ecranLivres()
     : !agendaPret ? ecranInvitation()
       : [etat.erreur && !etat.formulaire && h("p", { class: "erreur", role: "alert" }, etat.erreur), filtres(),
         etat.onglet === "agenda" ? [selecteurDeVue(), vueAgenda()] : ecranMemos()];
   return h("div", { class: "appli" },
     h("header", {},
-      h("h1", {}, enNotes ? "Notes" : enFichiers ? "Outils" : "Agenda"),
-      h("span", { class: "statut" }, enNotes ? Notes.statutNotes() : enFichiers ? Fichiers.statutFichiers() : etat.enCours ? "Synchronisation…" : etat.statut),
-      bouton("⟳", () => void (enNotes ? Notes.synchroniserNotes() : enFichiers ? Fichiers.synchroniserFichiers() : synchroniser()), "icone")),
+      h("h1", {}, enNotes ? "Notes" : enFichiers ? "Outils" : enLivres ? "Livres" : "Agenda"),
+      h("span", { class: "statut" }, enNotes ? Notes.statutNotes() : enFichiers ? Fichiers.statutFichiers() : enLivres ? Livres.statutLivres() : etat.enCours ? "Synchronisation…" : etat.statut),
+      bouton("⟳", () => void (enNotes ? Notes.synchroniserNotes() : enFichiers ? Fichiers.synchroniserFichiers() : enLivres ? Livres.synchroniserLivres() : synchroniser()), "icone")),
     corps,
-    h("nav", {}, onglet("agenda", "Agenda"), onglet("memos", "Mémos"), onglet("notes", "Notes"), onglet("fichiers", "Outils")),
+    h("nav", {}, onglet("agenda", "Agenda"), onglet("memos", "Mémos"), onglet("notes", "Notes"), onglet("livres", "Livres"), onglet("fichiers", "Outils")),
     agendaPret && etat.onglet === "agenda" && h("button", { type: "button", class: "plus", "aria-label": "Nouvel événement", onclick: () => maj({ formulaire: { debut: A.texteDe(etat.jour), calendrier: calendriers().find(visible)?.id } }) }, "+"),
     agendaPret && ficheEvenement(), agendaPret && formulaireEvenement());
 }
@@ -436,6 +439,7 @@ function inviterDepuisLeLien() {
 
 Notes.lier({ redessiner: dessiner, oublierLesSaisies: () => { saisies = {}; } });
 Fichiers.lier({ redessiner: dessiner });
+Livres.lier({ redessiner: dessiner });
 // Un téléphone qui n'a que les notes s'ouvre sur les notes.
 if (!(etat.jeton && etat.nom) && Notes.notesConfigurees()) etat = { ...etat, onglet: "notes" };
 inviterDepuisLeLien();

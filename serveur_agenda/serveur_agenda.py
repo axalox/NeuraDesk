@@ -23,6 +23,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import sys
 import threading
@@ -47,7 +48,29 @@ FICHIER_FAMILLES = ("script", "touches", "commandes")  # « commandes » : la li
 FICHIER_REF_MAX = 300
 FICHIER_NIVEAUX_MAX = 5  # 4 dossiers + le fichier
 FICHIER_SEGMENT_INTERDIT = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
-ESPACES = {"notes": "notes", "fichiers": "fichiers"}  # liste blanche : le nom d'une table ne vient jamais d'ailleurs
+# LES LIVRES du Lecteur (voir `win32/lecteur_sync.rs`) : un espace à part (table `livres`), le même propriétaire (déduit du
+# JETON). Deux genres : `livre` (la fiche d'un livre : empreinte, nom, où l'on en est) et `annotation` (surlignage, signet, note).
+# ⛔ Les FICHIERS des livres ne passent jamais par /echanger : routes à part, par empreinte (voir `ecrire_livre`).
+GENRES_LIVRES = ("livre", "annotation")
+# ⛔ PLAFONDS CALÉS SUR LE PROTOCOLE : le résumé d'un client porte TOUS les identifiants et OBJETS_MAX (5000) le borne ; la réponse
+# d'un premier échange porte TOUS les objets et le client refuse plus de CORPS_MAX (8 Mo, `agenda_http.rs`). Donc : moins d'objets
+# que OBJETS_MAX, et un total d'octets qui laisse la marge de l'enveloppe (~200 octets par objet) sous 8 Mo.
+LIVRES_OBJETS_MAX = 4000
+LIVRES_OCTETS_MAX = 6 * 1024 * 1024
+LIVRE_OBJET_MAX = 8 * 1024  # octets du JSON canonique des données d'un objet : une note de 2000 car. + un CFI de 2048 tiennent
+LIVRE_EXTENSIONS = ("epub", "mobi", "azw", "azw3", "fb2", "fbz", "cbz", "pdf")  # = `lecteur::EXTENSIONS`
+LIVRE_FICHIER_MAX = 512 * 1024 * 1024  # = `lecteur::TAILLE_MAX`
+LIVRE_SHA_RE = re.compile(r"[0-9a-f]{64}")
+# LES FICHIERS des livres : sur le DISQUE (jamais en SQLite ni en mémoire), un par empreinte et par compte, dans `<base>.livres/<compte>/`.
+LIVRES_FICHIERS_MAX = 500  # fichiers par compte
+LIVRES_DISQUE_MAX = 2 * 1024 * 1024 * 1024  # octets par compte (le disque du serveur est inconnu : prudent)
+LIVRES_MANQUANTS_MAX = 500
+LIVRE_ORPHELIN_JOURS = 7  # un fichier qu'aucune fiche vivante ne nomme est effacé après ce délai
+LIVRE_MORCEAU = 256 * 1024
+ANNOTATION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+ANNOTATION_GENRES = ("surlignage", "signet")
+ANNOTATION_COULEURS = ("jaune", "vert", "bleu", "rose")
+ESPACES = {"notes": "notes", "fichiers": "fichiers", "livres": "livres"}  # liste blanche : le nom d'une table ne vient jamais d'ailleurs
 # OCTETS (UTF-8) du JSON canonique d'une note, pas des caractères : 8000 caractères tout en emoji pèsent 32 000 octets.
 # Valeur partagée avec Rust et l'appli web (`cas_de_notes.json`, vérifiée par les trois suites de tests).
 NOTE_MAX = 32 * 1024
@@ -72,6 +95,19 @@ IMAGES_DEMANDE_MAX = 400  # noms par demande « lesquelles manquent »
 IMAGE_NOM_RE = re.compile(r"[0-9a-f]{16}\.png")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 NOTES_MAX = 1500  # notes (pierres tombales comprises) par utilisateur
+# Plafonds PAR ESPACE (l'agenda partagé n'est pas ici : il n'a pas de propriétaire). ⛔ Un espace absent d'ici ne se traite pas :
+# sans cette table, un troisième espace tombait dans la branche « notes » (limites des notes ET ramasse-miettes d'images,
+# qui aurait effacé les images de notes que nul objet de livre ne nomme).
+def limites_de(espace):
+    """Les plafonds d'un espace, LUS À L'APPEL (les tests, et un administrateur, peuvent changer les constantes du module).
+    `None` si l'espace est inconnu."""
+    if espace == "notes":
+        return {"donnees_max": NOTE_MAX, "objets_max": NOTES_MAX, "octets_max": NOTES_OCTETS_MAX, "ramasse_images": True}
+    if espace == "fichiers":
+        return {"donnees_max": FICHIER_MAX, "objets_max": FICHIERS_MAX, "octets_max": FICHIERS_OCTETS_MAX, "ramasse_images": False}
+    if espace == "livres":
+        return {"donnees_max": LIVRE_OBJET_MAX, "objets_max": LIVRES_OBJETS_MAX, "octets_max": LIVRES_OCTETS_MAX, "ramasse_images": False}
+    return None
 JETON_MIN = 20
 MAX_CONNEXIONS = 64  # fils simultanés : au-delà, la connexion est refusée tout de suite
 # Une pierre tombale (note supprimée) de plus de TOMBE_JOURS jours est effacée : sans cela elle occuperait le quota
@@ -100,9 +136,30 @@ PAGES_PWA = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
     "/icone-192.png": ("icone-192.png", "image/png"),
     "/icone-512.png": ("icone-512.png", "image/png"),
+    "/livres.js": ("livres.js", "text/javascript; charset=utf-8"),
+    "/livres_stock.js": ("livres_stock.js", "text/javascript; charset=utf-8"),
+    "/livres_ui.js": ("livres_ui.js", "text/javascript; charset=utf-8"),
+    # LA PAGE DE LECTURE : un document à part, avec SA politique (voir CSP_LECTEUR) ; le moteur est servi sous /lecteur/.
+    "/lecteur.html": ("lecteur.html", "text/html; charset=utf-8", "lecteur"),
+    "/lecteur_web.js": ("lecteur_web.js", "text/javascript; charset=utf-8"),
+    "/lecteur_web.css": ("lecteur_web.css", "text/css; charset=utf-8"),
 }
+# Le moteur de lecture (foliate-js, MIT) et la table de recherche, recopiés de `assets/popups/lecteur/` (un test vérifie qu'ils sont
+# IDENTIQUES). ⛔ Pas de pdf.js : la page d'un PDF garde `allow-scripts` à côté de `allow-same-origin`, ce qui, sur l'origine qui
+# garde le jeton des notes, laisserait un PDF piégé le lire. Le PDF reste à lire sur le PC.
+FICHIERS_DU_LECTEUR = ("recherche.js", "foliate/LICENSE", "foliate/vendor/zip.js", "foliate/vendor/fflate.js") + tuple(
+    "foliate/%s.js" % n for n in ("comic-book", "epub", "epubcfi", "fb2", "fixed-layout", "footnotes", "mobi", "overlayer", "paginator",
+                                  "progress", "search", "text-walker", "tts", "uri-template", "view"))
+for _f in FICHIERS_DU_LECTEUR:
+    PAGES_PWA["/lecteur/" + _f] = ("lecteur/" + _f, "text/plain; charset=utf-8" if _f.endswith("LICENSE") else "text/javascript; charset=utf-8")
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# La page de lecture ouvre des livres (contenu NON fiable) : leurs sections vivent dans des iframes `blob:` SANS scripts (patch de
+# foliate, voir PATCHES.md) ; ici, en plus, `script-src 'self'` (jamais `blob:`) — un script qui s'y glisserait ne s'exécuterait pas.
+# `style-src 'unsafe-inline'` est le prix du rendu : un livre porte ses styles. Rien ne sort : `connect-src 'self' blob:`.
+CSP_LECTEUR = ("default-src 'self'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob:; "
+               "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' blob:; frame-src blob:; "
+               "object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 VERROU = threading.Lock()
 
 
@@ -171,6 +228,10 @@ def objet_valide(v, genres=GENRES, donnees_max=4 * TEXTE_MAX):
         return None
     if genre == "fichier" and not fichier_valide(donnees):
         return None
+    if genre == "livre" and not livre_valide(ident, donnees):
+        return None
+    if genre == "annotation" and not annotation_valide(ident, donnees):
+        return None
     supprime = v.get("supprime", False)
     if not isinstance(supprime, bool):
         supprime = False
@@ -198,6 +259,60 @@ def fichier_valide(donnees):
     if donnees.get("dossier") is True:
         return "contenu" not in donnees
     return "dossier" not in donnees and isinstance(donnees.get("contenu"), str)
+
+
+def id_de_livre(sha):
+    """L'identifiant d'un objet `livre` : les 32 premiers signes de l'empreinte du fichier (celle que `lecteur.rs` calcule)."""
+    return sha[:32]
+
+
+def id_d_annotation(sha, aid):
+    """L'identifiant d'un objet `annotation` : SHA-256 de « <empreinte du livre>:<identifiant de l'annotation> », 32 premiers signes."""
+    return hashlib.sha256(("%s:%s" % (sha, aid)).encode("utf-8")).hexdigest()[:32]
+
+
+def _texte_borne(donnees, cle, maximum):
+    v = donnees.get(cle, "")
+    return isinstance(v, str) and len(v) <= maximum
+
+
+def livre_valide(ident, donnees):
+    """La fiche d'un livre : jamais de CHEMIN (il ne quitte pas le PC), une extension de la liste, un identifiant dérivé de l'empreinte."""
+    if not isinstance(donnees, dict) or not set(donnees) <= {"sha", "nom", "taille", "ext", "position", "fraction", "luMs"}:
+        return False
+    sha = donnees.get("sha")
+    if not isinstance(sha, str) or not LIVRE_SHA_RE.fullmatch(sha) or ident != id_de_livre(sha):
+        return False
+    if not _texte_borne(donnees, "nom", 300) or not _texte_borne(donnees, "position", 2048):
+        return False
+    if "ext" in donnees and donnees["ext"] not in LIVRE_EXTENSIONS:
+        return False
+    for cle, haut in (("taille", LIVRE_FICHIER_MAX), ("luMs", ENTIER_MAX)):
+        v = donnees.get(cle, 0)
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= haut:
+            return False
+    f = donnees.get("fraction", 0)
+    return not isinstance(f, bool) and isinstance(f, (int, float)) and 0 <= f <= 1
+
+
+def annotation_valide(ident, donnees):
+    """Un surlignage ou un signet d'un livre. Une suppression garde `livre`, `aid`, `genre`, `cfi` et vide le reste."""
+    if not isinstance(donnees, dict) or not set(donnees) <= {"livre", "aid", "genre", "cfi", "couleur", "extrait", "note", "creeMs"}:
+        return False
+    sha, aid = donnees.get("livre"), donnees.get("aid")
+    if not isinstance(sha, str) or not LIVRE_SHA_RE.fullmatch(sha) or not isinstance(aid, str) or not ANNOTATION_ID_RE.fullmatch(aid):
+        return False
+    if ident != id_d_annotation(sha, aid) or donnees.get("genre") not in ANNOTATION_GENRES:
+        return False
+    cfi = donnees.get("cfi")
+    if not isinstance(cfi, str) or not 0 < len(cfi) <= 2048:
+        return False
+    if donnees.get("couleur", "") not in ANNOTATION_COULEURS + ("",):
+        return False
+    if not _texte_borne(donnees, "extrait", 600) or not _texte_borne(donnees, "note", 2000):
+        return False
+    cree = donnees.get("creeMs", 0)
+    return not isinstance(cree, bool) and isinstance(cree, int) and 0 <= cree <= ENTIER_MAX
 
 
 def images_valides(donnees):
@@ -249,11 +364,14 @@ class Base:
             os.close(os.open(chemin, os.O_CREAT | os.O_WRONLY, 0o600))
         elif os.name != "nt":
             os.chmod(chemin, 0o600)  # une base d'avant les notes a pu être créée en 0644
+        self.racine_des_livres = os.path.abspath(chemin) + ".livres"
         self.cx = sqlite3.connect(chemin, check_same_thread=False)
         self.cx.execute("CREATE TABLE IF NOT EXISTS objets (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
         self.cx.execute("CREATE TABLE IF NOT EXISTS notes (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
                         "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
         self.cx.execute("CREATE TABLE IF NOT EXISTS fichiers (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
+                        "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
+        self.cx.execute("CREATE TABLE IF NOT EXISTS livres (proprietaire TEXT NOT NULL, id TEXT NOT NULL, "
                         "json TEXT NOT NULL, PRIMARY KEY (proprietaire, id))")
         self.cx.execute("CREATE TABLE IF NOT EXISTS utilisateurs (nom TEXT PRIMARY KEY, "
                         "empreinte TEXT NOT NULL UNIQUE, cree INTEGER NOT NULL)")
@@ -305,6 +423,94 @@ class Base:
             ligne = self.cx.execute("SELECT octets FROM images WHERE proprietaire = ? AND nom = ?", (proprietaire, nom)).fetchone()
         return bytes(ligne[0]) if ligne else None
 
+    # --- fichiers des livres : sur le disque, nommés par leur empreinte SHA-256, propres à UN compte ---
+
+    def dossier_des_livres(self, proprietaire):
+        if not NOM_RE.fullmatch(proprietaire):
+            raise ValueError("compte")
+        return os.path.join(self.racine_des_livres, proprietaire)
+
+    def chemin_du_livre(self, proprietaire, sha):
+        if not LIVRE_SHA_RE.fullmatch(sha):
+            raise ValueError("empreinte")
+        return os.path.join(self.dossier_des_livres(proprietaire), sha)
+
+    def livres_manquants(self, proprietaire, empreintes):
+        return [e for e in empreintes if not os.path.isfile(self.chemin_du_livre(proprietaire, e))]
+
+    def usage_des_livres(self, proprietaire):
+        """(nombre de fichiers, octets) — les fichiers temporaires comptent : un envoi en cours occupe déjà la place."""
+        dossier = self.dossier_des_livres(proprietaire)
+        nombre = total = 0
+        try:
+            for nom in os.listdir(dossier):
+                try:
+                    total += os.path.getsize(os.path.join(dossier, nom))
+                    nombre += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return nombre, total
+
+    def ecrire_livre(self, proprietaire, sha, flux, longueur):
+        """Reçoit `longueur` octets de `flux` PAR MORCEAUX, en vérifiant que leur SHA-256 est `sha`. Rend "ok", "quota",
+        "empreinte" (le contenu n'est pas celui annoncé) ou "incomplet". ⛔ Jamais plus de LIVRE_MORCEAU en mémoire."""
+        final = self.chemin_du_livre(proprietaire, sha)
+        if os.path.isfile(final):
+            return "ok"  # déjà là : le contenu est fixé par son nom
+        dossier = os.path.dirname(final)
+        os.makedirs(dossier, mode=0o700, exist_ok=True)
+        nombre, total = self.usage_des_livres(proprietaire)
+        if nombre >= LIVRES_FICHIERS_MAX or total + longueur > LIVRES_DISQUE_MAX:
+            return "quota"
+        temporaire = os.path.join(dossier, ".tmp-" + secrets.token_hex(8))
+        resultat = "incomplet"
+        try:
+            empreinte = hashlib.sha256()
+            restant = longueur
+            with open(temporaire, "wb") as f:
+                while restant > 0:
+                    morceau = flux.read(min(LIVRE_MORCEAU, restant))
+                    if not morceau:
+                        break
+                    empreinte.update(morceau)
+                    f.write(morceau)
+                    restant -= len(morceau)
+            if restant == 0:
+                resultat = "ok" if empreinte.hexdigest() == sha else "empreinte"
+            if resultat == "ok":
+                os.replace(temporaire, final)
+        finally:
+            if os.path.exists(temporaire):
+                os.remove(temporaire)
+        return resultat
+
+    def ramasser_les_livres(self, proprietaire, referencees, maintenant_s=None):
+        """Efface les fichiers de ce compte que `referencees` (les empreintes des fiches VIVANTES) ne nomme pas ET plus vieux que
+        LIVRE_ORPHELIN_JOURS ; les restes d'envois interrompus (`.tmp-…`) partent après un jour."""
+        maintenant = time.time() if maintenant_s is None else maintenant_s
+        dossier = self.dossier_des_livres(proprietaire)
+        efface = 0
+        try:
+            noms = os.listdir(dossier)
+        except OSError:
+            return 0
+        for nom in noms:
+            chemin = os.path.join(dossier, nom)
+            try:
+                age = maintenant - os.path.getmtime(chemin)
+                if nom.startswith(".tmp-"):
+                    vieux = age > 24 * 3600
+                else:
+                    vieux = nom not in referencees and age > LIVRE_ORPHELIN_JOURS * 24 * 3600
+                if vieux:
+                    os.remove(chemin)
+                    efface += 1
+            except OSError:
+                pass
+        return efface
+
     def tous(self, proprietaire=None, espace="notes"):
         """L'agenda partagé (proprietaire None) ou les SEULS objets de ce propriétaire dans cet espace (notes, fichiers)."""
         if proprietaire is None:
@@ -340,7 +546,9 @@ class Base:
         jeton = secrets.token_urlsafe(32)
         with VERROU:
             if (self.cx.execute("SELECT 1 FROM notes WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()
-                    or self.cx.execute("SELECT 1 FROM fichiers WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()):
+                    or self.cx.execute("SELECT 1 FROM fichiers WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()
+                    or self.cx.execute("SELECT 1 FROM livres WHERE proprietaire = ? LIMIT 1", (nom,)).fetchone()
+                    or os.path.isdir(self.dossier_des_livres(nom))):
                 raise ValueError("des notes de ce nom existent encore : purgez-les d'abord")
             try:
                 self.cx.execute("INSERT INTO utilisateurs (nom, empreinte, cree) VALUES (?, ?, ?)",
@@ -372,7 +580,10 @@ class Base:
             cur = self.cx.execute("DELETE FROM notes WHERE proprietaire = ?", (nom,))
             self.cx.execute("DELETE FROM images WHERE proprietaire = ?", (nom,))
             self.cx.execute("DELETE FROM fichiers WHERE proprietaire = ?", (nom,))
+            self.cx.execute("DELETE FROM livres WHERE proprietaire = ?", (nom,))
             self.cx.commit()
+            if NOM_RE.fullmatch(nom):
+                shutil.rmtree(self.dossier_des_livres(nom), ignore_errors=True)
             return cur.rowcount
 
     def lister_utilisateurs(self):
@@ -405,15 +616,30 @@ def ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms=None):
     base.ramasser_les_images(proprietaire, referencees, int(maintenant))
 
 
+DERNIER_RAMASSAGE_LIVRES = {}
+
+
+def ramasser_les_livres_si_l_heure(base, proprietaire, existants, maintenant_ms=None):
+    """Au plus une fois par heure et par compte : efface les fichiers que plus aucune fiche de livre vivante ne nomme."""
+    maintenant = time.time() if maintenant_ms is None else maintenant_ms / 1000
+    if maintenant - DERNIER_RAMASSAGE_LIVRES.get(proprietaire, 0) < RAMASSAGE_PERIODE_S:
+        return
+    DERNIER_RAMASSAGE_LIVRES[proprietaire] = maintenant
+    referencees = {o["donnees"].get("sha") for o in existants.values() if o["genre"] == "livre" and not o["supprime"]}
+    base.ramasser_les_livres(proprietaire, referencees, maintenant)
+
+
 def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None, espace="notes"):
     """`agenda_echange::traiter` : renvoie la réponse, ou lève ValueError (rien n'est modifié).
 
     `proprietaire` None = l'agenda partagé ; sinon les notes de CE compte, et rien d'autre.
     Les pierres tombales de ce compte plus vieilles que TOMBE_JOURS sont purgées (jamais celles de l'agenda partagé)."""
-    fichiers = espace == "fichiers" and proprietaire is not None
-    donnees_max = 4 * TEXTE_MAX if proprietaire is None else (FICHIER_MAX if fichiers else NOTE_MAX)
-    objets_max = FICHIERS_MAX if fichiers else NOTES_MAX
-    octets_plafond = FICHIERS_OCTETS_MAX if fichiers else NOTES_OCTETS_MAX
+    limites = limites_de(espace)
+    if limites is None:
+        raise ValueError("espace")
+    donnees_max = 4 * TEXTE_MAX if proprietaire is None else limites["donnees_max"]
+    objets_max = limites["objets_max"]
+    octets_plafond = limites["octets_max"]
     if not isinstance(requete, dict):
         raise ValueError("requete")
     poussés = requete.get("objets")
@@ -465,8 +691,12 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None,
             base.ecrire(a_ecrire, proprietaire, espace)
         if a_purger:
             base.effacer(a_purger, proprietaire, espace)
-        if proprietaire is not None and not fichiers:
+        # ⛔ SEULS les objets de NOTES nomment des images : sur un autre espace, `referencees` serait vide et le ramasse-miettes
+        # effacerait toutes les images de notes de plus de 7 jours.
+        if proprietaire is not None and limites["ramasse_images"]:
             ramasser_si_l_heure(base, proprietaire, existants, maintenant_ms)
+        if proprietaire is not None and espace == "livres":
+            ramasser_les_livres_si_l_heure(base, proprietaire, existants, maintenant_ms)
         if lues is None:
             return {"objets": [], "voulus": []}
         a_envoyer, voulus = [], []
@@ -500,6 +730,7 @@ class ServeurBorne(ThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._places = threading.BoundedSemaphore(MAX_CONNEXIONS)
+        self.transferts_de_livres = threading.BoundedSemaphore(2)  # des fichiers de centaines de Mo : jamais plus de 2 à la fois
         self.envois_d_images = threading.BoundedSemaphore(2)  # IMAGE_MAX en mémoire : jamais plus de 2 à la fois
 
     def process_request(self, request, client_address):
@@ -588,6 +819,24 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
                     return self.refuser_le_jeton()
                 genres = GENRES_FICHIERS
                 espace = "fichiers"
+            elif self.path == "/v1/livres/echanger":  # fiches et annotations des livres : jeton PERSONNEL, espace à part
+                proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+                if proprietaire is None:
+                    return self.refuser_le_jeton()
+                genres = GENRES_LIVRES
+                espace = "livres"
+            elif self.path == "/v1/livres/manquants":  # lesquels de ces fichiers le serveur n'a-t-il pas ?
+                proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+                if proprietaire is None:
+                    return self.refuser_le_jeton()
+                requete = self.lire_le_corps()
+                if requete is None:
+                    return
+                liste = requete.get("empreintes") if isinstance(requete, dict) else None
+                if (not isinstance(liste, list) or len(liste) > LIVRES_MANQUANTS_MAX
+                        or not all(isinstance(e, str) and LIVRE_SHA_RE.fullmatch(e) for e in liste)):
+                    return self.repondre(400, {"erreur": "empreintes"})
+                return self.repondre(200, {"manquants": base.livres_manquants(proprietaire, liste)})
             elif self.path == "/v1/notes/images/manquantes":  # lesquelles de ces images le serveur n'a-t-il pas ?
                 proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
                 if proprietaire is None:
@@ -616,7 +865,64 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             nom = chemin[len(prefixe):] if chemin.startswith(prefixe) else ""
             return nom if IMAGE_NOM_RE.fullmatch(nom) else None
 
+        def sha_de_livre(self, chemin):
+            prefixe = "/v1/livres/fichier/"
+            sha = chemin[len(prefixe):] if chemin.startswith(prefixe) else ""
+            return sha if LIVRE_SHA_RE.fullmatch(sha) else None
+
+        def recevoir_un_livre(self, sha):
+            proprietaire = base.proprietaire_du_jeton(self.jeton_presente())  # ⛔ AVANT de lire le moindre octet du corps
+            if proprietaire is None:
+                return self.refuser_le_jeton()
+            try:
+                longueur = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self.repondre(411, {"erreur": "longueur"})
+            if self.headers.get("Transfer-Encoding") or not 0 < longueur <= LIVRE_FICHIER_MAX:
+                return self.repondre(413, {"erreur": "taille"})
+            if not self.server.transferts_de_livres.acquire(blocking=False):
+                return self.repondre(503, {"erreur": "occupe"})
+            try:
+                resultat = base.ecrire_livre(proprietaire, sha, self.rfile, longueur)
+            finally:
+                self.server.transferts_de_livres.release()
+            if resultat == "ok":
+                return self.repondre(200, {"ok": True})
+            if resultat == "quota":
+                return self.repondre(507, {"erreur": "quota"})
+            self.close_connection = True  # le corps n'a pas été lu en entier : la connexion ne se réutilise pas
+            self.repondre(400, {"erreur": resultat})
+
+        def servir_un_livre(self, sha):
+            proprietaire = base.proprietaire_du_jeton(self.jeton_presente())
+            if proprietaire is None:
+                return self.repondre(401, {"erreur": "jeton"})
+            if not self.server.transferts_de_livres.acquire(blocking=False):
+                return self.repondre(503, {"erreur": "occupe"})
+            try:
+                try:
+                    f = open(base.chemin_du_livre(proprietaire, sha), "rb")
+                except OSError:
+                    return self.repondre(404, {"erreur": "absent"})
+                with f:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                    self.send_header("Cache-Control", "private, no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    while True:
+                        morceau = f.read(LIVRE_MORCEAU)
+                        if not morceau:
+                            break
+                        self.wfile.write(morceau)
+            finally:
+                self.server.transferts_de_livres.release()
+
         def do_PUT(self):
+            sha = self.sha_de_livre(self.path)
+            if sha is not None:
+                return self.recevoir_un_livre(sha)
             nom = self.nom_d_image(self.path)
             if nom is None:
                 return self.repondre(404, {"erreur": "chemin"})
@@ -662,7 +968,7 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             self.wfile.write(octets)
 
         def servir_la_pwa(self, chemin):
-            nom, genre = PAGES_PWA[chemin]
+            nom, genre, *autres = PAGES_PWA[chemin]
             try:
                 with open(os.path.join(dossier_pwa, nom), "rb") as f:
                     octets = f.read()
@@ -672,7 +978,7 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
             self.send_header("Content-Type", genre)
             self.send_header("Content-Length", str(len(octets)))
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Content-Security-Policy", CSP_LECTEUR if autres and autres[0] == "lecteur" else CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
@@ -680,6 +986,9 @@ def fabriquer_le_gestionnaire(base, jeton, dossier_pwa=None):
 
         def do_GET(self):
             chemin = self.path.split("?", 1)[0].split("#", 1)[0]
+            sha = self.sha_de_livre(chemin)
+            if sha is not None:
+                return self.servir_un_livre(sha)
             nom_image = self.nom_d_image(chemin)
             if nom_image is not None:
                 return self.servir_une_image(nom_image)

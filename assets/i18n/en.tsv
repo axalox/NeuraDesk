@@ -760,6 +760,35 @@ Réponse illisible du serveur.	Unreadable reply from the server.
 Un transfert est déjà en cours sur cette connexion.	A transfer is already running on this connection.
 Le dossier local de destination n'existe pas.	The local destination folder does not exist.
 Le mot de passe n'a pas pu être chiffré.	The password could not be encrypted.
+# == lecteur.html (et src/win32/cef_lecteur.rs, lecteur.rs)
+A+	A+
+A−	A−
+Aucun livre. « Ouvrir… » choisit un fichier : EPUB, MOBI, AZW3, FB2, CBZ ou PDF.	No books. “Open…” picks a file: EPUB, MOBI, AZW3, FB2, CBZ or PDF.
+Auto	Auto
+Fermer le livre	Close the book
+Lecteur	Reader
+Lus récemment	Recently read
+Ouverture…	Opening…
+Pages	Pages
+Pages ou défilement	Pages or scrolling
+Pas sur ce PC	Not on this PC
+Reprendre	Resume
+Retirer de la liste (le fichier reste)	Remove from the list (the file stays)
+Sommaire	Contents
+Taille du texte (cliquer : 100 %)	Text size (click: 100%)
+Texte plus grand	Larger text
+Texte plus petit	Smaller text
+Thème : auto, clair, sépia, sombre	Theme: auto, light, sepia, dark
+{} % lu · {}	{}% read · {}
+Ce livre n'est pas sur ce PC.	This book is not on this PC.
+Ce format n'est pas lu (formats : {}).	This format is not supported (formats: {}).
+Le fichier est trop gros ({} Mo au plus).	The file is too large ({} MB at most).
+Le fichier est vide.	The file is empty.
+Le fichier n'a pas pu être lu.	The file could not be read.
+Le fichier n'est plus là.	The file is no longer there.
+Livres et documents	Books and documents
+Ouvrir un livre	Open a book
+
 # == jeu2048.html
 Annuler le coup précédent	Undo last move
 Flèches ou Z Q S D — ou glissez — pour déplacer les tuiles.	Arrow keys or W A S D — or swipe — to move the tiles.
@@ -4810,3 +4839,40 @@ Calcul	Calculator
 Le calcul et son historique	The calculation and its history
 Tracer des fonctions	Plot functions
 Glisser pour agrandir ou réduire la zone de dessin	Drag to enlarge or shrink the drawing area
+# == lecteur.html : annotations
+Signets	Bookmarks
+Surlignages	Highlights
+Aucun signet.	No bookmarks.
+Sélectionnez du texte pour le surligner.	Select some text to highlight it.
+Une note…	A note…
+Poser ou retirer un signet ici	Add or remove a bookmark here
+Annotations et signets	Annotations and bookmarks
+Surligner en jaune	Highlight in yellow
+Surligner en vert	Highlight in green
+Surligner en bleu	Highlight in blue
+Surligner en rose	Highlight in pink
+Surligner et ajouter une note	Highlight and add a note
+Copier le texte	Copy the text
+Supprimer ce surlignage	Delete this highlight
+Signet	Bookmark
+OK	OK
+Rechercher ce texte sur le web	Search the web for this text
+Moteur de recherche (cliquer pour changer)	Search engine (click to change)
+Lire à voix haute à partir d'ici	Read aloud from here
+Arrêter la lecture à voix haute	Stop reading aloud
+Lire la sélection à voix haute	Read the selection aloud
+Rien à lire ici.	Nothing to read here.
+Aucune voix de lecture n'est installée (Réglages, Lecture à voix haute).	No reading voice is installed (Settings, Read aloud).
+Synchronisation activée (cliquer pour la couper)	Sync is on (click to turn it off)
+Synchronisation avec le serveur : désactivée.	Server sync: off.
+Synchronisation activée, mais aucun serveur n'est configuré (code d'invitation des notes).	Sync is on, but no server is set up (the notes invitation code).
+Synchronisation : trop d'annotations, les dernières ne sont pas envoyées.	Sync: too many annotations, the latest ones are not being sent.
+Synchronisation activée.	Sync is on.
+Envoyer le fichier de ce livre au serveur	Send this book's file to the server
+Télécharger ce livre depuis le serveur	Download this book from the server
+Livre téléchargé.	Book downloaded.
+Livre envoyé au serveur.	Book sent to the server.
+Livre inconnu.	Unknown book.
+Ce livre est déjà sur ce PC.	This book is already on this PC.
+Envoi du livre au serveur en cours…	Sending the book to the server…
+Téléchargement du livre en cours…	Downloading the book…

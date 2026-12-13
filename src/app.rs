@@ -522,6 +522,10 @@ pub(crate) struct Features {
     /// Posé dans Intégrés après le remappage de touches (voir `FTP_INTEGRES`),
     /// index EN FIN DE CHAÎNE.
     pub ftp: bool,
+    /// **L'APPLET « LECTEUR »** (voir `win32::cef_lecteur`, `win32::lecteur`) — lecteur de
+    /// livres électroniques (EPUB, MOBI/AZW3, FB2, CBZ, PDF). Un PANNEAU comme le client FTP,
+    /// posé dans Intégrés après lui (voir `LECTEUR_INTEGRES`), index EN FIN DE CHAÎNE.
+    pub lecteur: bool,
 }
 
 impl Features {
@@ -607,6 +611,7 @@ impl Features {
         loupe: config::load_feature_enabled("loupe"),
         moniteur: config::load_feature_enabled("moniteur"),
         ftp: config::load_feature_enabled("ftp"),
+        lecteur: config::load_feature_enabled("lecteur"),
         }
     }
 }
@@ -727,6 +732,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "loupe" => &mut features.loupe,
         "moniteur" => &mut features.moniteur,
         "ftp" => &mut features.ftp,
+        "lecteur" => &mut features.lecteur,
         _ => return false,
     };
     *field = enabled;
@@ -808,6 +814,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "loupe" => features.loupe,
         "moniteur" => features.moniteur,
         "ftp" => features.ftp,
+        "lecteur" => features.lecteur,
         _ => return None,
     })
 }
@@ -939,6 +946,9 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     // celles au-dessus : les index sont POSITIONNELS et l'`icon_order.txt` les
     // cite en absolu.
     let ftp_icon_index = remappage_icon_index + 1;
+    // Lecteur de livres : EN FIN DE CHAÎNE, après le client FTP (les index sont
+    // POSITIONNELS ; voir `Dock::new`).
+    let lecteur_icon_index = ftp_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -1003,6 +1013,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (lecture_voix_icon_index, "lecture_voix"),
         (remappage_icon_index, "remappage_touches"),
         (ftp_icon_index, "ftp"),
+        (lecteur_icon_index, "lecteur"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1095,6 +1106,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, lecture_voix_icon_index, features.lecture_voix);
     set_icon_feature_enabled(dock, remappage_icon_index, features.remappage_touches);
     set_icon_feature_enabled(dock, ftp_icon_index, features.ftp);
+    set_icon_feature_enabled(dock, lecteur_icon_index, features.lecteur);
     if features.recherche {
         // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
         crate::win32::raccourci_recherche::demarrer();
@@ -1139,7 +1151,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2471,6 +2483,7 @@ fn tooltip_label_for_icon(
     lecture_voix_icon_index: usize,
     remappage_icon_index: usize,
     ftp_icon_index: usize,
+    lecteur_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2503,6 +2516,7 @@ fn tooltip_label_for_icon(
         i if i == calculatrice_icon_index => "Calculatrice".to_string(),
         i if i == ssh_icon_index => "Serveurs SSH".to_string(),
         i if i == ftp_icon_index => "Client FTP".to_string(),
+        i if i == lecteur_icon_index => "Lecteur".to_string(),
         // Le libellé dit ce que l'applet FAIT, pas seulement son nom : elle
         // ouvre une fenêtre, et c'est là qu'on prélève.
         i if i == couleurs_icon_index => "Sélecteur de couleurs — pipette, historique et palettes".to_string(),
@@ -2633,6 +2647,7 @@ fn zone_row_for_icon(
     lecture_voix_icon_index: usize,
     remappage_icon_index: usize,
     ftp_icon_index: usize,
+    lecteur_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2693,6 +2708,7 @@ fn zone_row_for_icon(
         lecture_voix_icon_index,
         remappage_icon_index,
         ftp_icon_index,
+        lecteur_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2720,6 +2736,7 @@ fn zone_row_for_icon(
         i if i == calculatrice_icon_index => Some("calculatrice"),
         i if i == ssh_icon_index => Some("ssh"),
         i if i == ftp_icon_index => Some("ftp"),
+        i if i == lecteur_icon_index => Some("lecteur"),
         i if i == couleurs_icon_index => Some("couleurs"),
         i if i == optional_features_icon_index => Some("optional_features"),
         i if i == notifications_icon_index => Some("notifications"),
@@ -3915,6 +3932,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     crate::win32::notes_sync::demarrer();
     crate::win32::fichiers_sync::demarrer();
+    crate::win32::lecteur_sync::demarrer();
 
     // Ordre de priorité : couleur choisie manuellement et sauvegardée par
     // l'utilisateur > couleur figée en dur (`color::CUSTOM_BACKGROUND`) >
@@ -4012,6 +4030,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Le client FTP (voir `win32::cef_ftp`) — même famille : un DASH qui a
     // droit à sa couleur, comme les autres (départ : celle du Dash).
     let mut ftp_accent = accent_du_dash("ftp");
+    // Le lecteur de livres (voir `win32::cef_lecteur`) — même famille.
+    let mut lecteur_accent = accent_du_dash("lecteur");
     // ⚠️ **LE FOND DU DASH DOSSIER ÉTAIT CELUI DES MENUS**, pas celui du Dash
     // (voir son appel à `cef_sous_dock::render_if_visible`). On le garde tant que
     // sa couleur reste celle de départ — la comparaison se fait à chaque frame,
@@ -4121,6 +4141,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Le client FTP (voir `win32::cef_ftp`) : même rôle — le panneau suit
     // l'écran cliqué.
     let mut ftp_screen: Option<String> = None;
+    // Le lecteur (voir `win32::cef_lecteur`) : même rôle.
+    let mut lecteur_screen: Option<String> = None;
     // Le Terminal (voir `win32::cef_terminal`) : même rôle.
     let mut terminal_screen: Option<String> = None;
     let mut minuteur_sonnait = false;
@@ -4290,6 +4312,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Client FTP : EN FIN DE CHAÎNE, en phase avec `apply_topbar_features`
     // (même règle — les index sont POSITIONNELS et persistés PAR INDEX).
     let ftp_icon_index = remappage_icon_index + 1;
+    // Lecteur de livres : EN FIN DE CHAÎNE, après le client FTP (les index sont
+    // POSITIONNELS ; voir `Dock::new`).
+    let lecteur_icon_index = ftp_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -5903,6 +5928,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::FTP_INTEGRES, true);
             }
+            // ⭐ **LE LECTEUR DE LIVRES** (voir `win32::cef_lecteur`, `win32::lecteur`).
+            // Même migration à drapeau, ANCRÉE SUR LE CLIENT FTP (la dernière applet
+            // posée dans Intégrés) ; sinon en fin d'Intégrés (le 2ᵉ séparateur).
+            // ⚠️ LE RANG, JAMAIS LE NOM : « Intégrés » est le nom que l'UTILISATEUR a
+            // donné à sa zone.
+            if !config::load_bool_setting(config::LECTEUR_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], lecteur_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == ftp_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, lecteur_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::LECTEUR_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6174,6 +6214,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::LECTURE_VOIX_INTEGRES,
                 config::REMAPPAGE_INTEGRES,
                 config::FTP_INTEGRES,
+                config::LECTEUR_INTEGRES,
             ] {
                 config::save_bool_setting(drapeau, true);
             }
@@ -7861,6 +7902,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
                 ),
                 Some("ftp") => crate::win32::cef_ftp::toggle(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
+                ),
+                Some("lecteur") => crate::win32::cef_lecteur::toggle(
                     dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                     &gfx,
                     std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
@@ -9701,6 +9747,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 ftp_screen = target_device_name.clone();
                                 let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
                                 crate::win32::cef_ftp::toggle(
+                                    dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
+                                    &gfx,
+                                    scale,
+                                );
+                            }
+                            _ if index == lecteur_icon_index => {
+                                // LECTEUR DE LIVRES — un PANNEAU, comme le client FTP.
+                                lecteur_screen = target_device_name.clone();
+                                let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
+                                crate::win32::cef_lecteur::toggle(
                                     dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
                                     &gfx,
                                     scale,
@@ -12164,6 +12220,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let ssh_popup_rect = dash_rect(ssh_origin, &ssh_layout);
             let (ftp_origin, ftp_layout) = origine_des_panneaux(ftp_screen.as_deref());
             let ftp_popup_rect = dash_rect(ftp_origin, &ftp_layout);
+            let (lecteur_origin, lecteur_layout) = origine_des_panneaux(lecteur_screen.as_deref());
+            let lecteur_popup_rect = dash_rect(lecteur_origin, &lecteur_layout);
             let (terminal_origin, terminal_layout) = origine_des_panneaux(terminal_screen.as_deref());
             let terminal_popup_rect = dash_rect(terminal_origin, &terminal_layout);
             let (notes_origin, notes_layout) = origine_des_panneaux(notes_screen.as_deref());
@@ -12266,6 +12324,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             let ftp_tint_rgba = [ftp_bg[0], ftp_bg[1], ftp_bg[2], dash_tint_for_render];
+            let lecteur_bg = color::soften_tint(
+                [lecteur_accent.background[0], lecteur_accent.background[1], lecteur_accent.background[2]],
+                dark_mode,
+            );
+            let lecteur_tint_rgba = [lecteur_bg[0], lecteur_bg[1], lecteur_bg[2], dash_tint_for_render];
             let terminal_bg = color::soften_tint(
                 [terminal_accent.background[0], terminal_accent.background[1], terminal_accent.background[2]],
                 dark_mode,
@@ -12492,6 +12555,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     lecture_voix_icon_index,
                     remappage_icon_index,
                     ftp_icon_index,
+                    lecteur_icon_index,
                     &pinned_apps,
                 )
             };
@@ -12509,6 +12573,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 calculatrice_accent: &mut calculatrice_accent,
                 ssh_accent: &mut ssh_accent,
                 ftp_accent: &mut ftp_accent,
+                lecteur_accent: &mut lecteur_accent,
                 terminal_accent: &mut terminal_accent,
                 dossier_accent: &mut dossier_accent,
                 visionneuse_accent: &mut visionneuse_accent,
@@ -14047,6 +14112,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             );
             crate::win32::cef_ftp::dispatch_actions();
             crate::win32::cef_ftp::refresh_if_visible();
+            crate::win32::cef_lecteur::render_if_visible(
+                lecteur_popup_rect,
+                lecteur_tint_rgba,
+                lecteur_accent.effective_palette(),
+                dark_mode,
+            );
+            crate::win32::cef_lecteur::dispatch_actions();
+            crate::win32::cef_lecteur::refresh_if_visible();
             crate::win32::cef_terminal::render_if_visible(
                 terminal_popup_rect,
                 terminal_tint_rgba,
@@ -15099,6 +15172,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             lecture_voix_icon_index,
                             remappage_icon_index,
                             ftp_icon_index,
+                            lecteur_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -17064,6 +17138,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let calculatrice_instance = dock.external_glyph_instance(calculatrice_icon_index, &layout, effective_topbar_text_color);
             let ssh_instance = dock.external_glyph_instance(ssh_icon_index, &layout, effective_topbar_text_color);
             let ftp_instance = dock.external_glyph_instance(ftp_icon_index, &layout, effective_topbar_text_color);
+            let lecteur_instance = dock.external_glyph_instance(lecteur_icon_index, &layout, effective_topbar_text_color);
             let couleurs_instance = dock.external_glyph_instance(couleurs_icon_index, &layout, effective_topbar_text_color);
             let optional_features_instance = dock.external_glyph_instance(optional_features_icon_index, &layout, effective_topbar_text_color);
             let notifications_instance = dock.external_glyph_instance(notifications_icon_index, &layout, effective_topbar_text_color);
@@ -17940,6 +18015,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             if let Some(instance) = &ftp_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, ftp_icon_index, &icones.ftp, instance, clipped_for(ftp_icon_index));
+            }
+            if let Some(instance) = &lecteur_instance {
+                push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, lecteur_icon_index, &icones.lecteur, instance, clipped_for(lecteur_icon_index));
             }
             if let Some(instance) = &settings_render_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, SETTINGS_ICON_INDEX, &icones.settings, instance, clipped_for(SETTINGS_ICON_INDEX));
@@ -19017,6 +19095,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     lecture_voix: icones.lecture_voix.clone(),
                     remappage: icones.remappage.clone(),
                     ftp: icones.ftp.clone(),
+                    lecteur: icones.lecteur.clone(),
                 };
                 render_secondary_docks(
                     &gfx.device,
@@ -19097,6 +19176,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("bandeau-carte") => Some(crate::win32::bandeau::debug_dump_backbuffer),
                 Some("ssh") => Some(crate::win32::cef_ssh::debug_dump_backbuffer),
                 Some("ftp") => Some(crate::win32::cef_ftp::debug_dump_backbuffer),
+                Some("lecteur") => Some(crate::win32::cef_lecteur::debug_dump_backbuffer),
                 Some("fenetres") => Some(crate::win32::cef_fenetres::debug_dump_backbuffer),
                 Some("terminal") => Some(crate::win32::cef_terminal::debug_dump_backbuffer),
                 Some("editeur-image") => Some(crate::win32::cef_image_editor::debug_dump_backbuffer),
@@ -19549,6 +19629,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     ("calculatrice", Some("calculatrice.html")),
     ("ssh", Some("ssh.html")),
     ("ftp", Some("ftp.html")),
+    ("lecteur", Some("lecteur.html")),
     ("couleurs", Some("couleurs.html")),
     ("fonctionnalites_optionnelles", None),
     // Le centre de notifications de Windows.
@@ -24397,10 +24478,10 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // Les index d'applets, passés en paramètres — leurs valeurs n'importent
     // pas ici, seul le FAIT qu'ils désignent une applet compte.
     // ⚠️ **UN ARGUMENT DE PLUS À CHAQUE APPLET** — la liste suit l'ordre des INDEX,
-    // et le client FTP est EN DERNIER (2026-12-10, voir `ftp_icon_index`). C'est ce
+    // et le lecteur de livres est EN DERNIER (voir `lecteur_icon_index`, après `ftp_icon_index`). C'est ce
     // qui fait que les rangs ci-dessous ne bougent PAS : une applet insérée au
     // milieu aurait décalé tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -24632,6 +24713,13 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     assert_eq!(ftp.action, "hide");
     assert_eq!(ftp.arg, "ftp");
     assert_eq!(ftp.label, "Client FTP");
+
+    // 35. LE LECTEUR DE LIVRES, le DERNIER de la chaîne (rang 61) : même famille,
+    //     même action.
+    let lecteur = row(61);
+    assert_eq!(lecteur.action, "hide");
+    assert_eq!(lecteur.arg, "lecteur");
+    assert_eq!(lecteur.label, "Lecteur");
 
     let autre = row(200);
     assert_eq!(autre.action, "");
@@ -24892,6 +24980,7 @@ mod top_slot_tests {
             caracteres: false,
             kaomoji: false,
             ftp: false,
+            lecteur: false,
         }
     }
 

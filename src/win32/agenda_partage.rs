@@ -30,6 +30,8 @@ const TEXTE_MAX: usize = 4000;
 pub const NOTE_JSON_MAX: usize = 32 * 1024;
 /// Un script ou une configuration de remappage synchronisés (`fichiers_sync`) : même valeur que `FICHIER_MAX` du serveur.
 pub const FICHIER_JSON_MAX: usize = 320 * 1024;
+/// Les données d'un objet `livre` ou `annotation` (= `LIVRE_OBJET_MAX` du serveur, vérifié par `cas_de_livres.json`).
+pub const LIVRE_JSON_MAX: usize = 8 * 1024;
 /// Au plus ce nombre d'occurrences d'une répétition regardées d'un coup.
 const OCCURRENCES_MAX: usize = 2000;
 
@@ -154,6 +156,10 @@ pub enum Genre {
     /// Un SCRIPT, une configuration de REMAPPAGE ou un dossier de l'un d'eux (voir `fichiers_sync`) : un espace à part,
     /// comme les notes.
     Fichier,
+    /// La fiche d'un LIVRE du Lecteur (empreinte, nom, où l'on en est) — voir `lecteur_sync` : un espace à part.
+    Livre,
+    /// Un surlignage ou un signet d'un livre (voir `lecteur_annotations`) : même espace que `Livre`.
+    Annotation,
 }
 
 impl Genre {
@@ -165,6 +171,8 @@ impl Genre {
             Genre::Memo => "memo",
             Genre::Note => "note",
             Genre::Fichier => "fichier",
+            Genre::Livre => "livre",
+            Genre::Annotation => "annotation",
         }
     }
 
@@ -176,6 +184,8 @@ impl Genre {
             "memo" => Genre::Memo,
             "note" => Genre::Note,
             "fichier" => Genre::Fichier,
+            "livre" => Genre::Livre,
+            "annotation" => Genre::Annotation,
             _ => return None,
         })
     }
@@ -246,6 +256,7 @@ impl Objet {
         let trop_gros = match genre {
             Genre::Note => donnees.to_string().len() > NOTE_JSON_MAX,
             Genre::Fichier => donnees.to_string().len() > FICHIER_JSON_MAX,
+            Genre::Livre | Genre::Annotation => donnees.to_string().len() > LIVRE_JSON_MAX,
             _ => donnees.to_string().len() > 4 * TEXTE_MAX,
         };
         if trop_gros {

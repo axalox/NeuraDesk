@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="/icone-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/lecteur_web.css">
+  <title>Lecteur</title>
+</head>
+<body class="lecture">
+  <header>
+    <a id="retour" href="/" class="bouton-lien" aria-label="Retour aux livres">‹</a>
+    <h1 id="titre">Lecteur</h1>
+    <button type="button" id="b-sommaire" class="icone" aria-label="Sommaire">☰</button>
+    <button type="button" id="b-annot" class="icone" aria-label="Annotations">✎</button>
+  </header>
+  <div id="panneau" class="cache"></div>
+  <div id="message" class="cache" role="status"></div>
+  <main id="zone"></main>
+  <div id="selection" class="cache">
+    <button type="button" class="pastille jaune" data-couleur="jaune" aria-label="Surligner en jaune"></button>
+    <button type="button" class="pastille vert" data-couleur="vert" aria-label="Surligner en vert"></button>
+    <button type="button" class="pastille bleu" data-couleur="bleu" aria-label="Surligner en bleu"></button>
+    <button type="button" class="pastille rose" data-couleur="rose" aria-label="Surligner en rose"></button>
+    <button type="button" id="b-chercher" aria-label="Rechercher ce texte sur le web">🔍</button>
+    <button type="button" id="b-moteur" aria-label="Moteur de recherche"></button>
+  </div>
+  <footer>
+    <button type="button" id="b-prec" class="icone" aria-label="Page précédente">‹</button>
+    <button type="button" id="b-moins" aria-label="Texte plus petit">A−</button>
+    <span id="progres">0 %</span>
+    <button type="button" id="b-plus" aria-label="Texte plus grand">A+</button>
+    <button type="button" id="b-signet" class="icone" aria-label="Signet ici">⚑</button>
+    <button type="button" id="b-suiv" class="icone" aria-label="Page suivante">›</button>
+  </footer>
+  <script src="/lecteur/recherche.js"></script>
+  <script type="module" src="/lecteur_web.js"></script>
+</body>
+</html>

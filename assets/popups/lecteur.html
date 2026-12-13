@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<!--
+  LE LECTEUR — livres électroniques et documents (voir `win32::cef_lecteur`, qui porte la liste des actions,
+  `win32::lecteur`, le modèle, et `docs/plans/lecteur-livres.md`).
+
+  Le rendu est celui de foliate-js (MIT : EPUB, MOBI/AZW3, FB2, CBZ, PDF par pdf.js), vendoré dans
+  `assets/popups/lecteur/foliate/`. ⛔ **CETTE PAGE N'EST PAS CHARGÉE EN `file://`** : foliate pose chaque section dans une
+  `<iframe>` en `blob:`, dont `contentDocument` est `null` depuis une page `file://` (origine opaque) — mesuré. Elle est servie
+  par le canal des grosses données (`http://neuradesk-data.invalid/lecteur/lecteur.html`, voir `win32::lecteur_fichiers`) ;
+  le moteur vient de `…/lecteur/foliate/…` et le livre de `…/fichier/<n>`.
+
+  ÉTAT REÇU (window.setState) :
+    { reglages: { taille, defilement, theme }, sync: { actif, compte, en_cours, derniere_reussite, erreur, limite }, livres: [{ id, nom, chemin, position, fraction, luMs }], contentScale }
+  APPELS DE RUST (window.lecteur) : ouvrir({ url, id, nom, position }), erreur(message)
+
+  ⚠️ **PAS DE <select>** : il ne s'ouvre jamais dans une page CEF rendue hors écran — des boutons.
+  ⚠️ Le texte d'un livre n'est JAMAIS mis dans innerHTML : `el()` pose du texte.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<script src="recherche.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); height: 100%; }
+  body {
+    margin: 0;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    font-size: 14px;
+    zoom: var(--text-scale);
+    width: calc(100vw / var(--text-scale));
+    height: calc(100vh / var(--text-scale));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header, footer { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex: none; }
+  header { border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+  footer { border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+  header h1 { margin: 0 8px 0 0; font-size: 17px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  footer { font-size: 12px; }
+  footer .milieu { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
+  button {
+    font: inherit; color: inherit; border: 0; cursor: pointer;
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    padding: 4px 10px; border-radius: var(--nd-rayon-controle);
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button.actif { background: rgb(var(--popup-accent-solid-rgb)); }
+  button.principal { background: rgb(var(--popup-accent-solid-rgb)); }
+  button.discret { background: none; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  button.discret:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1))); opacity: 1; }
+  button:disabled { opacity: .35; cursor: default; }
+  button .ico { vertical-align: -3px; }
+  .cache { display: none !important; }
+  main { flex: 1; min-height: 0; display: flex; position: relative; }
+  #sommaire {
+    width: 260px; flex: none; overflow-y: auto; padding: 8px;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1)));
+  }
+  #sommaire button { display: block; width: 100%; text-align: left; background: none; padding: 3px 6px; }
+  #sommaire button:hover { background: rgba(var(--popup-accent-rgb), calc(0.3 * var(--popup-fond-alpha, 1))); }
+  #sommaire button.ici { background: rgba(var(--popup-accent-rgb), calc(0.45 * var(--popup-fond-alpha, 1))); font-weight: 600; }
+  #sommaire .sous { margin-left: 12px; }
+  #annotations { width: 300px; flex: none; overflow-y: auto; padding: 8px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
+  #annotations h2 { margin: 6px 4px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); }
+  .annot { display: flex; gap: 8px; align-items: flex-start; padding: 6px; margin: 3px 0; border-radius: var(--nd-rayon-controle); cursor: pointer;
+           background: rgba(var(--popup-accent-rgb), calc(0.14 * var(--popup-fond-alpha, 1))); }
+  .annot:hover { background: rgba(var(--popup-accent-rgb), calc(0.3 * var(--popup-fond-alpha, 1))); }
+  .annot .corps { flex: 1; min-width: 0; }
+  .annot .extrait { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; }
+  .annot .note { font-size: 12px; font-style: italic; margin-top: 2px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); white-space: pre-wrap; }
+  .annot button { padding: 0 4px; }
+  .pastille { width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 3px; padding: 0; border: 2px solid transparent; }
+  button.pastille:hover { border-color: rgba(var(--popup-fg-rgb, 255, 255, 255), .6); }
+  .pastille.jaune { background: #ffd54f; } .pastille.vert { background: #81c784; } .pastille.bleu { background: #64b5f6; } .pastille.rose { background: #f48fb1; }
+  .pastille.choisie { border-color: rgb(var(--popup-fg-rgb, 255, 255, 255)); }
+  .flottant { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px;
+              padding: 6px 10px; border-radius: var(--nd-rayon-controle); box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+              background: rgb(var(--popup-bg-rgb, 32, 34, 44)); border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .18); }
+  #editeur { flex-direction: column; align-items: stretch; width: 340px; }
+  #editeur .extrait { font-size: 12px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); max-height: 3.6em; overflow: hidden; }
+  #editeur textarea { font: inherit; color: inherit; min-height: 64px; resize: vertical; box-sizing: border-box; width: 100%; padding: 5px 8px;
+                      border-radius: var(--nd-rayon-controle); border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.18 * var(--popup-fond-alpha, 1)));
+                      background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
+  #editeur textarea:focus { outline: none; border-color: rgb(var(--popup-accent-solid-rgb)); }
+  #editeur .ligne { display: flex; align-items: center; gap: 8px; }
+  #editeur .pousse { flex: 1; }
+  #zone { flex: 1; min-width: 0; position: relative; }
+  #zone foliate-view { position: absolute; inset: 0; }
+  #accueil { flex: 1; overflow-y: auto; padding: 16px 24px; }
+  #accueil h2 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); }
+  .livre { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 4px 0; border-radius: var(--nd-rayon-controle);
+           background: rgba(var(--popup-accent-rgb), calc(0.14 * var(--popup-fond-alpha, 1))); }
+  .livre .texte { flex: 1; min-width: 0; }
+  .livre .nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .livre .detail { font-size: 12px; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); }
+  .livre .barre { height: 3px; margin-top: 4px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), .15); }
+  .livre .barre > div { height: 100%; background: rgb(var(--popup-accent-solid-rgb)); }
+  .vide { opacity: calc(.55 * max(1, var(--popup-alpha, 1))); font-style: italic; padding: 8px 0; }
+  #message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+             padding: 24px; pointer-events: none; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); }
+  #message.erreur { color: rgb(255, 130, 120); opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <button id="b-sommaire" class="discret cache" title="Sommaire"><span class="ico ico-list"></span></button>
+  <h1 id="titre">Lecteur</h1>
+  <button id="b-moins" class="discret cache" title="Texte plus petit">A−</button>
+  <button id="b-taille" class="discret cache" title="Taille du texte (cliquer : 100 %)">100 %</button>
+  <button id="b-plus" class="discret cache" title="Texte plus grand">A+</button>
+  <button id="b-mode" class="discret cache" title="Pages ou défilement">Pages</button>
+  <button id="b-lire" class="discret cache" title="Lire à voix haute à partir d'ici"><span class="ico ico-speaker-high"></span></button>
+  <button id="b-signet" class="discret cache" title="Poser ou retirer un signet ici"><span class="ico ico-push-pin"></span></button>
+  <button id="b-annot" class="discret cache" title="Annotations et signets"><span class="ico ico-pencil-simple"></span></button>
+  <button id="b-theme" class="discret cache" title="Thème : auto, clair, sépia, sombre">Auto</button>
+  <button id="b-accueil" class="discret cache" title="Fermer le livre">Livres</button>
+  <button id="b-sync" class="discret" title="Synchroniser avec le serveur"><span class="ico ico-arrows-clockwise"></span></button>
+  <button id="b-ouvrir" class="principal"><span class="ico ico-folder-open"></span><span> Ouvrir…</span></button>
+  <button class="close-btn discret" id="b-fermer" title="Fermer"><span class="ico ico-x"></span></button>
+</header>
+<main>
+  <div id="sommaire" class="cache"></div>
+  <div id="annotations" class="cache"></div>
+  <div id="zone" class="cache"></div>
+  <div id="selection" class="flottant cache">
+    <button class="pastille jaune" data-couleur="jaune" title="Surligner en jaune"></button>
+    <button class="pastille vert" data-couleur="vert" title="Surligner en vert"></button>
+    <button class="pastille bleu" data-couleur="bleu" title="Surligner en bleu"></button>
+    <button class="pastille rose" data-couleur="rose" title="Surligner en rose"></button>
+    <button id="b-surligner-note" class="discret" title="Surligner et ajouter une note"><span class="ico ico-pencil-simple"></span></button>
+    <button id="b-lire-selection" class="discret" title="Lire la sélection à voix haute"><span class="ico ico-speaker-high"></span></button>
+    <button id="b-chercher" class="discret" title="Rechercher ce texte sur le web"><span class="ico ico-globe"></span></button>
+    <button id="b-moteur" class="discret" title="Moteur de recherche (cliquer pour changer)"></button>
+    <button id="b-copier" class="discret" title="Copier le texte"><span class="ico ico-copy"></span></button>
+  </div>
+  <div id="editeur" class="flottant cache"></div>
+  <div id="accueil"></div>
+  <div id="message" class="cache"></div>
+</main>
+<footer class="cache" id="pied">
+  <button id="b-prec" class="discret" title="Page précédente"><span class="ico ico-caret-left"></span></button>
+  <span class="milieu" id="chapitre"></span>
+  <span id="progres">0 %</span>
+  <button id="b-suiv" class="discret" title="Page suivante"><span class="ico ico-caret-right"></span></button>
+</footer>
+<script>
+  // `el` et `go` — MÊMES HELPERS que les autres pages (voir `minuteur.html`).
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (key === "class") node.className = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value);
+    }
+    for (const child of children || []) {
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
+  function go(...segments) {
+    location.href = "neuradesk://lecteur/" + segments.map(encodeURIComponent).join("/");
+  }
+  const $ = (id) => document.getElementById(id);
+
+  // La page est SERVIE par le canal (`http://neuradesk-data.invalid/lecteur/lecteur.html`, voir `win32::lecteur_fichiers`) :
+  // le moteur et les livres viennent de la même origine. Ouverte à la main depuis un fichier, elle ne saurait pas les lire.
+  const BASE = location.origin + "/";
+  const THEMES = ["auto", "clair", "sepia", "sombre"];
+  const NOMS_THEMES = { auto: "Auto", clair: "Clair", sepia: "Sépia", sombre: "Sombre" };
+  const COULEURS = {
+    clair: { fond: "#fbfbfb", texte: "#1b1b1b", lien: "#0b57d0" },
+    sepia: { fond: "#f4ecd8", texte: "#5b4636", lien: "#8a4b08" },
+    sombre: { fond: "#1d1f21", texte: "#d6d6d6", lien: "#8ab4f8" },
+  };
+
+  let state = { reglages: { taille: 100, defilement: false, theme: "auto", moteur: "duckduckgo" }, livres: [], contentScale: 1 };
+  let dernierEtatJson = null;
+  let vue = null;       // le <foliate-view> du livre ouvert
+  let livre = null;     // { id, nom }
+  let derniereNote = 0; // pour ne pas inonder Rust à chaque défilement
+  let noteEnAttente = null;
+  let annots = [];      // les annotations du livre ouvert (Rust garde l'original, voir `win32::lecteur_annotations`)
+  let selCourante = null; // { doc, index, range } : le texte sélectionné dans le livre
+  let ici = { cfi: "", libelle: "", index: 0, range: null };
+  const TEINTES = { jaune: "#ffd54f", vert: "#81c784", bleu: "#64b5f6", rose: "#f48fb1" };
+  const COULEURS_ANNOT = ["jaune", "vert", "bleu", "rose"];
+
+  function message(texte, erreur) {
+    const m = $("message");
+    m.className = texte ? (erreur ? "erreur" : "") : "cache";
+    m.textContent = texte || "";
+  }
+
+  // ───────────────────────── réglages ─────────────────────────
+  function cssDuLivre() {
+    const r = state.reglages;
+    const c = COULEURS[r.theme];
+    // « auto » suit la couleur du texte du panneau, sur fond transparent.
+    const texte = c ? c.texte : getComputedStyle(document.body).color;
+    const lien = c ? c.lien : "inherit";
+    return `html { font-size: ${r.taille}% !important; color: ${texte} !important; ${c ? `background: ${c.fond} !important;` : ""} }
+            body, p, li, dd, blockquote, span, div, h1, h2, h3, h4, h5, h6 { color: ${texte} !important; }
+            a:link, a:visited { color: ${lien} !important; }`;
+  }
+
+  function appliquerReglages() {
+    const r = state.reglages;
+    $("b-taille").textContent = r.taille + " %";
+    $("b-mode").textContent = r.defilement ? "Défilement" : "Pages";
+    $("b-theme").textContent = NOMS_THEMES[r.theme] || "Auto";
+    $("b-moteur").textContent = NDRecherche.moteur(r.moteur).libelle;
+    const c = COULEURS[r.theme];
+    $("zone").style.background = c ? c.fond : "transparent";
+    if (vue && vue.renderer) {
+      vue.renderer.setAttribute("flow", r.defilement ? "scrolled" : "paginated");
+      if (vue.renderer.setStyles) vue.renderer.setStyles(cssDuLivre());
+    }
+  }
+
+  function envoyerReglages(suivants) {
+    const r = Object.assign({}, state.reglages, suivants);
+    r.taille = Math.max(50, Math.min(300, Math.round(r.taille)));
+    state.reglages = r;
+    appliquerReglages();
+    go("reglages", String(r.taille), r.defilement ? "1" : "0", r.theme, r.moteur || NDRecherche.DEFAUT);
+  }
+
+  // ───────────────────────── accueil ─────────────────────────
+  // Une phrase : où en est la synchro (jamais de détail technique du serveur, seulement ce que dit Rust).
+  function phraseSync() {
+    const s = state.sync || {};
+    if (!s.actif) return "Synchronisation avec le serveur : désactivée.";
+    if (!s.compte) return "Synchronisation activée, mais aucun serveur n'est configuré (code d'invitation des notes).";
+    if (s.erreur) return "Synchronisation : " + s.erreur;
+    if (s.limite) return "Synchronisation : trop d'annotations, les dernières ne sont pas envoyées.";
+    if (s.transfert) return s.transfert.sens === "envoi" ? "Envoi du livre au serveur en cours…" : "Téléchargement du livre en cours…";
+    if (s.en_cours) return "Synchronisation en cours…";
+    return s.derniere_reussite ? "Synchronisé à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Synchronisation activée.";
+  }
+
+  function rendreAccueil() {
+    const accueil = $("accueil");
+    const s = state.sync || {};
+    $("b-sync").style.opacity = s.actif ? "1" : "";
+    $("b-sync").title = s.actif ? "Synchronisation activée (cliquer pour la couper)" : "Synchroniser avec le serveur";
+    accueil.replaceChildren(el("h2", {}, ["Lus récemment"]), el("div", { class: "detail", id: "etat-sync" }, [phraseSync()]));
+    if (s.actif && s.compte) accueil.appendChild(el("button", { class: "discret", onclick: () => go("sync-maintenant") }, ["Synchroniser maintenant"]));
+    if (!state.livres.length) {
+      accueil.appendChild(el("div", { class: "vide" }, ["Aucun livre. « Ouvrir… » choisit un fichier : EPUB, MOBI, AZW3, FB2, CBZ ou PDF."]));
+      return;
+    }
+    for (const l of state.livres) {
+      const pct = Math.round((l.fraction || 0) * 100);
+      accueil.appendChild(el("div", { class: "livre" }, [
+        el("div", { class: "texte" }, [
+          el("div", { class: "nom" }, [l.nom || "(sans titre)"]),
+          el("div", { class: "detail" }, [l.chemin ? pct + " % lu · " + l.chemin : "Pas sur ce PC"]),
+          el("div", { class: "barre" }, [el("div", { style: "width:" + pct + "%" })]),
+        ]),
+        el("button", Object.assign({ class: "principal", onclick: () => go("ouvrir-livre", l.id) }, l.chemin ? {} : { disabled: "disabled" }), [pct > 0 ? "Reprendre" : "Lire"]),
+        s.actif && s.compte ? el("button", Object.assign({ class: "discret",
+          title: l.chemin ? "Envoyer le fichier de ce livre au serveur" : "Télécharger ce livre depuis le serveur",
+          onclick: () => (l.chemin ? go("fichier-envoyer", l.id) : go("fichier-telecharger", l.id)) }, s.transfert ? { disabled: "disabled" } : {}),
+          [el("span", { class: "ico " + (l.chemin ? "ico-upload-simple" : "ico-download-simple") }, [])]) : null,
+        el("button", { class: "discret", title: "Retirer de la liste (le fichier reste)", onclick: () => go("oublier", l.id) }, [el("span", { class: "ico ico-x" }, [])]),
+      ].filter(Boolean)));
+    }
+  }
+
+  function montrerAccueil() {
+    fermerLivre();
+    $("accueil").classList.remove("cache");
+    $("zone").classList.add("cache");
+    $("pied").classList.add("cache");
+    $("sommaire").classList.add("cache");
+    $("annotations").classList.add("cache");
+    cacherFlottants();
+    for (const id of ["b-sommaire", "b-moins", "b-taille", "b-plus", "b-mode", "b-lire", "b-signet", "b-annot", "b-theme", "b-accueil"]) $(id).classList.add("cache");
+    $("titre").textContent = "Lecteur";
+    message("");
+    rendreAccueil();
+  }
+
+  function montrerLecture() {
+    $("accueil").classList.add("cache");
+    $("zone").classList.remove("cache");
+    $("pied").classList.remove("cache");
+    for (const id of ["b-sommaire", "b-moins", "b-taille", "b-plus", "b-mode", "b-lire", "b-signet", "b-annot", "b-theme", "b-accueil"]) $(id).classList.remove("cache");
+  }
+
+  // ───────────────────────── livre ─────────────────────────
+  function envoyerPosition(forcer) {
+    if (!livre || !noteEnAttente) return;
+    const maintenant = Date.now();
+    if (!forcer && maintenant - derniereNote < 800) return;
+    derniereNote = maintenant;
+    const n = noteEnAttente;
+    noteEnAttente = null;
+    go("position", livre.id, String(n.fraction), n.cfi);
+  }
+
+  function fermerLivre() {
+    envoyerPosition(true);
+    arreterLaLecture(true);
+    annots = []; selCourante = null; cacherFlottants();
+    if (vue) { try { vue.close(); } catch (e) {} vue.remove(); vue = null; }
+    livre = null;
+    $("zone").replaceChildren();
+  }
+
+  function texteDe(valeur) {
+    if (!valeur) return "";
+    if (typeof valeur === "string") return valeur;
+    return Object.values(valeur)[0] || "";
+  }
+
+  function rendreSommaire(items, parent, niveau) {
+    for (const it of items || []) {
+      parent.appendChild(el("button", { class: niveau ? "sous" : "", "data-href": it.href || "", onclick: () => vue && vue.goTo(it.href) }, [it.label || "—"]));
+      if (it.subitems && it.subitems.length) {
+        const sous = el("div", { class: "sous" }, []);
+        rendreSommaire(it.subitems, sous, niveau + 1);
+        parent.appendChild(sous);
+      }
+    }
+  }
+
+  function surRelocalisation(e) {
+    const d = e.detail;
+    const pct = Math.round((d.fraction || 0) * 100);
+    $("progres").textContent = pct + " %";
+    $("chapitre").textContent = d.tocItem ? d.tocItem.label : "";
+    for (const b of $("sommaire").querySelectorAll("button")) b.classList.toggle("ici", !!d.tocItem && b.dataset.href === d.tocItem.href);
+    noteEnAttente = { fraction: d.fraction || 0, cfi: d.cfi || "" };
+    ici = { cfi: d.cfi || "", index: d.index, range: d.range || null, libelle: (d.tocItem ? d.tocItem.label : "") + (d.tocItem ? " · " : "") + pct + " %" };
+    $("b-signet").classList.toggle("actif", annots.some((a) => a.genre === "signet" && a.cfi === ici.cfi));
+    envoyerPosition(false);
+  }
+
+  // ───────────────────────── annotations ─────────────────────────
+  // Pas de crypto.randomUUID : la page est en http (pas un contexte sûr). L'identifiant n'a pas besoin d'être secret,
+  // seulement unique ; Rust le vérifie (lettres, chiffres, - et _, 40 caractères au plus).
+  function nouvelId() { return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10); }
+
+  function cacherFlottants() { $("selection").classList.add("cache"); $("editeur").classList.add("cache"); }
+
+  function dessinerSurlignage(a) {
+    if (!vue || a.genre !== "surlignage") return;
+    Promise.resolve(vue.addAnnotation({ value: a.cfi, color: TEINTES[a.couleur] || TEINTES.jaune }))
+      .then((r) => { if (r && typeof r.index === "number") a.index = r.index; })
+      .catch(() => {});
+  }
+  function effacerSurlignage(a) { if (vue && a.genre === "surlignage") Promise.resolve(vue.deleteAnnotation({ value: a.cfi })).catch(() => {}); }
+
+  function ajouterAnnotation(genre, couleur, cfi, extrait) {
+    const a = { id: nouvelId(), genre, couleur: genre === "surlignage" ? couleur : "", cfi, extrait: extrait || "", note: "" };
+    annots.push(a);
+    go("annot-ajouter", livre.id, a.id, genre, a.couleur || "-", cfi, ...(a.extrait ? [a.extrait.slice(0, 600)] : []));
+    dessinerSurlignage(a);
+    rendreAnnotations();
+    return a;
+  }
+
+  function surligner(couleur, avecNote) {
+    if (!vue || !livre || !selCourante) return;
+    const { doc, index, range } = selCourante;
+    const cfi = vue.getCFI(index, range);
+    const extrait = range.toString().replace(/\s+/g, " ").trim();
+    const a = ajouterAnnotation("surlignage", couleur, cfi, extrait);
+    try { doc.getSelection().removeAllRanges(); } catch (e) {}
+    selCourante = null;
+    $("selection").classList.add("cache");
+    if (avecNote) ouvrirEditeur(a);
+  }
+
+  // ───────────────────────── lecture à voix haute ─────────────────────────
+  // Le moteur de voix est celui de l'application (Rust : `lecture_voix`). La page découpe le texte en phrases, en gardant
+  // pour chacune sa PLACE dans le livre (un Range), et les envoie par paquets avec quelques-uns d'avance (sans quoi chaque
+  // phrase attendrait sa synthèse : des trous). Rust rend « reçus » et « restants » ; la phrase en cours est
+  // `envoyes_total - restants`, à condition que Rust ait tout reçu (sinon la file n'est pas encore remplie, pas vidée).
+  const PHRASE_MIN = 120, PHRASE_MAX = 500, AVANCE = 3;
+  const BLOCS = "p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,dd,dt,pre,tr,section,article";
+  let lecture = null; // { doc, index, blocs: [{ texte, range }], envoyes, fait, marque }
+
+  // Le texte de [depart, fin] avec, pour chaque caractère, son nœud et son décalage : de quoi remonter d'une phrase à son Range.
+  function blocsDeLecture(doc, depart, fin) {
+    let texte = "";
+    const carte = []; // { debut (dans `texte`), noeud, decalage }
+    const marcheur = doc.createTreeWalker(depart.commonAncestorContainer.nodeType === 1 ? depart.commonAncestorContainer : doc.body, NodeFilter.SHOW_TEXT);
+    const zone = doc.createRange();
+    zone.setStart(depart.startContainer, depart.startOffset);
+    zone.setEnd(fin.endContainer, fin.endOffset);
+    let precedent = null;
+    for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) {
+      if (!zone.intersectsNode(n)) continue;
+      const de = n === zone.startContainer ? zone.startOffset : 0;
+      const a = n === zone.endContainer ? zone.endOffset : n.data.length;
+      if (a <= de) continue;
+      const bloc = n.parentElement && n.parentElement.closest(BLOCS);
+      if (precedent && bloc !== precedent && texte && !texte.endsWith("\n")) { texte += "\n"; carte.push({ debut: texte.length - 1, noeud: n, decalage: de }); }
+      precedent = bloc;
+      carte.push({ debut: texte.length, noeud: n, decalage: de });
+      texte += n.data.slice(de, a);
+    }
+    const place = (pos, fin_) => { // la position `pos` du texte → (nœud, décalage)
+      let i = carte.length - 1;
+      while (i > 0 && carte[i].debut > pos) i--;
+      const e = carte[i];
+      const dec = e.decalage + (pos - e.debut);
+      return [e.noeud, Math.max(0, Math.min(dec, e.noeud.data.length))];
+    };
+    // Coupe aux fins de phrase et de ligne ; regroupe les phrases courtes jusqu'à PHRASE_MIN, coupe celles qui dépassent PHRASE_MAX.
+    const blocs = [];
+    const re = /[^.!?…\n]+[.!?…]*["»”)]*[ \t]*|\n+/g;
+    let debut = -1, fin_ = 0, m;
+    const clore = () => {
+      if (debut < 0) return;
+      const t = texte.slice(debut, fin_);
+      if (/[\p{L}\p{N}]/u.test(t)) {
+        const r = doc.createRange();
+        const [n1, o1] = place(debut), [n2, o2] = place(Math.max(debut, fin_ - 1));
+        r.setStart(n1, o1); r.setEnd(n2, Math.min(o2 + 1, n2.data.length));
+        blocs.push({ texte: t.trim(), range: r });
+      }
+      debut = -1;
+    };
+    while ((m = re.exec(texte)) !== null) {
+      if (m[0].startsWith("\n")) { clore(); continue; }
+      if (debut < 0) debut = m.index;
+      fin_ = m.index + m[0].length;
+      if (fin_ - debut >= PHRASE_MIN) clore();
+      else if (fin_ - debut > PHRASE_MAX) clore();
+    }
+    clore();
+    return blocs;
+  }
+
+  function surlignerLaPhrase(i) {
+    if (!lecture || !vue) return;
+    if (lecture.marque) { Promise.resolve(vue.deleteAnnotation({ value: lecture.marque })).catch(() => {}); lecture.marque = null; }
+    const b = lecture.blocs[i];
+    if (!b) return;
+    const cfi = vue.getCFI(lecture.index, b.range);
+    lecture.marque = cfi;
+    Promise.resolve(vue.addAnnotation({ value: cfi, lecture: true })).catch(() => {});
+    // Le livre suit la voix : on ne tourne la page que si la phrase n'est plus à l'écran.
+    Promise.resolve(vue.goTo(cfi)).catch(() => {});
+  }
+
+  function nourrirLaLecture() {
+    if (!lecture) return;
+    while (lecture.envoyes < lecture.blocs.length && lecture.envoyes - lecture.fait < AVANCE) {
+      const i = lecture.envoyes;
+      go("lire-texte", String(i), lecture.blocs[i].texte);
+      lecture.envoyes = i + 1;
+    }
+  }
+
+  function boutonLire(actif) {
+    const b = $("b-lire");
+    b.classList.toggle("actif", actif);
+    b.title = actif ? "Arrêter la lecture à voix haute" : "Lire à voix haute à partir d'ici";
+  }
+
+  function commencerLaLecture(doc, index, depart, fin) {
+    arreterLaLecture(false);
+    const blocs = blocsDeLecture(doc, depart, fin);
+    if (!blocs.length) { message("Rien à lire ici.", true); return; }
+    lecture = { doc, index, blocs, envoyes: 0, fait: -1, marque: null };
+    boutonLire(true);
+    nourrirLaLecture();
+    surlignerLaPhrase(0);
+  }
+
+  function arreterLaLecture(silencieux) {
+    if (!lecture) return;
+    if (lecture.marque && vue) { try { vue.deleteAnnotation({ value: lecture.marque }); } catch (e) {} }
+    lecture = null;
+    boutonLire(false);
+    go("lire-stop");
+  }
+
+  function lireDepuisIci() {
+    if (lecture) { arreterLaLecture(); return; }
+    if (!vue || !ici.range) return;
+    // Le détail de `relocate` ne donne pas l'index de la section : on la retrouve par le document du Range.
+    const doc = ici.range.startContainer.ownerDocument;
+    const contenu = vue.renderer.getContents().find((c) => c.doc === doc);
+    if (!contenu) return;
+    const fin = doc.createRange();
+    fin.selectNodeContents(doc.body);
+    commencerLaLecture(doc, contenu.index, ici.range, fin);
+  }
+
+  function lireLaSelection() {
+    if (!selCourante) return;
+    const { doc, index, range } = selCourante;
+    $("selection").classList.add("cache");
+    commencerLaLecture(doc, index, range, range);
+  }
+
+  // Rust rend où en est la file : voir l'en-tête de cette section.
+  function rapportDeLecture(r) {
+    if (!lecture || r.recus !== lecture.envoyes) return;
+    const fait = lecture.envoyes - r.restants; // phrases entièrement lues
+    if (fait !== lecture.fait) {
+      lecture.fait = fait;
+      if (fait >= lecture.blocs.length) { arreterLaLecture(true); return; }
+      surlignerLaPhrase(fait);
+    }
+    nourrirLaLecture();
+  }
+
+  // La recherche sur le web : l'adresse est construite par RUST (jamais reçue de la page), on ne donne que le moteur et le texte.
+  function chercherSurLeWeb(texte) {
+    const t = NDRecherche.nettoyer(texte);
+    if (t) go("chercher", state.reglages.moteur || NDRecherche.DEFAUT, t);
+  }
+  function moteurSuivant() {
+    const liste = NDRecherche.MOTEURS.map((m) => m.id);
+    const actuel = NDRecherche.moteur(state.reglages.moteur).id;
+    envoyerReglages({ moteur: liste[(liste.indexOf(actuel) + 1) % liste.length] });
+  }
+
+  function copierSelection() {
+    if (!selCourante) return;
+    const texte = selCourante.range.toString();
+    const ta = el("textarea", {}, []);
+    ta.value = texte; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+    $("selection").classList.add("cache");
+  }
+
+  function surChangementDeSelection(doc, index) {
+    const sel = doc.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      selCourante = null;
+      $("selection").classList.add("cache");
+      return;
+    }
+    selCourante = { doc, index, range: sel.getRangeAt(0).cloneRange() };
+    $("editeur").classList.add("cache");
+    $("selection").classList.remove("cache");
+  }
+
+  function annotationDeCfi(cfi) { return annots.find((a) => a.cfi === cfi && a.genre === "surlignage"); }
+
+  function ouvrirEditeur(a) {
+    const ed = $("editeur");
+    $("selection").classList.add("cache");
+    const note = el("textarea", { placeholder: "Une note…" }, []);
+    note.value = a.note || "";
+    const pastilles = COULEURS_ANNOT.map((c) => el("button", {
+      class: "pastille " + c + (a.couleur === c ? " choisie" : ""), title: c,
+      onclick: () => { a.couleur = c; go("annot-modifier", livre.id, a.id, c, a.note || ""); effacerSurlignage(a); dessinerSurlignage(a); ouvrirEditeur(a); rendreAnnotations(); },
+    }, []));
+    const enregistrer = () => { a.note = note.value.slice(0, 2000); go("annot-modifier", livre.id, a.id, a.couleur, a.note); ed.classList.add("cache"); rendreAnnotations(); };
+    ed.replaceChildren(
+      el("div", { class: "extrait" }, [a.extrait || ""]),
+      note,
+      el("div", { class: "ligne" }, pastilles.concat([
+        el("span", { class: "pousse" }, []),
+        el("button", { class: "discret", title: "Rechercher ce texte sur le web", onclick: () => chercherSurLeWeb(a.extrait) }, [el("span", { class: "ico ico-globe" }, [])]),
+        el("button", { class: "discret", title: "Supprimer ce surlignage", onclick: () => supprimerAnnotation(a) }, [el("span", { class: "ico ico-trash" }, [])]),
+        el("button", { class: "principal", onclick: enregistrer }, ["OK"]),
+      ])),
+    );
+    ed.classList.remove("cache");
+    note.focus();
+  }
+
+  function supprimerAnnotation(a) {
+    effacerSurlignage(a);
+    annots = annots.filter((x) => x !== a);
+    go("annot-supprimer", livre.id, a.id);
+    $("editeur").classList.add("cache");
+    rendreAnnotations();
+  }
+
+  function basculerSignet() {
+    if (!vue || !livre || !ici.cfi) return;
+    const existant = annots.find((a) => a.genre === "signet" && a.cfi === ici.cfi);
+    if (existant) supprimerAnnotation(existant);
+    else ajouterAnnotation("signet", "", ici.cfi, ici.libelle);
+  }
+
+  function rendreAnnotations() {
+    const panneau = $("annotations");
+    const signets = annots.filter((a) => a.genre === "signet");
+    const surlignages = annots.filter((a) => a.genre === "surlignage");
+    const ligne = (a) => el("div", { class: "annot", onclick: () => vue && vue.goTo(a.cfi) }, [
+      a.genre === "signet" ? el("span", { class: "ico ico-push-pin-fill" }, []) : el("span", { class: "pastille " + (a.couleur || "jaune") }, []),
+      el("div", { class: "corps" }, [
+        el("div", { class: "extrait" }, [a.extrait || (a.genre === "signet" ? "Signet" : "—")]),
+        a.note ? el("div", { class: "note" }, [a.note]) : null,
+      ].filter(Boolean)),
+      a.genre === "surlignage" ? el("button", { class: "discret", title: "Modifier", onclick: (e) => { e.stopPropagation(); ouvrirEditeur(a); } }, [el("span", { class: "ico ico-pencil-simple" }, [])]) : null,
+      el("button", { class: "discret", title: "Supprimer", onclick: (e) => { e.stopPropagation(); supprimerAnnotation(a); } }, [el("span", { class: "ico ico-x" }, [])]),
+    ].filter(Boolean));
+    panneau.replaceChildren(
+      el("h2", {}, ["Signets"]),
+      ...(signets.length ? signets.map(ligne) : [el("div", { class: "vide" }, ["Aucun signet."])]),
+      el("h2", {}, ["Surlignages"]),
+      ...(surlignages.length ? surlignages.map(ligne) : [el("div", { class: "vide" }, ["Sélectionnez du texte pour le surligner."])]),
+    );
+  }
+
+  function touches(doc) {
+    doc.addEventListener("keydown", surTouche);
+  }
+  function surTouche(e) {
+    if (!vue) return;
+    if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); vue.next(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); vue.prev(); }
+  }
+
+  async function ouvrirLivre(d) {
+    try {
+      fermerLivre();
+      montrerLecture();
+      $("sommaire").classList.add("cache");
+      $("annotations").classList.add("cache");
+      $("titre").textContent = d.nom;
+      message("Ouverture…");
+      await import(BASE + "lecteur/foliate/view.js");
+      const reponse = await fetch(d.url);
+      if (!reponse.ok) throw new Error("Le fichier n'a pas pu être lu.");
+      const fichier = new File([await reponse.blob()], d.nom);
+      const v = document.createElement("foliate-view");
+      $("zone").appendChild(v);
+      vue = v;
+      livre = { id: d.id, nom: d.nom };
+      v.addEventListener("relocate", surRelocalisation);
+      annots = (d.annotations || []).map((a) => Object.assign({}, a));
+      const { Overlayer } = await import(BASE + "lecteur/foliate/overlayer.js");
+      v.addEventListener("load", (e) => {
+        touches(e.detail.doc);
+        const doc = e.detail.doc, index = e.detail.index;
+        doc.addEventListener("selectionchange", () => surChangementDeSelection(doc, index));
+      });
+      v.addEventListener("create-overlay", (e) => {
+        for (const a of annots) if (a.genre === "surlignage" && (a.index === undefined || a.index === e.detail.index)) dessinerSurlignage(a);
+      });
+      v.addEventListener("draw-annotation", (e) => {
+        if (e.detail.annotation.lecture) { e.detail.draw(Overlayer.highlight, { color: "#4fc3f7" }); return; }
+        const a = annotationDeCfi(e.detail.annotation.value);
+        e.detail.draw(Overlayer.highlight, { color: e.detail.annotation.color || TEINTES[a && a.couleur] || TEINTES.jaune });
+      });
+      v.addEventListener("show-annotation", (e) => { const a = annotationDeCfi(e.detail.value); if (a) ouvrirEditeur(a); });
+      // Un lien vers l'extérieur n'ouvre rien tout seul (aucune navigation hors du lecteur).
+      v.addEventListener("external-link", (e) => e.preventDefault());
+      await v.open(fichier);
+      appliquerReglages();
+      const titre = texteDe(v.book.metadata && v.book.metadata.title);
+      if (titre) $("titre").textContent = titre;
+      const sommaire = $("sommaire");
+      sommaire.replaceChildren();
+      rendreSommaire(v.book.toc, sommaire, 0);
+      $("b-sommaire").disabled = !(v.book.toc && v.book.toc.length);
+      await v.init({ lastLocation: d.position || null });
+      rendreAnnotations();
+      message("");
+    } catch (erreur) {
+      fermerLivre();
+      montrerAccueil();
+      message(String((erreur && erreur.message) || erreur), true);
+    }
+  }
+
+  // ───────────────────────── câblage ─────────────────────────
+  $("b-ouvrir").addEventListener("click", () => go("ouvrir"));
+  $("b-fermer").addEventListener("click", () => { envoyerPosition(true); go("close"); });
+  $("b-accueil").addEventListener("click", montrerAccueil);
+  $("b-sommaire").addEventListener("click", () => { $("annotations").classList.add("cache"); $("sommaire").classList.toggle("cache"); });
+  $("b-annot").addEventListener("click", () => { $("sommaire").classList.add("cache"); rendreAnnotations(); $("annotations").classList.toggle("cache"); });
+  $("b-signet").addEventListener("click", basculerSignet);
+  $("b-copier").addEventListener("click", copierSelection);
+  $("b-lire").addEventListener("click", lireDepuisIci);
+  $("b-lire-selection").addEventListener("click", lireLaSelection);
+  $("b-chercher").addEventListener("click", () => { if (selCourante) chercherSurLeWeb(selCourante.range.toString()); $("selection").classList.add("cache"); });
+  $("b-moteur").addEventListener("click", moteurSuivant);
+  $("b-sync").addEventListener("click", () => go("sync-basculer"));
+  $("b-surligner-note").addEventListener("click", () => surligner("jaune", true));
+  for (const b of $("selection").querySelectorAll("[data-couleur]")) b.addEventListener("click", () => surligner(b.dataset.couleur, false));
+  // Cliquer la barre ne doit pas déplacer le focus (le texte sélectionné resterait choisi, mais autant ne rien risquer).
+  $("selection").addEventListener("mousedown", (e) => e.preventDefault());
+  $("b-prec").addEventListener("click", () => vue && vue.prev());
+  $("b-suiv").addEventListener("click", () => vue && vue.next());
+  $("b-moins").addEventListener("click", () => envoyerReglages({ taille: state.reglages.taille - 10 }));
+  $("b-plus").addEventListener("click", () => envoyerReglages({ taille: state.reglages.taille + 10 }));
+  $("b-taille").addEventListener("click", () => envoyerReglages({ taille: 100 }));
+  $("b-mode").addEventListener("click", () => envoyerReglages({ defilement: !state.reglages.defilement }));
+  $("b-theme").addEventListener("click", () => envoyerReglages({ theme: THEMES[(THEMES.indexOf(state.reglages.theme) + 1) % THEMES.length] }));
+  window.addEventListener("keydown", surTouche);
+  window.addEventListener("pagehide", () => envoyerPosition(true));
+
+  window.lecteur = {
+    info: (texte) => message(texte, false),
+    ouvrir: ouvrirLivre,
+    erreur: (texte) => { arreterLaLecture(true); message(texte, true); },
+    lecture: rapportDeLecture,
+  };
+
+  window.setState = function (next) {
+    const json = JSON.stringify(next);
+    if (json === dernierEtatJson) return;
+    state = next;
+    document.documentElement.style.setProperty("--text-scale", state.contentScale || 1);
+    appliquerReglages();
+    if (!vue) rendreAccueil();
+    // Marqué EN DERNIER — voir `calendar_applet.html`, même garde.
+    dernierEtatJson = json;
+  };
+
+  rendreAccueil();
+  go("ready");
+</script>
+</body>
+</html>
