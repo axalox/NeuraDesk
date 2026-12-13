@@ -45,6 +45,17 @@ pub fn fnv1a32(octets: &[u8]) -> u32 {
     octets.iter().fold(0x811c_9dc5u32, |h, &o| (h ^ o as u32).wrapping_mul(0x0100_0193))
 }
 
+/// `"text/html; charset=utf-8"` -> (`"text/html"`, `Some("utf-8")`) : CEF veut le type et le jeu de caractères SÉPARÉS.
+fn separer_le_type(mime: &str) -> (&str, Option<&str>) {
+    match mime.split_once(';') {
+        None => (mime.trim(), None),
+        Some((type_seul, reste)) => {
+            let jeu = reste.trim().strip_prefix("charset=").map(str::trim).filter(|j| !j.is_empty());
+            (type_seul.trim(), jeu)
+        }
+    }
+}
+
 fn deposer(route: &str, corps: Vec<u8>) {
     let mut boite = BOITE.lock().unwrap_or_else(|e| e.into_inner());
     boite.retain(|(r, _)| r != route);
@@ -265,7 +276,13 @@ wrap_resource_handler! {
             let reponse = self.reponse.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(response) = response {
                 response.set_status(reponse.statut);
-                response.set_mime_type(Some(&CefString::from(reponse.mime.unwrap_or("application/json"))));
+                // ⛔ CEF veut le type SEUL (`text/html`) ; un `; charset=utf-8` collé dedans n'est pas reconnu comme du HTML et
+                // la page s'affiche en TEXTE BRUT. Le jeu de caractères a son propre champ.
+                let (type_seul, jeu) = separer_le_type(reponse.mime.unwrap_or("application/json"));
+                response.set_mime_type(Some(&CefString::from(type_seul)));
+                if let Some(jeu) = jeu {
+                    response.set_charset(Some(&CefString::from(jeu)));
+                }
                 let mut entetes = CefStringMultimap::new();
                 entetes.append("Access-Control-Allow-Origin", "*");
                 entetes.append("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -354,6 +371,14 @@ pub const SONDE_JS: &str = include_str!("../../assets/popups/sonde_canal.js");
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_jeu_de_caracteres_n_est_pas_colle_au_type() {
+        assert_eq!(separer_le_type("text/html; charset=utf-8"), ("text/html", Some("utf-8")));
+        assert_eq!(separer_le_type("text/javascript"), ("text/javascript", None));
+        assert_eq!(separer_le_type("application/json"), ("application/json", None));
+        assert_eq!(separer_le_type("text/html;charset= UTF-8 "), ("text/html", Some("UTF-8")));
+    }
 
     #[test]
     fn fnv1a32_suit_les_vecteurs_de_reference() {
