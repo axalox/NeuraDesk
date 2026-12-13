@@ -10,7 +10,8 @@
   le moteur vient de `…/lecteur/foliate/…` et le livre de `…/fichier/<n>`.
 
   ÉTAT REÇU (window.setState) :
-    { reglages: { taille, defilement, theme }, sync: { actif, compte, en_cours, derniere_reussite, erreur, limite }, livres: [{ id, nom, chemin, position, fraction, luMs }], contentScale }
+    { reglages: { taille, defilement, theme }, sync: { actif, compte, en_cours, derniere_reussite, erreur, limite }, livres: [{ id, nom, chemin, position, fraction, luMs, dossier }], dossiers: [{ id, nom, parent }], contentScale }
+    (les dossiers de rangement sont LOCAUX : ils ne voyagent pas avec la synchro ; un parent précède ses enfants)
   APPELS DE RUST (window.lecteur) : ouvrir({ url, id, nom, position }), erreur(message)
 
   ⚠️ **PAS DE <select>** : il ne s'ouvre jamais dans une page CEF rendue hors écran — des boutons.
@@ -96,6 +97,16 @@
   .livre .texte { flex: 1; min-width: 0; }
   .livre .nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .livre .detail { font-size: 12px; opacity: calc(.65 * max(1, var(--popup-alpha, 1))); }
+  #accueil .fil { display: flex; align-items: center; gap: 4px; margin: 8px 0 4px; flex-wrap: wrap; }
+  #accueil .fil .sep { opacity: .5; }
+  #accueil .fil .pousse { flex: 1; }
+  #accueil .saisie { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  #accueil .saisie input { flex: 1; min-width: 0; padding: 6px 8px; color: inherit; font: inherit; border-radius: var(--nd-rayon-controle);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .25); }
+  #accueil .saisie input:focus { outline: none; border-color: rgb(var(--popup-accent-solid-rgb)); }
+  .livre.dossier .ouvrir { cursor: pointer; }
+  .livre.choix.courant { outline: 1px solid rgb(var(--popup-accent-solid-rgb)); }
+  .livre.confirmation { outline: 1px solid rgb(255, 130, 120); }
   .livre .barre { height: 3px; margin-top: 4px; background: rgba(var(--popup-fg-rgb, 255, 255, 255), .15); }
   .livre .barre > div { height: 100%; background: rgb(var(--popup-accent-solid-rgb)); }
   .vide { opacity: calc(.55 * max(1, var(--popup-alpha, 1))); font-style: italic; padding: 8px 0; }
@@ -241,33 +252,146 @@
     return s.derniere_reussite ? "Synchronisé à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Synchronisation activée.";
   }
 
+  // ── dossiers de rangement (locaux : ils ne voyagent pas avec la synchro) ──
+  // L'état de l'écran d'accueil vit ICI (Rust ne connaît que la liste) ; `setState` redessine sans le perdre.
+  let dossierCourant = null; // l'identifiant du dossier ouvert (null : la racine)
+  let saisie = null;         // { id: null|<dossier à renommer>, valeur } : le champ de nom
+  let rangement = null;      // l'identifiant du livre dont on choisit le dossier
+  let confirmation = null;   // l'identifiant du livre dont on confirme la suppression
+  const listeDossiers = () => state.dossiers || [];
+  const dossierDe = (id) => listeDossiers().find((d) => d.id === id) || null;
+  function filDuDossier(id) {
+    const fil = [];
+    for (let d = dossierDe(id); d && fil.length < 16; d = d.parent ? dossierDe(d.parent) : null) fil.unshift(d);
+    return fil;
+  }
+  const profondeur = (id) => filDuDossier(id).length;
+  function dansLeDossier(livre, id) { // le livre est-il dans `id` ou l'un de ses sous-dossiers ?
+    for (let d = livre.dossier ? dossierDe(livre.dossier) : null, n = 0; d && n < 16; d = d.parent ? dossierDe(d.parent) : null, n++) if (d.id === id) return true;
+    return false;
+  }
+
+  function icone(nom) { return el("span", { class: "ico ico-" + nom }, []); }
+
+  function ligneSaisie() {
+    const entree = el("input", { type: "text", maxlength: "80", placeholder: saisie.id ? "Nouveau nom" : "Nom du dossier", value: saisie.valeur || "" }, []);
+    entree.addEventListener("input", () => { saisie.valeur = entree.value; });
+    const valider = () => {
+      const nom = (entree.value || "").trim();
+      if (!nom) return;
+      if (saisie.id) go("dossier-renommer", saisie.id, nom); else go("dossier-creer", dossierCourant || "-", nom);
+      saisie = null;
+      rendreAccueil();
+    };
+    entree.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") valider();
+      else if (e.key === "Escape") { saisie = null; rendreAccueil(); }
+    });
+    setTimeout(() => entree.focus(), 0);
+    return el("div", { class: "saisie" }, [
+      entree,
+      el("button", { class: "principal", onclick: valider }, [saisie.id ? "Renommer" : "Créer"]),
+      el("button", { class: "discret", onclick: () => { saisie = null; rendreAccueil(); } }, ["Annuler"]),
+    ]);
+  }
+
+  // Le choix du dossier où ranger un livre : la racine, puis tous les dossiers (en retrait selon leur profondeur).
+  function rendreRangement(accueil, livre) {
+    accueil.appendChild(el("h2", {}, ["Ranger dans :"]));
+    accueil.appendChild(el("div", { class: "nom" }, [livre.nom || "(sans titre)"]));
+    const choix = (libelle, id, retrait) => el("div", { class: "livre choix" + ((livre.dossier || null) === id ? " courant" : ""), style: "margin-left:" + retrait * 18 + "px" }, [
+      icone(id ? "folder" : "folder-open"),
+      el("div", { class: "texte" }, [el("div", { class: "nom" }, [libelle])]),
+      el("button", { class: "discret", onclick: () => { rangement = null; go("livre-ranger", livre.id, id || "-"); } }, [(livre.dossier || null) === id ? "Ici" : "Ranger ici"]),
+    ]);
+    accueil.appendChild(choix("Livres (à la racine)", null, 0));
+    const enfants = (parent, niveau) => listeDossiers().filter((d) => (d.parent || null) === parent).forEach((d) => {
+      accueil.appendChild(choix(d.nom, d.id, niveau));
+      enfants(d.id, niveau + 1);
+    });
+    enfants(null, 1);
+    accueil.appendChild(el("button", { class: "discret", onclick: () => { rangement = null; rendreAccueil(); } }, ["Annuler"]));
+  }
+
+  function ligneDeDossier(d) {
+    const contenu = state.livres.filter((l) => dansLeDossier(l, d.id)).length;
+    return el("div", { class: "livre dossier" }, [
+      icone("folder"),
+      el("div", { class: "texte ouvrir", onclick: () => { dossierCourant = d.id; rendreAccueil(); } }, [
+        el("div", { class: "nom" }, [d.nom]),
+        el("div", { class: "detail" }, [contenu > 1 ? contenu + " livres" : contenu + " livre"]),
+      ]),
+      el("button", { class: "discret", title: "Renommer le dossier", onclick: () => { saisie = { id: d.id, valeur: d.nom }; rendreAccueil(); } }, [icone("pencil-simple")]),
+      el("button", { class: "discret", title: "Supprimer le dossier (les livres et sous-dossiers remontent d'un niveau, rien n'est effacé)", onclick: () => go("dossier-supprimer", d.id) }, [icone("x")]),
+    ]);
+  }
+
+  function ligneDeLivre(l, s) {
+    const pct = Math.round((l.fraction || 0) * 100);
+    if (confirmation === l.id) {
+      return el("div", { class: "livre confirmation" }, [
+        el("div", { class: "texte" }, [
+          el("div", { class: "nom" }, [l.nom || "(sans titre)"]),
+          el("div", { class: "detail" }, ["Mettre le fichier de ce livre à la corbeille ? Il disparaît de l'ordinateur (récupérable dans la corbeille)."]),
+          el("div", { class: "detail" }, [l.chemin || ""]),
+        ]),
+        el("button", { class: "principal", onclick: () => { confirmation = null; go("livre-supprimer", l.id); } }, ["Oui, à la corbeille"]),
+        el("button", { class: "discret", onclick: () => { confirmation = null; rendreAccueil(); } }, ["Annuler"]),
+      ]);
+    }
+    return el("div", { class: "livre" }, [
+      el("div", { class: "texte" }, [
+        el("div", { class: "nom" }, [l.nom || "(sans titre)"]),
+        el("div", { class: "detail" }, [l.chemin ? pct + " % lu · " + l.chemin : "Pas sur ce PC"]),
+        el("div", { class: "barre" }, [el("div", { style: "width:" + pct + "%" })]),
+      ]),
+      el("button", Object.assign({ class: "principal", onclick: () => go("ouvrir-livre", l.id) }, l.chemin ? {} : { disabled: "disabled" }), [pct > 0 ? "Reprendre" : "Lire"]),
+      s.actif && s.compte ? el("button", Object.assign({ class: "discret",
+        title: l.chemin ? "Envoyer le fichier de ce livre au serveur" : "Télécharger ce livre depuis le serveur",
+        onclick: () => (l.chemin ? go("fichier-envoyer", l.id) : go("fichier-telecharger", l.id)) }, s.transfert ? { disabled: "disabled" } : {}),
+        [icone(l.chemin ? "upload-simple" : "download-simple")]) : null,
+      el("button", { class: "discret", title: "Ranger dans un dossier", onclick: () => { rangement = l.id; rendreAccueil(); } }, [icone("folder-open")]),
+      l.chemin ? el("button", { class: "discret", title: "Supprimer de l'ordinateur (corbeille)", onclick: () => { confirmation = l.id; rendreAccueil(); } }, [icone("trash")]) : null,
+      el("button", { class: "discret", title: "Retirer de la liste (le fichier reste)", onclick: () => go("oublier", l.id) }, [icone("x")]),
+    ].filter(Boolean));
+  }
+
   function rendreAccueil() {
     const accueil = $("accueil");
     const s = state.sync || {};
     $("b-sync").style.opacity = s.actif ? "1" : "";
     $("b-sync").title = s.actif ? "Synchronisation activée (cliquer pour la couper)" : "Synchroniser avec le serveur";
-    accueil.replaceChildren(el("h2", {}, ["Lus récemment"]), el("div", { class: "detail", id: "etat-sync" }, [phraseSync()]));
+    if (dossierCourant && !dossierDe(dossierCourant)) dossierCourant = null; // supprimé entre-temps
+    if (rangement && !state.livres.some((l) => l.id === rangement)) rangement = null;
+    if (confirmation && !state.livres.some((l) => l.id === confirmation)) confirmation = null;
+    accueil.replaceChildren();
+    if (rangement) {
+      rendreRangement(accueil, state.livres.find((l) => l.id === rangement));
+      return;
+    }
+    accueil.appendChild(el("div", { class: "detail", id: "etat-sync" }, [phraseSync()]));
     if (s.actif && s.compte) accueil.appendChild(el("button", { class: "discret", onclick: () => go("sync-maintenant") }, ["Synchroniser maintenant"]));
-    if (!state.livres.length) {
+    // Le fil d'Ariane : Livres › Romans › Policiers.
+    const fil = el("div", { class: "fil" }, []);
+    fil.appendChild(el("button", { class: "discret", onclick: () => { dossierCourant = null; rendreAccueil(); } }, ["Livres"]));
+    for (const d of filDuDossier(dossierCourant)) {
+      fil.appendChild(el("span", { class: "sep" }, ["›"]));
+      fil.appendChild(el("button", { class: "discret", onclick: () => { dossierCourant = d.id; rendreAccueil(); } }, [d.nom]));
+    }
+    fil.appendChild(el("span", { class: "pousse" }, []));
+    fil.appendChild(el("button", { class: "discret", title: "Créer un dossier ici", onclick: () => { saisie = { id: null, valeur: "" }; rendreAccueil(); } }, [icone("folder"), " Nouveau dossier"]));
+    accueil.appendChild(fil);
+    if (saisie) accueil.appendChild(ligneSaisie());
+    const sousDossiers = listeDossiers().filter((d) => (d.parent || null) === dossierCourant);
+    const livres = state.livres.filter((l) => (l.dossier || null) === dossierCourant);
+    accueil.appendChild(el("h2", {}, [dossierCourant ? "Dans ce dossier" : "Lus récemment"]));
+    if (!state.livres.length && !listeDossiers().length) {
       accueil.appendChild(el("div", { class: "vide" }, ["Aucun livre. « Ouvrir… » choisit un fichier : EPUB, MOBI, AZW3, FB2, CBZ ou PDF."]));
       return;
     }
-    for (const l of state.livres) {
-      const pct = Math.round((l.fraction || 0) * 100);
-      accueil.appendChild(el("div", { class: "livre" }, [
-        el("div", { class: "texte" }, [
-          el("div", { class: "nom" }, [l.nom || "(sans titre)"]),
-          el("div", { class: "detail" }, [l.chemin ? pct + " % lu · " + l.chemin : "Pas sur ce PC"]),
-          el("div", { class: "barre" }, [el("div", { style: "width:" + pct + "%" })]),
-        ]),
-        el("button", Object.assign({ class: "principal", onclick: () => go("ouvrir-livre", l.id) }, l.chemin ? {} : { disabled: "disabled" }), [pct > 0 ? "Reprendre" : "Lire"]),
-        s.actif && s.compte ? el("button", Object.assign({ class: "discret",
-          title: l.chemin ? "Envoyer le fichier de ce livre au serveur" : "Télécharger ce livre depuis le serveur",
-          onclick: () => (l.chemin ? go("fichier-envoyer", l.id) : go("fichier-telecharger", l.id)) }, s.transfert ? { disabled: "disabled" } : {}),
-          [el("span", { class: "ico " + (l.chemin ? "ico-upload-simple" : "ico-download-simple") }, [])]) : null,
-        el("button", { class: "discret", title: "Retirer de la liste (le fichier reste)", onclick: () => go("oublier", l.id) }, [el("span", { class: "ico ico-x" }, [])]),
-      ].filter(Boolean)));
-    }
+    sousDossiers.forEach((d) => accueil.appendChild(ligneDeDossier(d)));
+    livres.forEach((l) => accueil.appendChild(ligneDeLivre(l, s)));
+    if (!sousDossiers.length && !livres.length) accueil.appendChild(el("div", { class: "vide" }, ["Ce dossier est vide. Rangez-y un livre avec le bouton dossier de sa ligne."]));
   }
 
   function montrerAccueil() {

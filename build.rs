@@ -129,6 +129,30 @@ fn copy_popup_assets() {
             }
         }
     }
+    // ⛔ **LE MOTEUR DE LECTURE VIT DANS UN SOUS-DOSSIER** (`lecteur/` : foliate-js, pdf.js, 210 fichiers) que le filtre ci-dessus,
+    // à plat, ne voyait pas : l'applet Lecteur affichait « Failed to fetch dynamically imported module … view.js » (2026-12-13,
+    // et le harnais ne l'avait pas vu : aucun livre n'y était ouvert). Troisième oubli de ce filtre : ici, PAS de filtre.
+    copier_arbre(&src.join("lecteur"), &dst.join("lecteur"));
+}
+
+/// Copie récursive, sans filtre d'extension (voir `copy_popup_assets`). Un dossier source absent est simplement sauté.
+fn copier_arbre(src: &std::path::Path, dst: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    if let Err(err) = std::fs::create_dir_all(dst) {
+        eprintln!("cargo:warning=échec création {}: {err}", dst.display());
+        return;
+    }
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let cible = dst.join(entry.file_name());
+        if path.is_dir() {
+            copier_arbre(&path, &cible);
+        } else if let Err(err) = std::fs::copy(&path, &cible) {
+            eprintln!("cargo:warning=échec copie {}: {err}", path.display());
+        }
+    }
 }
 
 /// Copie `son/` à côté de l'exe — les sons que l'alarme de note peut jouer (voir

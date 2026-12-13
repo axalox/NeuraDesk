@@ -7906,11 +7906,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &gfx,
                     std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
                 ),
-                Some("lecteur") => crate::win32::cef_lecteur::toggle(
-                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
-                    &gfx,
-                    std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
-                ),
+                Some("lecteur") => {
+                    crate::win32::cef_lecteur::toggle(
+                        dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                        &gfx,
+                        std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
+                    );
+                }
                 Some("terminal") => crate::win32::cef_terminal::toggle(
                     dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                     &gfx,
@@ -8390,6 +8392,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // le journal. `NEURADESK_DEBUG_CLICK` n'est pas lu ici (aucune coordonnée : on
         // appelle `aller_au_voisin`, le geste du clic sur `‹`/`›` et de `Ctrl`+`←`/`→`).
         // `NEURADESK_DEBUG_BOUTON=gauche` demande le précédent, sinon le suivant.
+        // Harnais : ouvre CE livre, une fois la page du Lecteur chargée (un ordre envoyé plus tôt se perd). Le moteur de lecture se
+        // charge alors dans CEF — ce que la capture de l'accueil ne prouve pas.
+        if debug_capture.open.as_deref() == Some("lecteur") && debug_frame == debug_capture.open_frame + 300 {
+            if let Some(livre) = std::env::var_os("NEURADESK_DEBUG_LIVRE") {
+                crate::win32::cef_lecteur::debug_ouvrir(std::path::PathBuf::from(livre));
+            }
+        }
         if debug_capture.active()
             && debug_capture.open.as_deref() == Some("lecteur")
             && debug_frame == debug_capture.click_frame.unwrap_or(debug_capture.open_frame + 900)

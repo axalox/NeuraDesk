@@ -4876,3 +4876,17 @@ Livre inconnu.	Unknown book.
 Ce livre est déjà sur ce PC.	This book is already on this PC.
 Envoi du livre au serveur en cours…	Sending the book to the server…
 Téléchargement du livre en cours…	Downloading the book…
+Nouveau nom	New name
+Dans ce dossier	In this folder
+Ce dossier est vide. Rangez-y un livre avec le bouton dossier de sa ligne.	This folder is empty. Put a book in it with the folder button on its row.
+Ranger ici	Put here
+Ici	Here
+Livres (à la racine)	Books (top level)
+Ranger dans un dossier	Put in a folder
+Créer un dossier ici	Create a folder here
+Supprimer le dossier (les livres et sous-dossiers remontent d'un niveau, rien n'est effacé)	Delete folder (its books and subfolders move up one level, nothing is erased)
+Supprimer de l'ordinateur (corbeille)	Delete from this computer (recycle bin)
+Oui, à la corbeille	Yes, move to the recycle bin
+Mettre le fichier de ce livre à la corbeille ? Il disparaît de l'ordinateur (récupérable dans la corbeille).	Move this book's file to the recycle bin? It disappears from the computer (recoverable from the recycle bin).
+{} livre	{} book
+{} livres	{} books

@@ -18,6 +18,11 @@ use sha2::{Digest, Sha256};
 pub const LIVRES_MAX: usize = 200;
 const CFI_MAX: usize = 2048;
 const NOM_MAX: usize = 300;
+/// Les dossiers de rangement (LOCAUX : ils ne voyagent pas avec la synchro, qui ne connaît que les livres et leurs annotations).
+pub const DOSSIERS_MAX: usize = 200;
+/// Profondeur maximale (un dossier à la racine = 1).
+pub const PROFONDEUR_MAX: usize = 8;
+const NOM_DOSSIER_MAX: usize = 80;
 
 pub const THEMES: [&str; 4] = ["auto", "clair", "sepia", "sombre"];
 
@@ -91,6 +96,17 @@ pub struct Livre {
     pub fraction: f64,
     /// Dernière lecture, en millisecondes depuis 1970.
     pub lu_ms: u64,
+    /// Le dossier de rangement (`Dossier::id`) — `None` : à la racine. LOCAL : ne voyage pas avec la synchro.
+    pub dossier: Option<String>,
+}
+
+/// Un dossier pour trier les livres. ⭐ **UN PARENT PRÉCÈDE TOUJOURS SES ENFANTS dans la liste** : aucun cycle n'est possible, et
+/// c'est ce que `depuis_json` rétablit sur un fichier abîmé.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dossier {
+    pub id: String,
+    pub nom: String,
+    pub parent: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -98,6 +114,8 @@ pub struct Etat {
     pub reglages: Reglages,
     /// Du plus récemment lu au plus ancien.
     pub livres: Vec<Livre>,
+    /// Les dossiers, un parent avant ses enfants.
+    pub dossiers: Vec<Dossier>,
 }
 
 /// Une empreinte valide : 64 signes hexadécimaux minuscules.
@@ -139,10 +157,12 @@ impl Etat {
         let livre = Livre {
             id: id.to_string(),
             nom: if nom.is_empty() { ancien.as_ref().map(|a| a.nom.clone()).unwrap_or_default() } else { nom },
-            chemin: chemin.map(str::to_string).or_else(|| ancien.and_then(|a| a.chemin)),
+            chemin: chemin.map(str::to_string).or_else(|| ancien.as_ref().and_then(|a| a.chemin.clone())),
             position: sans_controle(position, CFI_MAX),
             fraction: if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 },
             lu_ms,
+            // Relire un livre ne le sort pas de son dossier.
+            dossier: ancien.as_ref().and_then(|a| a.dossier.clone()),
         };
         self.livres.insert(0, livre);
         self.livres.truncate(LIVRES_MAX);
@@ -170,12 +190,92 @@ impl Etat {
         self.livres.retain(|l| l.id != id);
     }
 
+    /// Combien de dossiers d'ancêtres un dossier a (lui compris) : 1 pour un dossier de la racine. `None` si l'identifiant est inconnu.
+    pub fn profondeur(&self, id: &str) -> Option<usize> {
+        let mut profondeur = 0;
+        let mut courant = Some(id);
+        while let Some(c) = courant {
+            let d = self.dossiers.iter().find(|d| d.id == c)?;
+            profondeur += 1;
+            if profondeur > DOSSIERS_MAX {
+                return None;
+            }
+            courant = d.parent.as_deref();
+        }
+        Some(profondeur)
+    }
+
+    /// Crée un dossier (sous `parent`, ou à la racine) ; rend son identifiant. `None` : nom vide, parent inconnu, trop profond, trop
+    /// de dossiers, ou un dossier du même nom existe déjà au même endroit.
+    pub fn creer_dossier(&mut self, parent: Option<&str>, nom: &str) -> Option<String> {
+        let nom = sans_controle(nom, NOM_DOSSIER_MAX).trim().to_string();
+        if nom.is_empty() || self.dossiers.len() >= DOSSIERS_MAX {
+            return None;
+        }
+        if let Some(p) = parent {
+            if self.profondeur(p)? >= PROFONDEUR_MAX {
+                return None;
+            }
+        }
+        if self.dossiers.iter().any(|d| d.parent.as_deref() == parent && d.nom.to_lowercase() == nom.to_lowercase()) {
+            return None;
+        }
+        let numero = self.dossiers.iter().filter_map(|d| d.id.strip_prefix('d')?.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+        let id = format!("d{numero}");
+        self.dossiers.push(Dossier { id: id.clone(), nom, parent: parent.map(str::to_string) });
+        Some(id)
+    }
+
+    /// Renomme un dossier ; `false` si inconnu, nom vide, ou déjà pris au même endroit.
+    pub fn renommer_dossier(&mut self, id: &str, nom: &str) -> bool {
+        let nom = sans_controle(nom, NOM_DOSSIER_MAX).trim().to_string();
+        let Some(parent) = self.dossiers.iter().find(|d| d.id == id).map(|d| d.parent.clone()) else { return false };
+        if nom.is_empty() || self.dossiers.iter().any(|d| d.id != id && d.parent == parent && d.nom.to_lowercase() == nom.to_lowercase()) {
+            return false;
+        }
+        match self.dossiers.iter_mut().find(|d| d.id == id) {
+            Some(d) => {
+                d.nom = nom;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Supprime un dossier SANS rien perdre : ses sous-dossiers et ses livres montent d'un cran (chez son parent). `false` si inconnu.
+    pub fn supprimer_dossier(&mut self, id: &str) -> bool {
+        let Some(parent) = self.dossiers.iter().find(|d| d.id == id).map(|d| d.parent.clone()) else { return false };
+        self.dossiers.retain(|d| d.id != id);
+        for d in self.dossiers.iter_mut().filter(|d| d.parent.as_deref() == Some(id)) {
+            d.parent = parent.clone();
+        }
+        for l in self.livres.iter_mut().filter(|l| l.dossier.as_deref() == Some(id)) {
+            l.dossier = parent.clone();
+        }
+        true
+    }
+
+    /// Range un livre dans un dossier (`None` : la racine). `false` si le livre ou le dossier est inconnu.
+    pub fn ranger(&mut self, id: &str, dossier: Option<&str>) -> bool {
+        if dossier.is_some_and(|d| !self.dossiers.iter().any(|x| x.id == d)) {
+            return false;
+        }
+        match self.livres.iter_mut().find(|l| l.id == id) {
+            Some(l) => {
+                l.dossier = dossier.map(str::to_string);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn en_json(&self) -> Value {
         json!({
             "reglages": { "taille": self.reglages.taille, "defilement": self.reglages.defilement, "theme": self.reglages.theme, "moteur": self.reglages.moteur },
             "livres": self.livres.iter().map(|l| json!({
-                "id": l.id, "nom": l.nom, "chemin": l.chemin, "position": l.position, "fraction": l.fraction, "luMs": l.lu_ms,
+                "id": l.id, "nom": l.nom, "chemin": l.chemin, "position": l.position, "fraction": l.fraction, "luMs": l.lu_ms, "dossier": l.dossier,
             })).collect::<Vec<_>>(),
+            "dossiers": self.dossiers.iter().map(|d| json!({ "id": d.id, "nom": d.nom, "parent": d.parent })).collect::<Vec<_>>(),
         })
     }
 
@@ -189,7 +289,17 @@ impl Etat {
             r["theme"].as_str().unwrap_or("auto"),
             r["moteur"].as_str().unwrap_or(""),
         );
-        let mut etat = Self { reglages, livres: Vec::new() };
+        let mut etat = Self { reglages, livres: Vec::new(), dossiers: Vec::new() };
+        // Les dossiers d'abord : un parent doit PRÉCÉDER ses enfants (sinon : sans parent), et la profondeur reste bornée.
+        for d in valeur["dossiers"].as_array().into_iter().flatten() {
+            let Some(id) = d["id"].as_str().filter(|i| !i.is_empty() && i.len() <= 20 && i.bytes().all(|b| b.is_ascii_alphanumeric())) else { continue };
+            let nom = sans_controle(d["nom"].as_str().unwrap_or(""), NOM_DOSSIER_MAX).trim().to_string();
+            if nom.is_empty() || etat.dossiers.iter().any(|x| x.id == id) || etat.dossiers.len() >= DOSSIERS_MAX {
+                continue;
+            }
+            let parent = d["parent"].as_str().filter(|p| etat.profondeur(p).is_some_and(|n| n < PROFONDEUR_MAX)).map(str::to_string);
+            etat.dossiers.push(Dossier { id: id.to_string(), nom, parent });
+        }
         for l in valeur["livres"].as_array().into_iter().flatten() {
             let Some(id) = l["id"].as_str().filter(|i| est_une_empreinte(i)) else { continue };
             if etat.livres.iter().any(|x| x.id == id) || etat.livres.len() >= LIVRES_MAX {
@@ -202,6 +312,7 @@ impl Etat {
                 position: sans_controle(l["position"].as_str().unwrap_or(""), CFI_MAX),
                 fraction: l["fraction"].as_f64().filter(|f| f.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
                 lu_ms: l["luMs"].as_u64().unwrap_or(0),
+                dossier: l["dossier"].as_str().filter(|d| etat.dossiers.iter().any(|x| x.id == *d)).map(str::to_string),
             });
         }
         etat
@@ -288,7 +399,7 @@ mod tests {
 
     #[test]
     fn le_json_fait_l_aller_retour() {
-        let mut etat = Etat { reglages: Reglages::nettoyes(130, true, "sepia", "wikipedia"), livres: Vec::new() };
+        let mut etat = Etat { reglages: Reglages::nettoyes(130, true, "sepia", "wikipedia"), ..Etat::default() };
         etat.noter(ID_A, "Mon livre", Some("C:\\livres\\m.epub"), "epubcfi(/6/4!/4)", 0.25, 99);
         etat.noter(ID_B, "Autre", None, "", 0.0, 100);
         assert_eq!(Etat::depuis_json(&etat.en_json().to_string()), etat);
@@ -339,5 +450,84 @@ mod tests {
         etat.noter(ID_A, "A", None, "", 0.0, 1);
         etat.oublier(ID_A);
         assert!(etat.livres.is_empty());
+    }
+
+    #[test]
+    fn les_dossiers_s_emboitent_et_la_profondeur_est_bornee() {
+        let mut etat = Etat::default();
+        let mut parent: Option<String> = None;
+        for n in 0..PROFONDEUR_MAX {
+            parent = Some(etat.creer_dossier(parent.as_deref(), &format!("niveau {n}")).expect("dans la limite"));
+        }
+        assert_eq!(etat.profondeur(parent.as_deref().unwrap()), Some(PROFONDEUR_MAX));
+        assert_eq!(etat.creer_dossier(parent.as_deref(), "trop profond"), None);
+        assert_eq!(etat.creer_dossier(Some("inconnu"), "x"), None, "parent inconnu");
+    }
+
+    #[test]
+    fn un_nom_vide_ou_deja_pris_au_meme_endroit_est_refuse() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "Romans").unwrap();
+        assert_eq!(etat.creer_dossier(None, "  "), None);
+        assert_eq!(etat.creer_dossier(None, "romans"), None, "casse ignorée");
+        assert!(etat.creer_dossier(Some(&a), "Romans").is_some(), "même nom ailleurs : permis");
+        let b = etat.creer_dossier(None, "Essais").unwrap();
+        assert!(!etat.renommer_dossier(&b, "ROMANS"));
+        assert!(etat.renommer_dossier(&b, "Essais 2"));
+        assert!(!etat.renommer_dossier("inconnu", "x"));
+    }
+
+    #[test]
+    fn ranger_un_livre_le_met_dans_son_dossier_et_relire_ne_l_en_sort_pas() {
+        let mut etat = Etat::default();
+        etat.noter(ID_A, "A", Some("C:/a.epub"), "", 0.1, 1);
+        let d = etat.creer_dossier(None, "Romans").unwrap();
+        assert!(etat.ranger(ID_A, Some(&d)));
+        assert!(!etat.ranger(ID_A, Some("inconnu")), "dossier inconnu");
+        assert!(!etat.ranger(ID_B, Some(&d)), "livre inconnu");
+        etat.noter(ID_A, "", None, "epubcfi(/6/2)", 0.5, 2);
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier.as_deref(), Some(d.as_str()));
+        assert!(etat.ranger(ID_A, None));
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier, None);
+    }
+
+    #[test]
+    fn supprimer_un_dossier_fait_monter_son_contenu_sans_rien_perdre() {
+        let mut etat = Etat::default();
+        let haut = etat.creer_dossier(None, "Haut").unwrap();
+        let milieu = etat.creer_dossier(Some(&haut), "Milieu").unwrap();
+        let bas = etat.creer_dossier(Some(&milieu), "Bas").unwrap();
+        etat.noter(ID_A, "A", None, "", 0.0, 1);
+        etat.ranger(ID_A, Some(&milieu));
+        assert!(etat.supprimer_dossier(&milieu));
+        assert_eq!(etat.dossiers.iter().find(|d| d.id == bas).unwrap().parent.as_deref(), Some(haut.as_str()));
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier.as_deref(), Some(haut.as_str()));
+        assert!(etat.supprimer_dossier(&haut));
+        assert_eq!(etat.dossiers.iter().find(|d| d.id == bas).unwrap().parent, None, "monte à la racine");
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier, None);
+        assert!(!etat.supprimer_dossier("inconnu"));
+    }
+
+    #[test]
+    fn les_dossiers_font_l_aller_retour_et_un_fichier_abime_ne_cree_ni_cycle_ni_orphelin() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "A").unwrap();
+        let b = etat.creer_dossier(Some(&a), "B").unwrap();
+        etat.noter(ID_A, "A", None, "", 0.0, 1);
+        etat.ranger(ID_A, Some(&b));
+        assert_eq!(Etat::depuis_json(&etat.en_json().to_string()), etat);
+        // un parent qui vient APRÈS son enfant, un cycle, un livre dans un dossier inconnu : rien ne boucle, rien n'est cru
+        let abime = format!(
+            r#"{{"dossiers":[{{"id":"x","nom":"X","parent":"y"}},{{"id":"y","nom":"Y","parent":"x"}},{{"id":"x","nom":"doublon"}},{{"id":"z","nom":"","parent":null}}],
+               "livres":[{{"id":"{ID_A}","nom":"a","dossier":"inconnu"}},{{"id":"{ID_B}","nom":"b","dossier":"y"}}]}}"#
+        );
+        let lu = Etat::depuis_json(&abime);
+        assert_eq!(lu.dossiers.len(), 2);
+        // « x » citait « y », qui ne vient qu'APRÈS : écarté (c'est ce qui coupe le cycle) ; « y » cite « x », déjà là : gardé.
+        assert_eq!(lu.dossiers[0].parent, None);
+        assert_eq!(lu.dossiers[1].parent.as_deref(), Some("x"));
+        assert_eq!((lu.profondeur("x"), lu.profondeur("y")), (Some(1), Some(2)));
+        assert_eq!(lu.trouver(ID_A).unwrap().dossier, None);
+        assert_eq!(lu.trouver(ID_B).unwrap().dossier.as_deref(), Some("y"));
     }
 }

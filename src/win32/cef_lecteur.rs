@@ -20,6 +20,8 @@
 //! - `lire-stop` — coupe la lecture
 //! - `chercher/<moteur>/<texte>` — ouvre la recherche sur le web dans le navigateur par défaut (voir `lecteur_recherche`)
 //! - `oublier/<id>`
+//! - `dossier-creer/<parent|->/<nom>`, `dossier-renommer/<id>/<nom>`, `dossier-supprimer/<id>` (les dossiers de rangement : locaux)
+//! - `livre-ranger/<id>/<dossier|->`, `livre-supprimer/<id>` (le fichier part À LA CORBEILLE, jamais définitivement)
 //! - `annot-ajouter/<livre>/<id>/<genre>/<couleur>/<cfi>/<extrait>` — un surlignage ou un signet (voir `lecteur_annotations`)
 //! - `annot-modifier/<livre>/<id>/<couleur>/<note>` et `annot-supprimer/<livre>/<id>`
 //!
@@ -312,10 +314,84 @@ fn transferer(id: &str, sens: crate::win32::lecteur_sync::Sens) {
     }
 }
 
+/// Harnais seulement (`NEURADESK_DEBUG_LIVRE`) : ouvre un fichier comme le ferait « Ouvrir… ».
+pub fn debug_ouvrir(chemin: PathBuf) {
+    ouvrir_le_fichier(chemin);
+}
+
 fn rouvrir(id: &str) {
     match lire(|e| e.trouver(id).and_then(|l| l.chemin.clone())) {
         Some(chemin) => ouvrir_le_fichier(PathBuf::from(chemin)),
         None => refuser("Ce livre n'est pas sur ce PC."),
+    }
+}
+
+/// `-` (la page n'envoie pas de segment vide : `on_before_browse` retire les `/` finaux) désigne « la racine ».
+fn dossier_ou_racine(segment: &str) -> Option<&str> {
+    (segment != "-" && !segment.is_empty()).then_some(segment)
+}
+
+/// ⛔ **SUPPRIMER UN LIVRE DE L'ORDINATEUR : LE FICHIER PART À LA CORBEILLE** (`FOF_ALLOWUNDO`, voir
+/// `actions_fichiers::supprimer_vers_la_corbeille`), puis le livre est oublié ici. La page a déjà demandé confirmation ; ici on ne croit
+/// pourtant PAS qu'elle ait visé juste : le fichier doit encore avoir EXACTEMENT l'empreinte du livre (sinon quelqu'un l'a remplacé
+/// depuis, et ce n'est plus le livre qu'on croit supprimer). Un fichier déjà absent n'est pas une erreur : on oublie simplement.
+fn supprimer_le_livre(id: &str) {
+    let Some((chemin, nom)) = lire(|e| e.trouver(id).map(|l| (l.chemin.clone(), l.nom.clone()))) else { return };
+    let Some(chemin) = chemin else {
+        refuser("Ce livre n'est pas sur ce PC.");
+        return;
+    };
+    let fichier = PathBuf::from(&chemin);
+    if fichier.exists() {
+        match lecteur::empreinte_du_fichier(&fichier) {
+            Ok(empreinte) if empreinte == id => {}
+            Ok(_) => {
+                refuser("Ce fichier n'est plus celui du livre (il a été remplacé) : je ne le supprime pas.");
+                return;
+            }
+            Err(erreur) => {
+                refuser(&format!("Impossible de relire le fichier : {erreur}"));
+                return;
+            }
+        }
+        if let Err(erreur) = crate::win32::actions_fichiers::supprimer_vers_la_corbeille(HWND::default(), &fichier) {
+            refuser(&format!("Suppression impossible : {erreur}"));
+            return;
+        }
+        crate::diag!("[lecteur] « {nom} » mis à la corbeille");
+    }
+    modifier(|e| {
+        e.oublier(id);
+        true
+    });
+    push_state();
+    appeler("info", &[json!(format!("« {nom} » est à la corbeille."))]);
+}
+
+fn creer_un_dossier(parent: &str, nom: &str) {
+    let parent = dossier_ou_racine(parent);
+    let mut cree = false;
+    modifier(|e| {
+        cree = e.creer_dossier(parent, nom).is_some();
+        cree
+    });
+    if cree {
+        push_state();
+    } else {
+        refuser("Dossier non créé : nom vide ou déjà pris ici, ou trop de niveaux.");
+    }
+}
+
+fn renommer_un_dossier(id: &str, nom: &str) {
+    let mut fait = false;
+    modifier(|e| {
+        fait = e.renommer_dossier(id, nom);
+        fait
+    });
+    if fait {
+        push_state();
+    } else {
+        refuser("Dossier non renommé : nom vide ou déjà pris ici.");
     }
 }
 
@@ -439,6 +515,17 @@ pub fn dispatch_actions() {
                 let maintenant = maintenant_ms();
                 modifier_carnet(|c| c.supprimer(livre, id, maintenant));
             }
+            ["dossier-creer", parent, nom] => creer_un_dossier(parent, nom),
+            ["dossier-renommer", id, nom] => renommer_un_dossier(id, nom),
+            ["dossier-supprimer", id] => {
+                modifier(|e| e.supprimer_dossier(id));
+                push_state();
+            }
+            ["livre-ranger", id, dossier] => {
+                modifier(|e| e.ranger(id, dossier_ou_racine(dossier)));
+                push_state();
+            }
+            ["livre-supprimer", id] => supprimer_le_livre(id),
             ["oublier", id] => {
                 modifier(|e| {
                     let avant = e.livres.len();
@@ -494,7 +581,7 @@ mod tests {
     fn la_page_et_rust_parlent_des_memes_verbes() {
         let source = include_str!("cef_lecteur.rs");
         let corps = &source[source.find("pub fn dispatch_actions").unwrap()..source.find("pub fn hide_if_focus_elsewhere").unwrap()];
-        for verbe in ["ready", "close", "ouvrir", "ouvrir-livre", "position", "reglages", "oublier", "chercher", "lire-texte", "lire-stop", "annot-ajouter", "annot-modifier", "annot-supprimer", "sync-basculer", "sync-maintenant", "fichier-envoyer", "fichier-telecharger"] {
+        for verbe in ["ready", "close", "ouvrir", "ouvrir-livre", "position", "reglages", "oublier", "chercher", "lire-texte", "lire-stop", "annot-ajouter", "annot-modifier", "annot-supprimer", "sync-basculer", "sync-maintenant", "fichier-envoyer", "fichier-telecharger", "dossier-creer", "dossier-renommer", "dossier-supprimer", "livre-ranger", "livre-supprimer"] {
             assert!(corps.contains(&format!("[\"{verbe}\"")), "le verbe « {verbe} » n'a pas de bras dans dispatch_actions");
             assert!(PAGE.contains(&format!("go(\"{verbe}\"")), "le verbe « {verbe} » n'est envoyé nulle part par lecteur.html");
         }
