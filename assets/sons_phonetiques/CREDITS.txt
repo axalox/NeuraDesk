@@ -1,0 +1,55 @@
+SONS DES SYMBOLES PHONÉTIQUES (fenêtre Phonétique, bouton ▶)
+
+Enregistrements de Wikimedia Commons, utilisés selon leur licence (CC BY-SA 3.0 / 4.0, ou CC0). Convertis en MP3 (mono) ;
+aucune autre modification. Ces fichiers restent sous leur licence d'origine (https://creativecommons.org/licenses/by-sa/4.0/).
+
+fichier | symbole | page Commons | auteur | licence
+
+voiceless-bilabial-plosive.mp3 | p | https://commons.wikimedia.org/wiki/File:Voiceless_bilabial_plosive.ogg | voir la page | CC BY-SA 3.0
+voiced-bilabial-plosive.mp3 | b | https://commons.wikimedia.org/wiki/File:Voiced_bilabial_plosive.ogg | voir la page | CC BY-SA 3.0
+voiceless-alveolar-plosive.mp3 | t | https://commons.wikimedia.org/wiki/File:Voiceless_alveolar_plosive.ogg | voir la page | CC BY-SA 3.0
+voiced-alveolar-plosive.mp3 | d | https://commons.wikimedia.org/wiki/File:Voiced_alveolar_plosive.ogg | voir la page | CC BY-SA 3.0
+voiceless-velar-plosive.mp3 | k | https://commons.wikimedia.org/wiki/File:Voiceless_velar_plosive.ogg | voir la page | CC BY-SA 3.0
+voiced-velar-plosive-02.mp3 | g | https://commons.wikimedia.org/wiki/File:Voiced_velar_plosive_02.ogg | voir la page | CC BY-SA 3.0
+voiceless-labio-dental-fricative.mp3 | f | https://commons.wikimedia.org/wiki/File:Voiceless_labio-dental_fricative.ogg | Nixinova | CC0
+voiced-labio-dental-fricative.mp3 | v | https://commons.wikimedia.org/wiki/File:Voiced_labio-dental_fricative.ogg | Nixinova | CC0
+voiceless-dental-fricative.mp3 | θ | https://commons.wikimedia.org/wiki/File:Voiceless_dental_fricative.ogg | voir la page | CC BY-SA 3.0
+voiced-dental-fricative.mp3 | ð | https://commons.wikimedia.org/wiki/File:Voiced_dental_fricative.ogg | voir la page | CC BY-SA 3.0
+voiceless-alveolar-sibilant.mp3 | s | https://commons.wikimedia.org/wiki/File:Voiceless_alveolar_sibilant.ogg | Peter Isotalo | CC BY-SA 3.0
+voiced-alveolar-sibilant.mp3 | z | https://commons.wikimedia.org/wiki/File:Voiced_alveolar_sibilant.ogg | voir la page | CC BY-SA 3.0
+voiceless-palato-alveolar-sibilant.mp3 | ʃ | https://commons.wikimedia.org/wiki/File:Voiceless_palato-alveolar_sibilant.ogg | Peter Isotalo | CC BY-SA 3.0
+voiced-palato-alveolar-sibilant.mp3 | ʒ | https://commons.wikimedia.org/wiki/File:Voiced_palato-alveolar_sibilant.ogg | Peter Isotalo | CC BY-SA 3.0
+voiceless-palato-alveolar-affricate.mp3 | tʃ | https://commons.wikimedia.org/wiki/File:Voiceless_palato-alveolar_affricate.ogg | Peter Isotalo | CC BY-SA 3.0
+voiced-palato-alveolar-affricate.mp3 | dʒ | https://commons.wikimedia.org/wiki/File:Voiced_palato-alveolar_affricate.ogg | The original uploader was Octane at Engl | Public domain
+bilabial-nasal.mp3 | m | https://commons.wikimedia.org/wiki/File:Bilabial_nasal.ogg | voir la page | CC BY-SA 3.0
+alveolar-nasal.mp3 | n | https://commons.wikimedia.org/wiki/File:Alveolar_nasal.ogg | voir la page | CC BY-SA 3.0
+palatal-nasal.mp3 | ɲ | https://commons.wikimedia.org/wiki/File:Palatal_nasal.ogg | voir la page | CC BY-SA 3.0
+velar-nasal.mp3 | ŋ | https://commons.wikimedia.org/wiki/File:Velar_nasal.ogg | voir la page | CC BY-SA 3.0
+alveolar-lateral-approximant.mp3 | l | https://commons.wikimedia.org/wiki/File:Alveolar_lateral_approximant.ogg | voir la page | CC BY-SA 3.0
+alveolar-approximant.mp3 | r | https://commons.wikimedia.org/wiki/File:Alveolar_approximant.ogg | Erutuon | CC BY-SA 3.0
+voiced-uvular-fricative.mp3 | R | https://commons.wikimedia.org/wiki/File:Voiced_uvular_fricative.ogg | voir la page | CC BY-SA 3.0
+uvular-trill.mp3 | ʀ | https://commons.wikimedia.org/wiki/File:Uvular_trill.ogg | voir la page | CC BY-SA 3.0
+palatal-approximant.mp3 | j | https://commons.wikimedia.org/wiki/File:Palatal_approximant.ogg | voir la page | CC BY-SA 3.0
+voiced-labio-velar-approximant.mp3 | w | https://commons.wikimedia.org/wiki/File:Voiced_labio-velar_approximant.ogg | voir la page | CC BY-SA 3.0
+voiced-labial-palatal-approximant.mp3 | ɥ | https://commons.wikimedia.org/wiki/File:LL-Q150_(fra)-WikiLucas00-IPA_%C9%A5.wav | Speaker: WikiLucas00
+Recorder: WikiLucas | CC BY-SA 4.0
+voiceless-velar-fricative.mp3 | x | https://commons.wikimedia.org/wiki/File:Voiceless_velar_fricative.ogg | voir la page | CC BY-SA 3.0
+voiceless-glottal-fricative.mp3 | h | https://commons.wikimedia.org/wiki/File:Voiceless_glottal_fricative.ogg | voir la page | CC BY-SA 3.0
+close-front-unrounded-vowel.mp3 | i | https://commons.wikimedia.org/wiki/File:Close_front_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+close-front-rounded-vowel.mp3 | y | https://commons.wikimedia.org/wiki/File:Close_front_rounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+close-back-rounded-vowel.mp3 | u | https://commons.wikimedia.org/wiki/File:Close_back_rounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+close-mid-front-unrounded-vowel.mp3 | e | https://commons.wikimedia.org/wiki/File:Close-mid_front_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+close-mid-front-rounded-vowel.mp3 | ø | https://commons.wikimedia.org/wiki/File:Close-mid_front_rounded_vowel.ogg | Denelson83 | CC BY-SA 3.0
+close-mid-back-rounded-vowel.mp3 | o | https://commons.wikimedia.org/wiki/File:Close-mid_back_rounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+mid-central-vowel.mp3 | ə | https://commons.wikimedia.org/wiki/File:Mid-central_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+open-mid-front-unrounded-vowel.mp3 | ɛ | https://commons.wikimedia.org/wiki/File:Open-mid_front_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+open-mid-front-rounded-vowel.mp3 | œ | https://commons.wikimedia.org/wiki/File:Open-mid_front_rounded_vowel_(2).ogg | User:Denelson83 | CC BY-SA 3.0
+pr-open-mid-back-rounded-vowel.mp3 | ɔ | https://commons.wikimedia.org/wiki/File:PR-open-mid_back_rounded_vowel.ogg | RoachPeter | CC BY-SA 4.0
+pr-open-front-unrounded-vowel.mp3 | a | https://commons.wikimedia.org/wiki/File:PR-open_front_unrounded_vowel.ogg | RoachPeter | CC BY-SA 4.0
+open-back-unrounded-vowel.mp3 | ɑ | https://commons.wikimedia.org/wiki/File:Open_back_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+near-close-near-front-unrounded-vowel.mp3 | ɪ | https://commons.wikimedia.org/wiki/File:Near-close_near-front_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+near-close-near-back-rounded-vowel.mp3 | ʊ | https://commons.wikimedia.org/wiki/File:Near-close_near-back_rounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+pr-open-mid-back-unrounded-vowel2.mp3 | ʌ | https://commons.wikimedia.org/wiki/File:PR-open-mid_back_unrounded_vowel2.ogg | RoachPeter | CC BY-SA 4.0
+near-open-front-unrounded-vowel.mp3 | æ | https://commons.wikimedia.org/wiki/File:Near-open_front_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0
+pr-open-back-rounded-vowel.mp3 | ɒ | https://commons.wikimedia.org/wiki/File:PR-open_back_rounded_vowel.ogg | RoachPeter | CC BY-SA 4.0
+open-mid-central-unrounded-vowel.mp3 | ɜ | https://commons.wikimedia.org/wiki/File:Open-mid_central_unrounded_vowel.ogg | No machine-readable author provided. Den | CC BY-SA 3.0

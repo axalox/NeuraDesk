@@ -344,3 +344,31 @@ mod tests {
         arreter();
     }
 }
+
+#[cfg(test)]
+mod sons_phonetiques_tests {
+    use super::*;
+
+    /// ⭐ **CHAQUE ENREGISTREMENT PHONÉTIQUE EST LISIBLE PAR MCI**, avec une durée : ce sont des MP3 convertis
+    /// depuis du Vorbis (Wikimedia), un fichier accepté mais de 0 ms serait un bouton ▶ muet.
+    #[test]
+    fn mci_lit_chaque_enregistrement_phonetique() {
+        let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join("sons_phonetiques");
+        let mut n = 0;
+        for entree in std::fs::read_dir(&dossier).expect("assets/sons_phonetiques").flatten() {
+            let chemin = entree.path();
+            if chemin.extension().and_then(|e| e.to_str()) != Some("mp3") {
+                continue;
+            }
+            refermer(ALIAS_ECOUTE);
+            let c = chemin.display().to_string().replace('\\', "/");
+            let ouvert = envoyer(&format!("open \"{c}\" type mpegvideo alias {ALIAS_ECOUTE}"), 0);
+            assert!(ouvert.is_ok(), "MCI refuse « {} » : {ouvert:?}", nom(&chemin));
+            let ms: u64 = envoyer(&format!("status {ALIAS_ECOUTE} length"), 64).unwrap_or_default().trim().parse().unwrap_or(0);
+            assert!(ms >= 200, "« {} » fait {ms} ms", nom(&chemin));
+            n += 1;
+        }
+        refermer(ALIAS_ECOUTE);
+        assert!(n >= 40, "attendu au moins 40 enregistrements, trouvés {n}");
+    }
+}

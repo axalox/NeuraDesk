@@ -4837,7 +4837,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // les zones repartiront des réglages par défaut) mais **`ecriture_permise` est faux** :
         // surtout ne pas le réécrire. Voir `EtatZones::Illisible`.
         config::EtatZones::Illisible(ref err) => {
-            eprintln!("[neuradesk] zones.toml illisible ({err}) — il ne sera PAS reecrit");
+            // `crate::diag!` et non `eprintln!` (même motif qu'en bas d'`app::run`) : lancée
+            // détachée, la sortie d'erreur ne va nulle part. Or CE cas mérite une trace — il
+            // produit exactement le symptôme terrain « Aucune zone pour l'instant » dans les
+            // Réglages (zones VIDES au démarrage), sans migration (le fichier n'est pas
+            // ABSENT), et sans réécriture possible. Le journal est la seule trace.
+            crate::diag!(
+                "[zones] zones.toml illisible ({err}) — VIDE au démarrage (Réglages montrera « Aucune zone pour l'instant »), et le fichier ne sera PAS reecrit"
+            );
             Default::default()
         }
         config::EtatZones::Absent => Default::default(),
@@ -6409,6 +6416,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 rapport.perdues.len(),
                 rapport.tailles_abandonnees
             );
+            if rapport.est_vide() {
+                // Le cas « mise à jour depuis une vieille version » MESURÉ le 2026-12-16 :
+                // `icon_order.txt` présent, mais ni `zones.toml` ni anciens fichiers de zone
+                // — la version précédente n'avait rien persisté. La migration n'a donc eu
+                // RIEN à migrer : aucune zone ne réapparaîtra d'elle-même, et le bandeau
+                // « Vos zones ont changé de format » n'est PAS persisté (voir
+                // `finaliser_la_migration`) pour ne pas promettre un changement qui n'a pas
+                // eu lieu. La récupération passe par « + Ajouter une zone en fin de barre ».
+                crate::diag!(
+                    "[zones] migration vidée : aucune zone n'était persistée — les zones repartent de zero, la section « Zones de la barre » des Reglages montrera « Aucune zone pour l'instant »"
+                );
+            }
         }
     } else if let Some(rapport) = repartition.as_ref() {
         // `zones.toml` existait déjà : c'est ici qu'on l'écrit, puisque
@@ -7238,6 +7257,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // un compte lancé avant l'arrêt doit sonner même si le panneau n'est jamais
     // rouvert.
     crate::win32::minuteur::charger();
+    crate::win32::minuteur_jours::charger();
     // Lance AUSSI le fil de mesure (ping + HTTP, une fois par minute).
     crate::win32::surveillance::charger();
     // Le moniteur système (voir `win32::moniteur_systeme`) : son fil mesure DÈS

@@ -46,7 +46,7 @@ pub struct Date {
 }
 
 /// Le nombre de jours depuis le 1ᵉʳ janvier 1970 (algorithme de H. Hinnant).
-fn jours_depuis_epoque(d: Date) -> i64 {
+pub(crate) fn jours_depuis_epoque(d: Date) -> i64 {
     let (a, m, j) = (d.an as i64, d.mois as i64, d.jour as i64);
     let a = if m <= 2 { a - 1 } else { a };
     let ere = a.div_euclid(400);

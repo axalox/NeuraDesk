@@ -60,7 +60,7 @@ pub const LANGUES: &[Langue] = &[
     Langue {
         nom: "Français",
         code: "fr",
-        source: "D'après la table de l'alphabet phonétique du Grand Robert",
+        source: "D'après la table de l'alphabet phonétique du Grand Robert · sons : Wikimedia Commons (CC BY-SA)",
         groupes: &[
             Groupe {
                 nom: "Voyelles orales",
@@ -133,7 +133,7 @@ pub const LANGUES: &[Langue] = &[
     Langue {
         nom: "Anglais",
         code: "en",
-        source: "D'après la table des symboles phonétiques du Cambridge Dictionary",
+        source: "D'après la table des symboles phonétiques du Cambridge Dictionary · sons : Wikimedia Commons (CC BY-SA)",
         groupes: &[
             Groupe {
                 nom: "Voyelles",
@@ -228,11 +228,13 @@ pub const LANGUES: &[Langue] = &[
     },
 ];
 
-/// **CE QUE LE BOUTON D'ÉCOUTE FAIT DIRE** : TOUS les mots d'exemple de la case, pas le son nu.
+/// **CE QUE LE BOUTON D'ÉCOUTE (le haut-parleur) FAIT DIRE** : TOUS les mots d'exemple de la case, pas le
+/// son nu. Le SON SEUL a son propre bouton (▶) : voir `phonetique_sons` — une consonne entre deux `a`, une
+/// voyelle seule, par un texte ordinaire qui produit ce son (les modèles ne lisent pas les phonèmes), comme Wikipédia (2026-12-18).
 ///
-/// ⛔ Une synthèse Piper ne prononce pas proprement un phonème isolé (surtout une consonne : « p »
-/// donnerait « pé »), et rien ici ne permettrait de le vérifier à l'oreille. Le mot d'exemple, lui,
-/// contient le son et se comprend. Les mots restent séparés par une virgule : la synthèse y fait une
+/// ⚠️ Une synthèse Piper à qui l'on donne la LETTRE ou le symbole ne prononce pas proprement un phonème isolé
+/// (« p » donnerait « pé ») : d'où les mots d'exemple, qui contiennent le son et se comprennent. Le son seul
+/// ne passe pas par le texte : il donne des PHONÈMES. Les mots restent séparés par une virgule : la synthèse y fait une
 /// courte pause, donc « épi, il, lyre » s'entend comme trois mots. `None` quand l'exemple n'est pas
 /// fait de mots à dire (« remplace parfois [x] » pour `ʀ`). Les coupes `.` et `·` de « sys.tem » sont
 /// ôtées, le « ! » de « hop ! » aussi. PUR.

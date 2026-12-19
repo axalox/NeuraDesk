@@ -205,6 +205,7 @@ pub mod media;
 pub mod memoire;
 pub mod menu;
 pub mod minuteur;
+pub mod minuteur_jours;
 pub mod calcul_analyse;
 pub mod calcul_complexe;
 pub mod calcul_eval;
@@ -242,6 +243,7 @@ pub mod cef_scanner;
 pub mod cef_shaders;
 /// Les symboles phonétiques : la TABLE (applet « Symboles phonétiques »).
 pub mod phonetique;
+pub mod phonetique_sons;
 pub mod polices;
 pub mod maths;
 /// La FENÊTRE des symboles phonétiques — deux onglets, sœur des kaomojis.

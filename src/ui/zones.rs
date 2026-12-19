@@ -912,6 +912,25 @@ pub struct RapportMigration {
     pub tailles_abandonnees: usize,
 }
 
+impl RapportMigration {
+    /// **UN RAPPORT QUI N'A RIEN À FAIRE VALOIR** — ni zone conservée, ni recréée, ni
+    /// perdue, ni taille abandonnée. C'est le cas où la migration n'avait RIEN à migrer :
+    /// la version précédente n'avait jamais persisté de zone (fichiers absents ou vides).
+    ///
+    /// ⛔ **IL NE DOIT PAS ÊTRE PERSISTÉ** (voir `config::finaliser_la_migration`) : le
+    /// panneau Réglages montre « Vos zones ont changé de format » dès qu'un rapport est
+    /// lu — or quand la migration n'a rien migré, ce bandeau promet un changement de
+    /// format qui n'a pas eu lieu, et évoque des anciens fichiers `.avant-zones-toml`
+    /// qui n'existent pas. MESURE 2026-12-16 (bac à sable zv6) : machine mise à jour
+    /// depuis une vieille version, `icon_order.txt` présent, ni `zones.toml` ni anciens
+    /// fichiers de zone → la section montre « Aucune zone pour l'instant » SOUS ce
+    /// bandeau mensonger, et le rapport vide scelle l'état (la sauvegarde de sortie crée
+    /// un `zones.toml` sans zone, la migration ne se repassera plus jamais).
+    pub fn est_vide(&self) -> bool {
+        self.conservees.is_empty() && self.recreees.is_empty() && self.perdues.is_empty() && self.tailles_abandonnees == 0
+    }
+}
+
 /// **OÙ UN ESPACE SE TROUVE, par sa clé** — le cœur de la résolution, partagé par la
 /// migration et par `Dock::zone_key_of` (qui lui passe le prédicat réel du dock).
 ///
@@ -1371,6 +1390,47 @@ mod tests {
     }
 
     // --- La migration, sur les DONNÉES MESURÉES ---------------------------------------
+
+    /// ⛔ Avant le correctif du 2026-12-16 : un rapport 0/0/0/0 était PERSISTÉ
+    /// (`save_zones_migration`), et le panneau Réglages montrait « Vos zones ont changé de
+    /// format » + « Vos anciens fichiers sont conservés à côté, avec le suffixe
+    /// .avant-zones-toml » alors que la migration n'avait rien migré et qu'aucun fichier
+    /// n'avait été renommé. MESURE (bac à sable zv6) : machine mise à jour depuis une
+    /// vieille version, `icon_order.txt` présent, ni `zones.toml` ni anciens fichiers de
+    /// zone → la section « Zones de la barre » montre « Aucune zone pour l'instant » SOUS
+    /// ce bandeau mensonger — et le rapport vide scelle l'état : la sauvegarde de sortie
+    /// écrit un `zones.toml` sans zone, la migration ne se repassera plus jamais.
+    #[test]
+    fn a_migration_sans_rien_a_migrer_produit_un_rapport_vide() {
+        // Arrange — une configuration où RIEN n'a jamais été persisté : anciens fichiers
+        // absents (tous vides), donc aucun candidat, donc rien à résoudre dans aucun ordre.
+        let legacy = ZonesLegacy::default();
+        let ordres = Orders::new(&[], &[], &[], &[], &[]);
+
+        // Act
+        let (_zones, rapport) = migrer_zones(&legacy, ordres, |_| false);
+
+        // Assert — le rapport ne doit rien promettre : c'est LUI que
+        // `config::finaliser_la_migration` consulte pour ne PAS persister de bandeau.
+        assert!(rapport.est_vide(), "migration à vide : 0 conservées, 0 recréées, 0 perdues, 0 taille");
+    }
+
+    /// Un rapport qui porte LE MOINDRE fait — une zone conservée ou recréée, une perte, une
+    /// taille abandonnée — n'est pas vide : le bandeau doit alors s'afficher (la migration
+    /// a fait quelque chose que l'utilisateur doit reconnaître).
+    #[test]
+    fn un_rapport_qui_porte_un_seul_fait_n_est_pas_vide() {
+        let mut rapport = RapportMigration::default();
+        assert!(rapport.est_vide(), "le rapport par défaut ne fait rien");
+        rapport.tailles_abandonnees = 1;
+        assert!(!rapport.est_vide(), "une taille abandonnée est un fait à reconnaître");
+        let mut rapport = RapportMigration::default();
+        rapport.perdues.push(Perte { index: 128, raison: "test" });
+        assert!(!rapport.est_vide(), "une perte est un fait à reconnaître");
+        let mut rapport = RapportMigration::default();
+        rapport.conservees.push((ZoneKey::new(BarLetter::Droite, 2).unwrap(), 140));
+        assert!(!rapport.est_vide(), "une zone conservée est un fait à reconnaître");
+    }
 
     /// **L'ORDRE DES RECRÉATIONS EST CELUI DE L'ANCIEN INDEX**, pas celui des fichiers : c'est
     /// la seule reconstitution qui garde les zones dans l'ordre où elles étaient avant le

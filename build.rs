@@ -31,6 +31,9 @@ fn main() {
     // Les sons de l'alarme de note — voir `copy_sound_assets`, qui porte le
     // pourquoi de l'absence de filtre.
     copy_sound_assets();
+    // Les enregistrements des symboles phonétiques (bouton ▶ de la fenêtre Phonétique) — voir
+    // `copy_sons_phonetiques_assets`.
+    copy_sons_phonetiques_assets();
     // Les polices embarquées des terminaux — voir `copy_polices_de_terminal_assets`,
     // qui explique pourquoi ce dossier a son propre copieur.
     copy_polices_de_terminal_assets();
@@ -169,6 +172,33 @@ fn copier_arbre(src: &std::path::Path, dst: &std::path::Path) {
 /// ⚠️ Le dossier N'EST PAS versionné (`son/` n'est pas suivi par git) : un dépôt
 /// fraîchement cloné n'en a pas, et c'est normal — la copie est alors simplement
 /// sautée, sans avertissement, parce qu'il n'y a rien à signaler.
+/// Copie `assets/sons_phonetiques/*` (MP3 de Wikimedia Commons + `CREDITS.txt`, qui doit RESTER à côté : la licence
+/// CC BY-SA demande de citer les auteurs) dans `<exe>/sons_phonetiques`, le dossier que lit `phonetique_sons`.
+fn copy_sons_phonetiques_assets() {
+    println!("cargo:rerun-if-changed=assets/sons_phonetiques");
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR non fourni par Cargo");
+    let Some(target_dir) = dossier_de_l_exe(&out_dir) else {
+        return;
+    };
+    let src = std::path::Path::new("assets/sons_phonetiques");
+    let dst = target_dir.join("sons_phonetiques");
+    if let Err(err) = std::fs::create_dir_all(&dst) {
+        eprintln!("cargo:warning=échec création {}: {err}", dst.display());
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let (true, Some(name)) = (path.is_file(), path.file_name()) {
+            if let Err(err) = std::fs::copy(&path, dst.join(name)) {
+                eprintln!("cargo:warning=échec copie {}: {err}", path.display());
+            }
+        }
+    }
+}
+
 fn copy_sound_assets() {
     println!("cargo:rerun-if-changed=son");
 

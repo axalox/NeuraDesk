@@ -152,6 +152,7 @@
   <button id="onglet-chrono" aria-pressed="false" onclick="montrerOnglet('chrono')">Chronomètre</button>
   <button id="onglet-alarmes" aria-pressed="false" onclick="montrerOnglet('alarmes')">Alarmes</button>
   <button id="onglet-pomodoro" aria-pressed="false" onclick="montrerOnglet('pomodoro')">Pomodoro</button>
+  <button id="onglet-jours" aria-pressed="false" onclick="montrerOnglet('jours')">Jours</button>
 </div>
 
 <section id="page-comptes">
@@ -225,6 +226,26 @@
   <div class="detail" style="opacity: calc(.65 * max(1, var(--popup-alpha, 1))); font-size: 12px">La sonnerie est celle des comptes à rebours. « Arrêter » lance la phase suivante ; « Répéter dans 5 min » prolonge la phase en cours.</div>
 </section>
 
+<!-- ⭐ LES COMPTES À REBOURS EN JOURS — DEMANDE EXPLICITE (2026-12-18). Une
+     échéance est une DATE : Rust calcule les jours restants (`jours`) à partir du
+     jour d'aujourd'hui et repousse l'état à minuit. Les champs du formulaire NE
+     SONT PAS reconstruits (voir le champ date, mémoire « champ date ») : la date
+     n'est lue qu'au clic sur « Ajouter ». -->
+<section id="page-jours" class="cache">
+  <h2>Compter les jours jusqu'à une date</h2>
+  <div class="ligne">
+    <input id="jours-date" type="date" title="date">
+    <input id="jours-nom" type="text" placeholder="Nom (facultatif)" style="flex: 1 1 auto">
+    <button onclick="ajouterEcheance()">Ajouter</button>
+  </div>
+  <div class="ligne">
+    Dans <input id="jours-dans" type="number" min="1" max="36500" value="30" title="nombre de jours"> jours
+    <button onclick="ajouterDans()">Ajouter</button>
+  </div>
+  <h2>Échéances</h2>
+  <div id="liste-jours"></div>
+</section>
+
 <script>
   // `el` et `go` — MÊMES HELPERS que les autres pages du dépôt (voir
   // `calendar_applet.html`) : tout `on…` passe par `addEventListener`.
@@ -286,7 +307,7 @@
   }
 
   function montrerOnglet(nom) {
-    for (const o of ["comptes", "chrono", "alarmes", "pomodoro"]) {
+    for (const o of ["comptes", "chrono", "alarmes", "pomodoro", "jours"]) {
       document.getElementById("page-" + o).classList.toggle("cache", o !== nom);
       const bouton = document.getElementById("onglet-" + o);
       bouton.classList.toggle("actif", o === nom);
@@ -337,6 +358,65 @@
           : el("button", { title: "Démarrer", onclick: () => go("compte-demarrer", id) }, [el("span", { class: "ico ico-play-fill" })]),
         el("button", { title: "Réinitialiser", onclick: () => go("compte-reinitialiser", id) }, [el("span", { class: "ico ico-arrow-counter-clockwise" })]),
         el("button", { title: "Supprimer", onclick: () => go("compte-supprimer", id) }, [el("span", { class: "ico ico-x" })]),
+      ]));
+    }
+  }
+
+  // --- COMPTES À REBOURS EN JOURS ---
+  const deuxChiffres = (n) => String(n).padStart(2, "0");
+  // `AAAA-MM-JJ` d'une date LOCALE — pas `toISOString()`, qui passe en UTC et
+  // décalerait d'un jour le soir.
+  function iso(d) {
+    return `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-${deuxChiffres(d.getDate())}`;
+  }
+
+  function envoyerEcheance(date, nom) {
+    // Jamais de segment vide (voir l'en-tête de `cef_minuteur.rs`).
+    if (nom) go("echeance-ajouter", date, nom);
+    else go("echeance-ajouter", date);
+    document.getElementById("jours-nom").value = "";
+  }
+
+  function ajouterEcheance() {
+    // `.value` d'un champ date vaut "" tant que la date n'est pas complète.
+    const date = document.getElementById("jours-date").value;
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)) return;
+    envoyerEcheance(date, document.getElementById("jours-nom").value.trim());
+    document.getElementById("jours-date").value = "";
+  }
+
+  function ajouterDans() {
+    const n = parseInt(document.getElementById("jours-dans").value, 10);
+    if (!(n >= 1 && n <= 36500)) return;
+    const cible = new Date();
+    cible.setDate(cible.getDate() + n);
+    envoyerEcheance(iso(cible), document.getElementById("jours-nom").value.trim());
+  }
+
+  function rendreEcheances() {
+    const liste = document.getElementById("liste-jours");
+    liste.replaceChildren();
+    if (state.echeances.length === 0) {
+      liste.appendChild(el("div", { class: "vide" }, ["Aucune échéance."]));
+    }
+    for (const e of state.echeances) {
+      const passee = e.jours < 0;
+      const n = Math.abs(e.jours);
+      const [a, m, j] = e.date.split("-").map(Number);
+      const date = new Date(a, m - 1, j).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+      // Un mot par cas : chaque phrase fixe a sa traduction (le nombre est
+      // dans son propre élément, jamais collé au texte).
+      const mot = e.jours === 0 ? "Aujourd'hui"
+        : passee ? (n > 1 ? "jours écoulés" : "jour écoulé")
+        : (n > 1 ? "jours restants" : "jour restant");
+      liste.appendChild(el("div", { class: "item" + (passee ? " eteinte" : e.jours === 0 ? " sonne" : "") }, [
+        el("span", { class: "grand" }, [String(n)]),
+        el("div", { class: "texte" }, [
+          el("div", { class: "nom" }, [e.nom || "Échéance"]),
+          el("div", { class: "detail" }, [mot]),
+          el("div", { class: "detail" }, [date]),
+        ]),
+        el("button", { title: "Supprimer", onclick: () => go("echeance-supprimer", String(e.id)) }, [el("span", { class: "ico ico-x" })]),
       ]));
     }
   }
@@ -547,6 +627,7 @@
     rendreChrono();
     rendreAlarmes();
     rendrePomodoro();
+    rendreEcheances();
     rendreSons(document.getElementById("sons-comptes"), state.sonComptes, (nom) => go("son-comptes", nom || "defaut"));
     rendreSonsAlarme();
     // Marqué EN DERNIER — voir `calendar_applet.html`, même garde.

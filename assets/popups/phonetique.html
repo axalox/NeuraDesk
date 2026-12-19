@@ -197,8 +197,33 @@
     box-shadow: 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .85);
     transform: scale(1.18);
   }
-  /* Pendant qu'on vise le haut-parleur, la case ne s'allume pas : un clic ici n'insère PAS le symbole. */
-  .case:has(.ecoute:hover) { background: none; }
+  /* ⭐ LE SON SEUL : un second bouton, à DROITE du haut-parleur (même coin, mêmes règles : un <span>, jamais un
+     <button>, et un clic dessus n'insère PAS le symbole). Il dit le symbole nu — un enregistrement de Wikipédia : une consonne entre deux voyelles,
+     la voyelle seule sinon (voir `phonetique_sons`) —, là où le haut-parleur lit les mots d'exemple. */
+  .ecoute-seul {
+    position: absolute;
+    top: 1px;
+    left: 22px;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border-radius: 5px;
+    font-size: 12px;
+    cursor: pointer;
+    opacity: calc(.6 * max(1, var(--popup-alpha, 1)));
+    transition: background-color .12s, box-shadow .12s, opacity .12s, transform .12s;
+  }
+  .ecoute-seul:hover {
+    opacity: 1;
+    background-color: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.95 * var(--popup-fond-alpha, 1)));
+    box-shadow: 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .85);
+    transform: scale(1.18);
+  }
+  /* Pendant qu'on vise l'un des deux boutons, la case ne s'allume pas : un clic ici n'insère PAS le symbole. */
+  .case:has(.ecoute:hover), .case:has(.ecoute-seul:hover) { background: none; }
   /* 22 de haut en tout (3 + 14 + 5) : `cef_phonetique::SOURCE`. Le bouton d'installation tient
      dans les 14 de ligne. */
   #source {
@@ -262,6 +287,16 @@
     const r = bouton.getBoundingClientRect();
     return ev.clientX - r.left < MARGE_ECOUTE && ev.clientY - r.top < MARGE_ECOUTE;
   }
+  // Le SON SEUL : le carré juste à droite du haut-parleur (22 → 44 px), même marge, même règle.
+  function surLeSonSeul(ev, bouton) {
+    if (ev.target.closest && ev.target.closest(".ecoute-seul")) return true;
+    if (!bouton.querySelector(".ecoute-seul")) return false;
+    const r = bouton.getBoundingClientRect();
+    const x = ev.clientX - r.left;
+    return x >= MARGE_ECOUTE && x < 2 * MARGE_ECOUTE && ev.clientY - r.top < MARGE_ECOUTE;
+  }
+  // Un clic sur l'un des deux boutons, ou à droite de l'un des deux : jamais une insertion.
+  function surUnBoutonDeSon(ev, bouton) { return surLEcoute(ev, bouton) || surLeSonSeul(ev, bouton); }
 
   // ⛔ La bande de titre DÉPLACE la fenêtre — jamais depuis un bouton.
   document.getElementById("barre").addEventListener("mousedown", function (e) {
@@ -341,6 +376,16 @@
           ecoute.appendChild(icone);
           bouton.appendChild(ecoute);
         }
+        // Le SON SEUL : seulement si une voix de cette langue est là ET que le symbole a un son propre (`seul`).
+        if (e.seul) {
+          const seul = document.createElement("span");
+          seul.className = "ecoute-seul";
+          seul.title = "Écouter le son seul (une consonne se dit entre deux voyelles)";
+          const icone = document.createElement("span");
+          icone.className = "ico ico-play-fill";
+          seul.appendChild(icone);
+          bouton.appendChild(seul);
+        }
         if (e.note) {
           const note = document.createElement("span");
           note.className = "note";
@@ -352,12 +397,13 @@
           "\nclic : insérer — clic droit : copier";
         bouton.onclick = function (ev) {
           if (surLEcoute(ev, bouton)) { ev.stopPropagation(); aller("neuradesk://phonetique/ecouter/" + ici); return; }
+          if (surLeSonSeul(ev, bouton)) { ev.stopPropagation(); aller("neuradesk://phonetique/ecouter-seul/" + ici); return; }
           aller("neuradesk://phonetique/frapper/" + ici);
         };
         bouton.oncontextmenu = function (ev) {
           ev.preventDefault();
           // Un clic droit sur le haut-parleur n'est pas une copie.
-          if (surLEcoute(ev, bouton)) return false;
+          if (surUnBoutonDeSon(ev, bouton)) return false;
           aller("neuradesk://phonetique/copier/" + ici);
           return false;
         };
@@ -406,6 +452,10 @@
     dernier = state;
     dessiner();
   };
+
+  // La page est chargée et `setState` est défini : Rust peut (re)pousser l'état. Sans cet appel, l'état poussé à la
+  // PREMIÈRE ouverture (avant la fin du chargement) était perdu et la fenêtre restait vide.
+  go("ready");
 </script>
 </body>
 </html>

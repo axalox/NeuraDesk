@@ -18,6 +18,8 @@
 //! - `compte-demarrer|compte-pause|compte-reinitialiser|compte-supprimer/<id>`
 //! - `alarme-enregistrer/<id|nouvelle>/<HH:MM>/<jours>/<son|defaut>[/<nom>]`
 //! - `alarme-basculer/<id>`, `alarme-supprimer/<id>`
+//! - `echeance-ajouter/<AAAA-MM-JJ>[/<nom>]`, `echeance-supprimer/<id>` (comptes
+//!   à rebours EN JOURS, voir `win32::minuteur_jours`)
 //! - `son-comptes/<son|defaut>`, `ecouter/<son>`
 //! - `chrono-demarrer|chrono-pause|chrono-tour|chrono-reinitialiser`
 //! - `arreter`, `repeter`
@@ -35,6 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::minuteur::{self, Minuteur};
+use crate::win32::minuteur_jours::{self, Echeances};
 use crate::win32::son;
 
 thread_local! {
@@ -114,7 +117,21 @@ pub fn refresh_if_visible() {
     }
 }
 
-fn etat_json(m: &Minuteur, maintenant_ms: i64, sons: &[String]) -> serde_json::Value {
+/// ⭐ Les comptes à rebours EN JOURS (voir `minuteur_jours`) : le reste est
+/// calculé ICI, à partir de la date du jour — la page n'a rien à deviner.
+fn echeances_json(e: &Echeances, aujourdhui: minuteur_jours::Jour) -> Vec<serde_json::Value> {
+    e.liste
+        .iter()
+        .map(|x| {
+            json!({
+                "id": x.id, "nom": x.nom, "date": minuteur_jours::ecrire_date(x.date),
+                "jours": minuteur_jours::jours_restants(x.date, aujourdhui),
+            })
+        })
+        .collect()
+}
+
+fn etat_json(m: &Minuteur, e: &Echeances, aujourdhui: minuteur_jours::Jour, maintenant_ms: i64, sons: &[String]) -> serde_json::Value {
     let comptes: Vec<serde_json::Value> = m
         .comptes
         .iter()
@@ -139,6 +156,9 @@ fn etat_json(m: &Minuteur, maintenant_ms: i64, sons: &[String]) -> serde_json::V
         "maintenantMs": maintenant_ms,
         "comptes": comptes,
         "alarmes": alarmes,
+        "echeances": echeances_json(e, aujourdhui),
+        "echeanceAnMin": minuteur_jours::AN_MIN,
+        "echeanceAnMax": minuteur_jours::AN_MAX,
         "sonComptes": m.son_comptes,
         "sons": sons,
         "quiSonne": m.noms_qui_sonnent(),
@@ -179,11 +199,18 @@ fn push_state() {
     // frame et la page serait reconstruite soixante fois par seconde. La page
     // n'a besoin de l'instant que pour recaler son horloge sur celle de Rust,
     // et celui de la poussée suffit.
-    let cle = minuteur::lire(|m| format!("{m:?}|{sons:?}|{}", CONTENT_SCALE.with(Cell::get)));
+    // ⚠️ **LE JOUR D'AUJOURD'HUI ENTRE, LUI, DANS LA CLÉ** : à minuit les « jours
+    // restants » changent sans qu'aucun état ne bouge, et la page doit le savoir.
+    let (aujourdhui, _) = minuteur::jour_et_heure();
+    let cle = minuteur::lire(|m| {
+        minuteur_jours::lire(|e| format!("{m:?}|{e:?}|{aujourdhui:?}|{sons:?}|{}", CONTENT_SCALE.with(Cell::get)))
+    });
     if PAYLOAD.with(|c| c.borrow().as_deref() == Some(cle.as_str())) {
         return;
     }
-    let payload = minuteur::lire(|m| etat_json(m, minuteur::maintenant_ms(), &sons));
+    let payload = minuteur::lire(|m| {
+        minuteur_jours::lire(|e| etat_json(m, e, aujourdhui, minuteur::maintenant_ms(), &sons))
+    });
     PAYLOAD.with(|c| *c.borrow_mut() = Some(cle));
     cef_popup::execute_js(&SLOT, &format!("window.setState({payload})"));
 }
@@ -211,6 +238,17 @@ fn ajouter_compte(secondes: &str, nom: &str) {
             minuteur::modifier(|m| m.ajouter_compte(nom, s * 1000, minuteur::maintenant_ms()));
         }
         _ => crate::diag!("[minuteur] durée refusée : {secondes:?}"),
+    }
+}
+
+/// Un compte à rebours en jours : la date vient de la page (`AAAA-MM-JJ`) et
+/// est relue STRICTEMENT — une date inexistante est refusée, jamais corrigée.
+fn ajouter_echeance(date: &str, nom: &str) {
+    let Some(date) = minuteur_jours::lire_date(date) else {
+        return crate::diag!("[minuteur] échéance refusée (date) : {date:?}");
+    };
+    if !minuteur_jours::modifier(|e| e.ajouter(nom, date)) {
+        crate::diag!("[minuteur] échéance refusée (liste pleine ou date impossible)");
     }
 }
 
@@ -257,6 +295,12 @@ pub fn dispatch_actions() {
             ["compte-supprimer", id] => avec_id(id, Minuteur::supprimer_compte),
             ["alarme-enregistrer", id, heure, jours, son_choisi] => enregistrer_alarme(id, heure, jours, son_choisi, ""),
             ["alarme-enregistrer", id, heure, jours, son_choisi, nom] => enregistrer_alarme(id, heure, jours, son_choisi, nom),
+            ["echeance-ajouter", date] => ajouter_echeance(date, ""),
+            ["echeance-ajouter", date, nom] => ajouter_echeance(date, nom),
+            ["echeance-supprimer", id] => match id.parse::<u64>() {
+                Ok(id) => minuteur_jours::modifier(|e| e.supprimer(id)),
+                Err(_) => crate::diag!("[minuteur] échéance illisible : {id:?}"),
+            },
             ["alarme-basculer", id] => {
                 let (jour, heure) = minuteur::jour_et_heure();
                 avec_id(id, |m, id| m.basculer_alarme(id, jour, heure));
@@ -367,6 +411,26 @@ mod tests {
         rust.sort();
         rust.dedup();
         assert_eq!(page, rust);
+    }
+
+    #[test]
+    fn l_etat_donne_a_la_page_les_jours_restants_deja_calcules() {
+        let mut e = Echeances::default();
+        e.ajouter("Noël", (2026, 12, 25));
+        e.ajouter("Hier", (2026, 12, 17));
+        let etat = etat_json(&Minuteur::default(), &e, (2026, 12, 18), 0, &[]);
+        let liste = etat["echeances"].as_array().unwrap();
+        assert_eq!(liste.len(), 2);
+        assert_eq!((liste[0]["nom"].as_str(), liste[0]["jours"].as_i64()), (Some("Hier"), Some(-1)));
+        assert_eq!((liste[1]["date"].as_str(), liste[1]["jours"].as_i64()), (Some("2026-12-25"), Some(7)));
+    }
+
+    #[test]
+    fn la_page_emploie_les_deux_verbes_des_echeances() {
+        const PAGE: &str = include_str!("../../assets/popups/minuteur.html");
+        for verbe in ["echeance-ajouter", "echeance-supprimer"] {
+            assert!(PAGE.contains(&format!("go(\"{verbe}\"")), "{verbe} absent de la page");
+        }
     }
 
     #[test]

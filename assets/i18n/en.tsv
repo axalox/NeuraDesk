@@ -954,6 +954,17 @@ Tour	Lap
 Tours	Laps
 Tous les jours	Every day
 Une fois	Once
+Aucune échéance.	No deadlines.
+Compter les jours jusqu'à une date	Count the days until a date
+Dans	In
+Échéance	Deadline
+Échéances	Deadlines
+jour écoulé	day ago
+jour restant	day left
+jours	days
+jours écoulés	days ago
+jours restants	days left
+nombre de jours	number of days
 min de longue pause, toutes les	min long break, every
 min de pause	min break
 min de travail	min work
@@ -3128,8 +3139,8 @@ Accent et syllabes	Stress and syllables
 Anglais	English
 Autres sons	Other sounds
 Consonnes	Consonants
-D'après la table de l'alphabet phonétique du Grand Robert	Based on the phonetic alphabet table of the Grand Robert
-D'après la table des symboles phonétiques du Cambridge Dictionary	Based on the phonetic symbols table of the Cambridge Dictionary
+D'après la table de l'alphabet phonétique du Grand Robert · sons : Wikimedia Commons (CC BY-SA)	Based on the phonetic alphabet table of the Grand Robert · sounds: Wikimedia Commons (CC BY-SA)
+D'après la table des symboles phonétiques du Cambridge Dictionary · sons : Wikimedia Commons (CC BY-SA)	Based on the phonetic symbols table of the Cambridge Dictionary · sounds: Wikimedia Commons (CC BY-SA)
 Diphtongues	Diphthongs
 Signes	Signs
 UK, r de liaison	UK, linking r
@@ -4890,3 +4901,7 @@ Oui, à la corbeille	Yes, move to the recycle bin
 Mettre le fichier de ce livre à la corbeille ? Il disparaît de l'ordinateur (récupérable dans la corbeille).	Move this book's file to the recycle bin? It disappears from the computer (recoverable from the recycle bin).
 {} livre	{} book
 {} livres	{} books
+Déplacer le dossier dans :	Move the folder to:
+Déplacer ici	Move here
+Déplacer le dossier dans un autre dossier (avec son contenu)	Move the folder into another folder (with its contents)
+Écouter le son seul (une consonne se dit entre deux voyelles)	Listen to the sound on its own (a consonant is said between two vowels)

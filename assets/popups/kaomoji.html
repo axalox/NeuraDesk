@@ -535,6 +535,10 @@
       ouvrirEditeur(false);
     }
   });
+
+  // La page est chargée et `setState` est défini : Rust peut (re)pousser l'état. Sans cet
+  // appel, l'état poussé à la PREMIÈRE ouverture (avant la fin du chargement) était perdu.
+  go("ready");
 </script>
 </body>
 </html>

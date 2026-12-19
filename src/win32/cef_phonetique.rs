@@ -18,6 +18,7 @@
 //! on passe de l'un à l'autre.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -28,7 +29,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::gfx::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec, PART_ECRAN};
-use crate::win32::phonetique::{self, LANGUES};
+use crate::win32::phonetique::{self, Symbole, LANGUES};
+use crate::win32::phonetique_sons;
 use crate::win32::{lecture_voix, tts_catalogue as catalogue, tts_installation as installation};
 
 thread_local! {
@@ -133,7 +135,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
         return;
     }
     crate::diag!("[phonetique] ouverture : rect {rect:?} (x,y,largeur,hauteur)");
-    PAYLOAD.with(|p| *p.borrow_mut() = None);
+    oublier_l_etat_pousse();
     // Le zoom de la page suit la taille que `rect_pour_ecran_primaire` a donnée.
     cef_popup::regler_zoom_textes(&SLOT, crate::win32::taille_panneaux::global(crate::win32::taille_panneaux::TEXTES), rect);
     cef_popup::montrer_fenetre(&SLOT, &SPEC, rect, gfx);
@@ -152,6 +154,13 @@ pub fn debug_dump_backbuffer(path: &std::path::Path) -> bool {
     cef_popup::debug_dump_backbuffer(&SLOT, path)
 }
 
+/// **OUBLIE LE DERNIER ÉTAT POUSSÉ** : le prochain `push_state` repart pour de bon. Appelé à l'ouverture, ET quand la
+/// page dit `ready` — sans quoi l'état poussé à la PREMIÈRE ouverture, avant la fin du chargement, était perdu
+/// (la fenêtre restait VIDE) et la rafale ne le renvoyait pas, l'état étant identique.
+fn oublier_l_etat_pousse() {
+    PAYLOAD.with(|p| *p.borrow_mut() = None);
+}
+
 /// L'état de la page : les deux onglets, leurs groupes et leurs symboles. ⚠️ **LA
 /// TABLE VIENT D'ICI, PAS DE LA PAGE** — une seconde copie dans `phonetique.html`
 /// divergerait au premier symbole ajouté.
@@ -166,7 +175,7 @@ fn etat_json() -> String {
                     let symboles: Vec<serde_json::Value> = g
                         .symboles
                         .iter()
-                        .map(|e| serde_json::json!({ "s": e.symbole, "ex": e.exemple, "note": e.note, "lire": phonetique::texte_a_lire(e).is_some() }))
+                        .map(|e| serde_json::json!({ "s": e.symbole, "ex": e.exemple, "note": e.note, "lire": phonetique::texte_a_lire(e).is_some(), "seul": phonetique_sons::fichier_du_son(l.code, e.symbole).is_some() }))
                         .collect();
                     serde_json::json!({ "nom": g.nom, "symboles": symboles })
                 })
@@ -255,6 +264,10 @@ pub fn dispatch_actions() {
         let mut morceaux = reste.split('/');
         let (Some(verbe), index) = (morceaux.next(), morceaux.next()) else { continue };
         match verbe {
+            "ready" => {
+                oublier_l_etat_pousse();
+                push_state();
+            }
             "deplacer" => {
                 if let Some(hwnd) = cef_popup::hwnd(&SLOT) {
                     cef_popup::deplacer_par_le_systeme(hwnd, "phonetique");
@@ -283,6 +296,20 @@ pub fn dispatch_actions() {
                 };
                 if !lecture_voix::dire_un_mot(&texte, code) {
                     crate::diag!("[phonetique] écoute impossible ({code}) : pas de voix, ou synthèse refusée");
+                }
+            }
+            "ecouter-seul" => {
+                let Some(index) = index.and_then(|i| i.parse::<usize>().ok()) else {
+                    crate::diag!("[phonetique] index illisible");
+                    continue;
+                };
+                let Some(chemin) = son_par_index(index) else {
+                    crate::diag!("[phonetique] pas de son seul à l'index {index}");
+                    continue;
+                };
+                // Un VRAI enregistrement (Wikipédia), joué par MCI : aucune voix à installer.
+                if let Err(e) = crate::win32::son::jouer_ecoute(&chemin) {
+                    crate::diag!("[phonetique] ⛔ son seul illisible ({}) : {e}", chemin.display());
                 }
             }
             "installer" => {
@@ -323,12 +350,27 @@ pub fn dispatch_actions() {
 
 /// **LE MOT À DIRE D'UN INDEX GLOBAL**, avec la langue de SON onglet (pas celle de la détection).
 fn texte_a_lire_par_index(index: usize) -> Option<(&'static str, String)> {
+    let (code, e) = entree_par_index(index)?;
+    phonetique::texte_a_lire(e).map(|texte| (code, texte))
+}
+
+/// **LE SON SEUL D'UN INDEX GLOBAL** : le chemin du MP3 de son symbole, `None` s'il n'a pas d'enregistrement
+/// (voir `phonetique_sons`). L'index est celui des onglets : la langue vient de l'onglet où l'on a cliqué.
+fn son_par_index(index: usize) -> Option<PathBuf> {
+    let (code, e) = entree_par_index(index)?;
+    let fichier = phonetique_sons::fichier_du_son(code, e.symbole)?;
+    let dossier = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    Some(phonetique_sons::chemin_du_son(&dossier, fichier))
+}
+
+/// **L'ENTRÉE D'UN INDEX GLOBAL** et le code de la langue de son onglet — onglets puis groupes, dans l'ordre de
+/// la page. L'ÉCOUTE DES MOTS et celle du SON SEUL partent de là : une seule règle pour « quel symbole ».
+fn entree_par_index(index: usize) -> Option<(&'static str, &'static Symbole)> {
     let mut reste = index;
     for langue in LANGUES {
         let n: usize = langue.groupes.iter().map(|g| g.symboles.len()).sum();
         if reste < n {
-            let e = langue.groupes.iter().flat_map(|g| g.symboles.iter()).nth(reste)?;
-            return phonetique::texte_a_lire(e).map(|texte| (langue.code, texte));
+            return langue.groupes.iter().flat_map(|g| g.symboles.iter()).nth(reste).map(|e| (langue.code, e));
         }
         reste -= n;
     }
@@ -384,8 +426,8 @@ fn code_pour_point(rect: [i32; 4], (x, y): (i32, i32)) -> i32 {
 mod tests {
     use super::*;
 
-    fn verbes_connus() -> [&'static str; 7] {
-        ["frapper", "copier", "deplacer", "epingler", "fermer", "ecouter", "installer"]
+    fn verbes_connus() -> [&'static str; 9] {
+        ["frapper", "copier", "deplacer", "epingler", "fermer", "ecouter", "ecouter-seul", "installer", "ready"]
     }
 
     /// ⭐ **LA PAGE ET RUST PARLENT LE MÊME LANGAGE** — même contrat que
@@ -497,6 +539,58 @@ mod tests {
         assert_eq!(texte_a_lire_par_index(105), None, "au-delà de la table");
         let ar = phonetique::entrees().position(|e| e.symbole == "ʀ").unwrap();
         assert_eq!(texte_a_lire_par_index(ar), None, "pas de mot à dire pour ʀ");
+    }
+
+    /// ⭐ **LA PREMIÈRE OUVERTURE** (même défaut que les kaomojis, mesuré le 2026-12-18 : fenêtre VIDE) — l'état
+    /// poussé avant la fin du chargement de la page est perdu, et `PAYLOAD` empêche la rafale de le renvoyer.
+    /// La page dit `ready` quand `setState` existe ; Rust oublie alors ce qu'il croit avoir poussé.
+    #[test]
+    fn le_ready_de_la_page_fait_oublier_l_etat_deja_pousse() {
+        PAYLOAD.with(|p| *p.borrow_mut() = Some("etat deja pousse".to_string()));
+        oublier_l_etat_pousse();
+        assert_eq!(PAYLOAD.with(|p| p.borrow().clone()), None);
+    }
+
+    #[test]
+    fn la_page_annonce_qu_elle_est_prete_apres_avoir_defini_set_state() {
+        let page = include_str!("../../assets/popups/phonetique.html");
+        let definition = page.find("window.setState = function").expect("la page définit setState");
+        let annonce = page.find("go(\"ready\")").expect("la page annonce `ready`");
+        assert!(annonce > definition, "`ready` doit venir APRÈS la définition de `setState`");
+    }
+
+    /// ⭐ **LE SON SEUL DÉSIGNÉ PAR L'INDEX PORTE LA LANGUE DE SON ONGLET** : « ʃ » existe dans les deux
+    /// tables et se dit avec la voix de l'onglet où l'on a cliqué (un seul enregistrement par symbole).
+    #[test]
+    fn l_index_du_son_seul_porte_la_langue_de_son_onglet() {
+        let rang = |code: &str, symbole: &str| {
+            let debut: usize = LANGUES.iter().take_while(|l| l.code != code).map(|l| l.groupes.iter().map(|g| g.symboles.len()).sum::<usize>()).sum();
+            let langue = LANGUES.iter().find(|l| l.code == code).unwrap();
+            debut + langue.groupes.iter().flat_map(|g| g.symboles.iter()).position(|e| e.symbole == symbole).unwrap()
+        };
+        let nom = |i: usize| son_par_index(i).and_then(|c| c.file_stem().map(|n| n.to_string_lossy().into_owned()));
+        assert_eq!(nom(rang("fr", "ʃ")).as_deref(), Some("voiceless-palato-alveolar-sibilant"));
+        assert_eq!(nom(rang("en", "ʃ")), nom(rang("fr", "ʃ")), "le même enregistrement dans les deux onglets");
+        assert_eq!(nom(rang("fr", "i")).as_deref(), Some("close-front-unrounded-vowel"));
+        assert!(son_par_index(rang("fr", "ʃ")).unwrap().to_string_lossy().ends_with(".mp3"));
+        assert_eq!(son_par_index(rang("fr", "'")), None, "l'apostrophe n'a pas de son");
+        assert_eq!(son_par_index(rang("en", "ˈ")), None, "l'accent non plus");
+        assert_eq!(son_par_index(105), None, "au-delà de la table");
+    }
+
+    /// La page ne montre le bouton « son seul » que pour les symboles qui en ont un : `seul` suit la table.
+    #[test]
+    fn l_etat_dit_quels_symboles_ont_un_son_seul() {
+        let json: serde_json::Value = serde_json::from_str(&etat_json()).expect("un JSON valide");
+        let mut rang = 0;
+        for langue in json["langues"].as_array().unwrap() {
+            for symbole in langue["groupes"].as_array().unwrap().iter().flat_map(|g| g["symboles"].as_array().unwrap()) {
+                assert_eq!(symbole["seul"].as_bool(), Some(son_par_index(rang).is_some()), "« {} » (rang {rang})", symbole["s"]);
+                rang += 1;
+            }
+        }
+        let muets = json["langues"].as_array().unwrap().iter().flat_map(|l| l["groupes"].as_array().unwrap()).flat_map(|g| g["symboles"].as_array().unwrap()).filter(|s| s["seul"] == false).count();
+        assert_eq!(muets, 29, "5 symboles français (apostrophe, 4 nasales) et 24 anglais (signes, diphtongues, syllabiques)");
     }
 
     /// Une langue sans voix propose la voix PAR DÉFAUT de cette langue, avec sa taille.

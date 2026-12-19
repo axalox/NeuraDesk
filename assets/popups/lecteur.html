@@ -226,8 +226,18 @@
     const c = COULEURS[r.theme];
     $("zone").style.background = c ? c.fond : "transparent";
     if (vue && vue.renderer) {
-      vue.renderer.setAttribute("flow", r.defilement ? "scrolled" : "paginated");
-      if (vue.renderer.setStyles) vue.renderer.setStyles(cssDuLivre());
+      // ⚠️ **SEULEMENT CE QUI CHANGE** : `setAttribute("flow", …)` fait refaire la mise en
+      // page à foliate (`attributeChangedCallback`) MÊME à valeur identique, et
+      // `setStyles` recalcule les colonnes. Or chaque cran de molette envoie la position
+      // à Rust, qui repousse l'état à la frame suivante : réappliquer ici à chaque
+      // `setState` ramenait la lecture en arrière (« le défilement repart en arrière »).
+      const flux = r.defilement ? "scrolled" : "paginated";
+      if (vue.renderer.getAttribute("flow") !== flux) vue.renderer.setAttribute("flow", flux);
+      const css = vue.renderer.setStyles ? cssDuLivre() : null;
+      if (css !== null && vue.renderer.__ndCss !== css) {
+        vue.renderer.__ndCss = css;
+        vue.renderer.setStyles(css);
+      }
     }
   }
 
@@ -257,6 +267,7 @@
   let dossierCourant = null; // l'identifiant du dossier ouvert (null : la racine)
   let saisie = null;         // { id: null|<dossier à renommer>, valeur } : le champ de nom
   let rangement = null;      // l'identifiant du livre dont on choisit le dossier
+  let deplacement = null;    // l'identifiant du DOSSIER dont on choisit le nouveau parent
   let confirmation = null;   // l'identifiant du livre dont on confirme la suppression
   const listeDossiers = () => state.dossiers || [];
   const dossierDe = (id) => listeDossiers().find((d) => d.id === id) || null;
@@ -313,6 +324,25 @@
     accueil.appendChild(el("button", { class: "discret", onclick: () => { rangement = null; rendreAccueil(); } }, ["Annuler"]));
   }
 
+  // Le choix du nouvel emplacement d'un DOSSIER : la racine, puis les dossiers qui ne sont ni lui ni l'un de ses descendants
+  // (un dossier ne peut pas entrer dans son propre sous-arbre ; Rust le refuse aussi, mais on ne propose pas l'impossible).
+  function rendreDeplacement(accueil, dossier) {
+    accueil.appendChild(el("h2", {}, ["Déplacer le dossier dans :"]));
+    accueil.appendChild(el("div", { class: "nom" }, [dossier.nom]));
+    const choix = (libelle, id, retrait) => el("div", { class: "livre choix" + ((dossier.parent || null) === id ? " courant" : ""), style: "margin-left:" + retrait * 18 + "px" }, [
+      icone(id ? "folder" : "folder-open"),
+      el("div", { class: "texte" }, [el("div", { class: "nom" }, [libelle])]),
+      el("button", { class: "discret", onclick: () => { deplacement = null; go("dossier-deplacer", dossier.id, id || "-"); } }, [(dossier.parent || null) === id ? "Ici" : "Déplacer ici"]),
+    ]);
+    accueil.appendChild(choix("Livres (à la racine)", null, 0));
+    const enfants = (parent, niveau) => listeDossiers().filter((d) => (d.parent || null) === parent && d.id !== dossier.id).forEach((d) => {
+      accueil.appendChild(choix(d.nom, d.id, niveau));
+      enfants(d.id, niveau + 1);
+    });
+    enfants(null, 1);
+    accueil.appendChild(el("button", { class: "discret", onclick: () => { deplacement = null; rendreAccueil(); } }, ["Annuler"]));
+  }
+
   function ligneDeDossier(d) {
     const contenu = state.livres.filter((l) => dansLeDossier(l, d.id)).length;
     return el("div", { class: "livre dossier" }, [
@@ -322,6 +352,7 @@
         el("div", { class: "detail" }, [contenu > 1 ? contenu + " livres" : contenu + " livre"]),
       ]),
       el("button", { class: "discret", title: "Renommer le dossier", onclick: () => { saisie = { id: d.id, valeur: d.nom }; rendreAccueil(); } }, [icone("pencil-simple")]),
+      el("button", { class: "discret", title: "Déplacer le dossier dans un autre dossier (avec son contenu)", onclick: () => { deplacement = d.id; rendreAccueil(); } }, [icone("arrow-square-out")]),
       el("button", { class: "discret", title: "Supprimer le dossier (les livres et sous-dossiers remontent d'un niveau, rien n'est effacé)", onclick: () => go("dossier-supprimer", d.id) }, [icone("x")]),
     ]);
   }
@@ -363,10 +394,15 @@
     $("b-sync").title = s.actif ? "Synchronisation activée (cliquer pour la couper)" : "Synchroniser avec le serveur";
     if (dossierCourant && !dossierDe(dossierCourant)) dossierCourant = null; // supprimé entre-temps
     if (rangement && !state.livres.some((l) => l.id === rangement)) rangement = null;
+    if (deplacement && !dossierDe(deplacement)) deplacement = null; // supprimé entre-temps
     if (confirmation && !state.livres.some((l) => l.id === confirmation)) confirmation = null;
     accueil.replaceChildren();
     if (rangement) {
       rendreRangement(accueil, state.livres.find((l) => l.id === rangement));
+      return;
+    }
+    if (deplacement) {
+      rendreDeplacement(accueil, dossierDe(deplacement));
       return;
     }
     accueil.appendChild(el("div", { class: "detail", id: "etat-sync" }, [phraseSync()]));

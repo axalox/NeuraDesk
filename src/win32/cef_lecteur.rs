@@ -20,7 +20,7 @@
 //! - `lire-stop` — coupe la lecture
 //! - `chercher/<moteur>/<texte>` — ouvre la recherche sur le web dans le navigateur par défaut (voir `lecteur_recherche`)
 //! - `oublier/<id>`
-//! - `dossier-creer/<parent|->/<nom>`, `dossier-renommer/<id>/<nom>`, `dossier-supprimer/<id>` (les dossiers de rangement : locaux)
+//! - `dossier-creer/<parent|->/<nom>`, `dossier-renommer/<id>/<nom>`, `dossier-deplacer/<id>/<parent|->`, `dossier-supprimer/<id>` (les dossiers de rangement : locaux)
 //! - `livre-ranger/<id>/<dossier|->`, `livre-supprimer/<id>` (le fichier part À LA CORBEILLE, jamais définitivement)
 //! - `annot-ajouter/<livre>/<id>/<genre>/<couleur>/<cfi>/<extrait>` — un surlignage ou un signet (voir `lecteur_annotations`)
 //! - `annot-modifier/<livre>/<id>/<couleur>/<note>` et `annot-supprimer/<livre>/<id>`
@@ -395,6 +395,20 @@ fn renommer_un_dossier(id: &str, nom: &str) {
     }
 }
 
+fn deplacer_un_dossier(id: &str, parent: &str) {
+    let parent = dossier_ou_racine(parent);
+    let mut fait = false;
+    modifier(|e| {
+        fait = e.deplacer_dossier(id, parent);
+        fait
+    });
+    if fait {
+        push_state();
+    } else {
+        refuser("Dossier non déplacé : il ne peut pas entrer dans lui-même ni dans l'un de ses sous-dossiers, un dossier du même nom existe déjà là, ou ce serait trop de niveaux.");
+    }
+}
+
 fn noter_la_position(id: &str, fraction: &str, cfi: &str) {
     let fraction = fraction.parse().unwrap_or(0.0);
     // Le nom et le chemin déjà connus survivent (voir `Etat::noter`). Un livre inconnu est ignoré : la page ne note que ce
@@ -517,6 +531,7 @@ pub fn dispatch_actions() {
             }
             ["dossier-creer", parent, nom] => creer_un_dossier(parent, nom),
             ["dossier-renommer", id, nom] => renommer_un_dossier(id, nom),
+            ["dossier-deplacer", id, parent] => deplacer_un_dossier(id, parent),
             ["dossier-supprimer", id] => {
                 modifier(|e| e.supprimer_dossier(id));
                 push_state();
@@ -570,6 +585,21 @@ mod tests {
 
     const PAGE: &str = include_str!("../../assets/popups/lecteur.html");
 
+    /// ⭐ **LA LECTURE NE RECULE PAS À LA MOLETTE** : chaque cran envoie la position, Rust
+    /// repousse l'état, `setState` rappelle `appliquerReglages`. `setAttribute("flow")`
+    /// refait la mise en page de foliate MÊME à valeur identique : la page ne le pose donc
+    /// que si le flux a changé (et ne rapplique les styles que s'ils ont changé).
+    #[test]
+    fn les_reglages_ne_refont_pas_la_mise_en_page_a_chaque_etat_pousse() {
+        assert!(
+            PAGE.contains(r#"if (vue.renderer.getAttribute("flow") !== flux) vue.renderer.setAttribute("flow", flux);"#),
+            "le flux ne doit être posé que s'il change"
+        );
+        assert!(PAGE.contains("vue.renderer.__ndCss !== css"), "les styles ne doivent être reposés que s'ils changent");
+        let appels = PAGE.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains(r#"setAttribute("flow""#)).count();
+        assert_eq!(appels, 1, "un seul endroit pose le flux");
+    }
+
     #[test]
     fn le_nom_affiche_est_celui_du_fichier() {
         assert_eq!(nom_du_fichier(Path::new("C:\\livres\\Le Rouge et le Noir.epub")), "Le Rouge et le Noir.epub");
@@ -581,7 +611,7 @@ mod tests {
     fn la_page_et_rust_parlent_des_memes_verbes() {
         let source = include_str!("cef_lecteur.rs");
         let corps = &source[source.find("pub fn dispatch_actions").unwrap()..source.find("pub fn hide_if_focus_elsewhere").unwrap()];
-        for verbe in ["ready", "close", "ouvrir", "ouvrir-livre", "position", "reglages", "oublier", "chercher", "lire-texte", "lire-stop", "annot-ajouter", "annot-modifier", "annot-supprimer", "sync-basculer", "sync-maintenant", "fichier-envoyer", "fichier-telecharger", "dossier-creer", "dossier-renommer", "dossier-supprimer", "livre-ranger", "livre-supprimer"] {
+        for verbe in ["ready", "close", "ouvrir", "ouvrir-livre", "position", "reglages", "oublier", "chercher", "lire-texte", "lire-stop", "annot-ajouter", "annot-modifier", "annot-supprimer", "sync-basculer", "sync-maintenant", "fichier-envoyer", "fichier-telecharger", "dossier-creer", "dossier-renommer", "dossier-deplacer", "dossier-supprimer", "livre-ranger", "livre-supprimer"] {
             assert!(corps.contains(&format!("[\"{verbe}\"")), "le verbe « {verbe} » n'a pas de bras dans dispatch_actions");
             assert!(PAGE.contains(&format!("go(\"{verbe}\"")), "le verbe « {verbe} » n'est envoyé nulle part par lecteur.html");
         }

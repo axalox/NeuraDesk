@@ -664,7 +664,10 @@ pub fn load_zones() -> EtatZones {
     let version = table.get("version").and_then(|v| v.as_integer()).unwrap_or(1);
     let (zones, refuses) = zones_from_toml(&table);
     for refuse in &refuses {
-        eprintln!("[neuradesk] zones.toml : {refuse} ecarte");
+        // `crate::diag!` et non `eprintln!` : l'application est lancée détachée, sa sortie
+        // d'erreur ne va nulle part — c'est le journal qui porte la trace (même motif qu'en
+        // bas d'`app::run`, pour le rapport de migration).
+        crate::diag!("[zones] zones.toml : {refuse} ecarte");
     }
     EtatZones::Lues { zones, version }
 }
@@ -684,7 +687,7 @@ pub fn save_zones(zones: &crate::ui::zones::Zones) -> bool {
     // **toute** la configuration de zones, en silence. C'est la perte totale que ce chantier
     // existe pour éviter.
     if !load_zones().ecriture_permise() {
-        eprintln!("[neuradesk] zones.toml : ecriture REFUSEE (fichier illisible ou version plus recente)");
+        crate::diag!("[zones] zones.toml : ecriture REFUSEE (fichier illisible ou version plus recente)");
         return false;
     }
     if !write_config_atomique(ZONES_FILE, zones_to_toml(zones).to_string()) {
@@ -903,8 +906,8 @@ pub fn finaliser_la_migration(
     rapport: &crate::ui::zones::RapportMigration,
 ) -> bool {
     if !save_zones(zones) {
-        eprintln!(
-            "[neuradesk] zones.toml n'a pas pu etre ecrit ET relu — les anciens fichiers sont CONSERVES"
+        crate::diag!(
+            "[zones] zones.toml n'a pas pu etre ecrit ET relu — les anciens fichiers sont CONSERVES"
         );
         return false;
     }
@@ -915,10 +918,20 @@ pub fn finaliser_la_migration(
         }
         let cible = source.with_extension("txt.avant-zones-toml");
         if fs::rename(&source, &cible).is_err() {
-            eprintln!("[neuradesk] migration : {fichier} n'a pas pu etre renomme (conserve tel quel)");
+            crate::diag!("[zones] migration : {fichier} n'a pas pu etre renomme (conserve tel quel)");
         }
     }
-    save_zones_migration(rapport);
+    // ⛔ **UN RAPPORT VIDE NE SE PERSISTERE PAS** — 0 conservées, 0 recréées, 0 perdues,
+    // 0 taille abandonnée : la migration n'avait RIEN à migrer (la version précédente n'a
+    // jamais persisté de zone). Le panneau Réglages montre « Vos zones ont changé de format »
+    // dès qu'il lit un rapport — ce serait un bandeau qui promet un changement qui n'a pas
+    // eu lieu, et évoque des `.avant-zones-toml` qui n'existent pas. MESURE 2026-12-16
+    // (bac à sable zv6) : mise à jour depuis une vieille version, `icon_order.txt` présent,
+    // ni `zones.toml` ni anciens fichiers → « Aucune zone pour l'instant » sous ce bandeau,
+    // et le rapport vide scelle l'état pour toujours. Voir `RapportMigration::est_vide`.
+    if !rapport.est_vide() {
+        save_zones_migration(rapport);
+    }
     true
 }
 

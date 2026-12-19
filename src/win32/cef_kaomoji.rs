@@ -275,7 +275,7 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
         return;
     }
     crate::diag!("[kaomoji] ouverture : rect {rect:?} (x,y,largeur,hauteur)");
-    PAYLOAD.with(|p| *p.borrow_mut() = None);
+    oublier_l_etat_pousse();
     // Le zoom de la page suit la taille que `rect_pour_ecran_primaire` a donnée.
     cef_popup::regler_zoom_textes(&SLOT, crate::win32::taille_panneaux::global(crate::win32::taille_panneaux::TEXTES), rect);
     cef_popup::montrer_fenetre(&SLOT, &SPEC, rect, gfx);
@@ -326,6 +326,14 @@ fn etat_json() -> String {
         "epingle": crate::config::load_kaomoji_premier_plan(),
     })
     .to_string()
+}
+
+/// **OUBLIE LE DERNIER ÉTAT POUSSÉ** : le prochain `push_state` repartira même si le JSON est
+/// identique. Appelée à l'ouverture, et quand la page annonce `ready` — ⛔ la rafale ne suffit
+/// pas : `PAYLOAD` bloque tout renvoi d'un état identique, donc une poussée perdue (page pas
+/// encore chargée à la PREMIÈRE ouverture) ne serait jamais rattrapée.
+fn oublier_l_etat_pousse() {
+    PAYLOAD.with(|p| *p.borrow_mut() = None);
 }
 
 /// Repousse l'état si la page ne l'a pas encore reçu (voir `RAFALE`).
@@ -381,6 +389,11 @@ pub fn dispatch_actions() {
         let Some(verbe) = morceaux.next() else { continue };
         let premier = morceaux.next();
         match verbe {
+            // La page vient de charger et de définir `setState` : lui (re)donner son état.
+            "ready" => {
+                oublier_l_etat_pousse();
+                push_state();
+            }
             "deplacer" => {
                 if let Some(hwnd) = cef_popup::hwnd(&SLOT) {
                     cef_popup::deplacer_par_le_systeme(hwnd, "kaomoji");
@@ -581,7 +594,28 @@ mod tests {
             "perso-ajouter",
             "perso-modifier",
             "perso-supprimer",
+            // La page annonce qu'elle est chargée : Rust lui renvoie alors son état.
+            "ready",
         ]
+    }
+
+    /// ⭐ **LA PREMIÈRE OUVERTURE NE DOIT PAS RESTER VIDE** — à la première ouverture la page
+    /// n'a pas fini de charger quand Rust pousse l'état : `if (window.setState)` est faux et la
+    /// poussée est perdue. La rafale ne la rattrape PAS (`PAYLOAD` bloque tout renvoi d'un état
+    /// identique). Le geste « ready » de la page doit donc OUBLIER l'état poussé.
+    #[test]
+    fn le_ready_de_la_page_fait_oublier_l_etat_deja_pousse() {
+        PAYLOAD.with(|p| *p.borrow_mut() = Some("etat deja pousse".to_string()));
+        oublier_l_etat_pousse();
+        assert_eq!(PAYLOAD.with(|p| p.borrow().clone()), None);
+    }
+
+    #[test]
+    fn la_page_annonce_qu_elle_est_prete_apres_avoir_defini_set_state() {
+        let page = include_str!("../../assets/popups/kaomoji.html");
+        let definition = page.find("window.setState = function").expect("la page définit setState");
+        let annonce = page.find("go(\"ready\")").expect("la page annonce `ready`");
+        assert!(annonce > definition, "`ready` doit venir APRÈS la définition de `setState`");
     }
 
     /// ⭐ **LA PAGE ET RUST DOIVENT PARLER LE MÊME LANGAGE** — même contrat que

@@ -242,6 +242,87 @@ impl Etat {
         }
     }
 
+    /// Le dossier `id` et tous ses descendants (lui compris).
+    fn sous_arbre(&self, id: &str) -> Vec<String> {
+        let mut ids = vec![id.to_string()];
+        let mut i = 0;
+        while i < ids.len() {
+            let courant = ids[i].clone();
+            ids.extend(self.dossiers.iter().filter(|d| d.parent.as_deref() == Some(courant.as_str())).map(|d| d.id.clone()));
+            i += 1;
+        }
+        ids
+    }
+
+    /// Combien de niveaux compte le sous-arbre de `id` (lui compris) : 1 pour un dossier sans enfant.
+    fn hauteur_du_sous_arbre(&self, id: &str) -> usize {
+        1 + self.dossiers.iter().filter(|d| d.parent.as_deref() == Some(id)).map(|d| self.hauteur_du_sous_arbre(&d.id)).max().unwrap_or(0)
+    }
+
+    /// Déplace un dossier (avec ses sous-dossiers et ses livres) sous `parent`, ou à la racine (`None`). `false` — et rien ne bouge —
+    /// si le dossier ou le parent est inconnu, si le parent est le dossier lui-même ou l'un de ses descendants (cycle), si le sous-arbre
+    /// dépasserait `PROFONDEUR_MAX` à son nouvel endroit, ou si un dossier du même nom existe déjà là. Le rendre à son parent actuel
+    /// est permis et sans effet.
+    pub fn deplacer_dossier(&mut self, id: &str, parent: Option<&str>) -> bool {
+        let Some(actuel) = self.dossiers.iter().find(|d| d.id == id).map(|d| d.parent.clone()) else { return false };
+        if parent.is_some_and(|p| !self.dossiers.iter().any(|d| d.id == p)) {
+            return false;
+        }
+        if actuel.as_deref() == parent {
+            return true;
+        }
+        if parent.is_some_and(|p| self.sous_arbre(id).iter().any(|d| d == p)) {
+            return false;
+        }
+        let profondeur_du_parent = match parent {
+            Some(p) => match self.profondeur(p) {
+                Some(n) => n,
+                None => return false,
+            },
+            None => 0,
+        };
+        if profondeur_du_parent + self.hauteur_du_sous_arbre(id) > PROFONDEUR_MAX {
+            return false;
+        }
+        let nom = match self.dossiers.iter().find(|d| d.id == id) {
+            Some(d) => d.nom.to_lowercase(),
+            None => return false,
+        };
+        if self.dossiers.iter().any(|d| d.id != id && d.parent.as_deref() == parent && d.nom.to_lowercase() == nom) {
+            return false;
+        }
+        if let Some(d) = self.dossiers.iter_mut().find(|d| d.id == id) {
+            d.parent = parent.map(str::to_string);
+        }
+        self.remettre_les_parents_avant_les_enfants();
+        true
+    }
+
+    /// Rétablit l'invariant « un parent précède ses enfants » après un changement de parent, SANS toucher à l'ordre relatif des
+    /// autres dossiers : on reparcourt la liste en plaçant à chaque passage ceux dont le parent est déjà posé.
+    fn remettre_les_parents_avant_les_enfants(&mut self) {
+        let mut restant = std::mem::take(&mut self.dossiers);
+        while !restant.is_empty() {
+            let avant = restant.len();
+            let mut encore = Vec::new();
+            for d in restant {
+                if d.parent.as_deref().is_none_or(|p| self.dossiers.iter().any(|x| x.id == p)) {
+                    self.dossiers.push(d);
+                } else {
+                    encore.push(d);
+                }
+            }
+            restant = encore;
+            if restant.len() == avant {
+                // Un parent introuvable (ne peut pas arriver ici) : on ne perd rien, on les met à la racine.
+                for mut d in restant.drain(..) {
+                    d.parent = None;
+                    self.dossiers.push(d);
+                }
+            }
+        }
+    }
+
     /// Supprime un dossier SANS rien perdre : ses sous-dossiers et ses livres montent d'un cran (chez son parent). `false` si inconnu.
     pub fn supprimer_dossier(&mut self, id: &str) -> bool {
         let Some(parent) = self.dossiers.iter().find(|d| d.id == id).map(|d| d.parent.clone()) else { return false };
@@ -489,6 +570,98 @@ mod tests {
         assert_eq!(etat.trouver(ID_A).unwrap().dossier.as_deref(), Some(d.as_str()));
         assert!(etat.ranger(ID_A, None));
         assert_eq!(etat.trouver(ID_A).unwrap().dossier, None);
+    }
+
+    fn parent_de<'a>(etat: &'a Etat, id: &str) -> Option<&'a str> {
+        etat.dossiers.iter().find(|d| d.id == id).unwrap().parent.as_deref()
+    }
+
+    /// ⭐ L'invariant du modèle : un parent précède toujours ses enfants dans la liste.
+    fn parents_avant_enfants(etat: &Etat) -> bool {
+        etat.dossiers.iter().enumerate().all(|(i, d)| d.parent.as_deref().is_none_or(|p| etat.dossiers[..i].iter().any(|x| x.id == p)))
+    }
+
+    #[test]
+    fn un_dossier_se_deplace_dans_un_autre_avec_tout_son_contenu() {
+        let mut etat = Etat::default();
+        let romans = etat.creer_dossier(None, "Romans").unwrap();
+        let essais = etat.creer_dossier(None, "Essais").unwrap();
+        let policiers = etat.creer_dossier(Some(&romans), "Policiers").unwrap();
+        etat.noter(ID_A, "A", None, "", 0.0, 1);
+        etat.ranger(ID_A, Some(&policiers));
+        assert!(etat.deplacer_dossier(&romans, Some(&essais)));
+        assert_eq!(parent_de(&etat, &romans), Some(essais.as_str()));
+        assert_eq!(parent_de(&etat, &policiers), Some(romans.as_str()), "ses sous-dossiers le suivent");
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier.as_deref(), Some(policiers.as_str()), "ses livres aussi");
+        assert!(parents_avant_enfants(&etat), "Essais est créé APRÈS Romans : la liste doit être remise en ordre");
+        assert_eq!(etat.profondeur(&policiers), Some(3));
+    }
+
+    #[test]
+    fn un_dossier_remonte_a_la_racine() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "A").unwrap();
+        let b = etat.creer_dossier(Some(&a), "B").unwrap();
+        assert!(etat.deplacer_dossier(&b, None));
+        assert_eq!(parent_de(&etat, &b), None);
+    }
+
+    #[test]
+    fn un_dossier_ne_se_deplace_ni_dans_lui_meme_ni_dans_un_descendant() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "A").unwrap();
+        let b = etat.creer_dossier(Some(&a), "B").unwrap();
+        let c = etat.creer_dossier(Some(&b), "C").unwrap();
+        assert!(!etat.deplacer_dossier(&a, Some(&a)), "dans lui-même");
+        assert!(!etat.deplacer_dossier(&a, Some(&c)), "dans son petit-enfant : cycle");
+        assert!(!etat.deplacer_dossier(&a, Some(&b)), "dans son enfant : cycle");
+        assert_eq!(parent_de(&etat, &a), None, "rien n'a bougé");
+        assert!(parents_avant_enfants(&etat));
+    }
+
+    #[test]
+    fn un_deplacement_qui_depasse_la_profondeur_est_refuse() {
+        let mut etat = Etat::default();
+        let mut parent: Option<String> = None;
+        for n in 0..PROFONDEUR_MAX {
+            parent = Some(etat.creer_dossier(parent.as_deref(), &format!("niveau {n}")).unwrap());
+        }
+        let profond = parent.unwrap();
+        // Un dossier de la racine qui porte lui-même un sous-dossier : 2 niveaux de hauteur.
+        let a = etat.creer_dossier(None, "A").unwrap();
+        etat.creer_dossier(Some(&a), "A1").unwrap();
+        assert!(!etat.deplacer_dossier(&a, Some(&profond)), "sous le niveau le plus bas : trop profond");
+        assert_eq!(parent_de(&etat, &a), None);
+        // Même un dossier SANS enfant ne peut pas passer sous le niveau maximal.
+        let seul = etat.creer_dossier(None, "Seul").unwrap();
+        assert!(!etat.deplacer_dossier(&seul, Some(&profond)));
+        // Mais la profondeur du SOUS-ARBRE compte : sous le 6e niveau, A (hauteur 2) tient pile, pas sous le 7e.
+        let sixieme = etat.dossiers.iter().find(|d| d.nom == "niveau 5").unwrap().id.clone();
+        let septieme = etat.dossiers.iter().find(|d| d.nom == "niveau 6").unwrap().id.clone();
+        assert!(!etat.deplacer_dossier(&a, Some(&septieme)), "7 + 2 = 9 > 8");
+        assert!(etat.deplacer_dossier(&a, Some(&sixieme)), "6 + 2 = 8 : permis");
+    }
+
+    #[test]
+    fn un_deplacement_ne_cree_pas_de_doublon_de_nom() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "Romans").unwrap();
+        let b = etat.creer_dossier(None, "Essais").unwrap();
+        let ailleurs = etat.creer_dossier(Some(&b), "romans").unwrap();
+        assert!(!etat.deplacer_dossier(&a, Some(&b)), "« romans » existe déjà sous Essais (casse ignorée)");
+        assert_eq!(parent_de(&etat, &a), None);
+        assert!(!etat.deplacer_dossier(&ailleurs, None), "et « Romans » est déjà à la racine");
+    }
+
+    #[test]
+    fn deplacer_vers_l_endroit_actuel_ou_vers_l_inconnu() {
+        let mut etat = Etat::default();
+        let a = etat.creer_dossier(None, "A").unwrap();
+        let b = etat.creer_dossier(Some(&a), "B").unwrap();
+        assert!(etat.deplacer_dossier(&b, Some(&a)), "déjà là : sans effet, mais pas une erreur");
+        assert!(!etat.deplacer_dossier("inconnu", None));
+        assert!(!etat.deplacer_dossier(&b, Some("inconnu")));
+        assert_eq!(parent_de(&etat, &b), Some(a.as_str()));
     }
 
     #[test]
