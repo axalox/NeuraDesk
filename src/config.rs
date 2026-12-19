@@ -3741,6 +3741,12 @@ pub const FTP_INTEGRES: &str = "ftp_integres";
 /// barre de DROITE, après le client FTP (la dernière applet d'Intégrés). Le nom porte la ZONE.
 pub const LECTEUR_INTEGRES: &str = "lecteur_integres";
 
+/// **DRAPEAU DE LA VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** (voir `ui::zones_defaut`) :
+/// posé quand un lancement a constaté des zones, ou après avoir rétabli les quatre zones par
+/// défaut d'une configuration qui n'en avait aucune. Une fois posé, retirer ses zones est
+/// un choix respecté.
+pub const ZONES_PAR_DEFAUT_VERIFIEES: &str = "zones_par_defaut_verifiees";
+
 /// **DRAPEAU DE MIGRATION DU MONITEUR SYSTÈME** — posé par `app::run` la première
 /// fois qu'il range l'applet dans Intégrés, juste après l'éditeur des textures.
 /// Même règle que `TEXTURES_INTEGRES`.

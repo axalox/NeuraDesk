@@ -4878,6 +4878,53 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Vrai quand ce lancement a posé la disposition d'une installation neuve (voir
     // `premiere_disposition`) : elle s'écrit sur le disque une fois les zones appliquées.
     let mut premier_lancement = false;
+    // ⭐ **POSER LES QUATRE ZONES DE LA BARRE DE DROITE** — le geste du premier lancement, écrit
+    // UNE fois parce qu'il sert DEUX fois : une installation neuve (plus bas, sans
+    // `icon_order.txt`) et la vérification de chaque lancement (`ui::zones_defaut`) qui
+    // rétablit les zones d'une configuration mise à jour qui n'en a aucune.
+    //
+    // Créés AVANT de lire les listes : au démarrage, ni la notification ni les applications
+    // ouvertes n'ont de base, donc un espace se pose en FIN d'`icons` et ne décale aucun index
+    // déjà cité. `winpin_icon_base` se passe en paramètre : les deux branches le réaffectent.
+    let poser_les_quatre_zones = |dock: &mut crate::ui::dock::Dock, winpin_icon_base: usize| -> crate::ui::zones::Zones {
+        let separateurs: [usize; 4] = std::array::from_fn(|_| dock.add_spacer_at_end(Side::Right));
+        let (left, right, top_left, top_right) = {
+            let ordres = dock.orders();
+            (
+                ordres.of(Side::Left).to_vec(),
+                ordres.of(Side::Right).to_vec(),
+                ordres.of(Side::TopLeft).to_vec(),
+                ordres.of(Side::TopRight).to_vec(),
+            )
+        };
+        let applis: Vec<usize> = (PINNED_ICON_BASE..PINNED_ICON_BASE + capacite_epingles).collect();
+        let groupes = GroupesPremierLancement {
+            separateurs,
+            en_tete: &[SETTINGS_ICON_INDEX, CLIPBOARD_VIEWER_ICON_INDEX],
+            du_haut: &[topbar_terminal_icon_index],
+            applis: &applis,
+            reglages: &[
+                theme_toggle_icon_index,
+                night_light_icon_index,
+                printer_icon_index,
+                windows_update_icon_index,
+                device_manager_icon_index,
+                display_settings_icon_index,
+                optional_features_icon_index,
+                proprietes_systeme_icon_index,
+                verrouillage_icon_index,
+                loupe_icon_index,
+            ],
+        };
+        let [left, right, top_left, top_right] = premiere_disposition(
+            [left, right, top_left, top_right],
+            &groupes,
+            |index| index == APP_ICON_INDEX || index >= winpin_icon_base,
+        );
+        dock.set_icon_order(left, right, top_left, top_right);
+        let hauteur = unsafe { GetSystemMetrics(SM_CYSCREEN) } as f32;
+        zones_du_premier_lancement(hauteur)
+    };
     if let Some((mut left, mut right, mut top_left, mut top_right)) = config::load_icon_order() {
         // Recrée d'abord les espaces invisibles référencés (voir
         // `Dock::ensure_spacer_capacity`, doc détaillée) — `Dock::new`
@@ -6135,46 +6182,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // même partielle, n'est jamais réarrangée.
         let rien_d_enregistre = a_migrer && legacy.as_ref().is_none_or(|legacy| legacy.est_vide());
         if rien_d_enregistre && ecriture_permise {
-            // Créés AVANT de lire les listes : au démarrage, ni la notification ni les
-            // applications ouvertes n'ont de base, donc un espace se pose en FIN
-            // d'`icons` et ne décale aucun index déjà cité.
-            let separateurs: [usize; 4] = std::array::from_fn(|_| dock.add_spacer_at_end(Side::Right));
-            let (left, right, top_left, top_right) = {
-                let ordres = dock.orders();
-                (
-                    ordres.of(Side::Left).to_vec(),
-                    ordres.of(Side::Right).to_vec(),
-                    ordres.of(Side::TopLeft).to_vec(),
-                    ordres.of(Side::TopRight).to_vec(),
-                )
-            };
-            let applis: Vec<usize> = (PINNED_ICON_BASE..PINNED_ICON_BASE + capacite_epingles).collect();
-            let groupes = GroupesPremierLancement {
-                separateurs,
-                en_tete: &[SETTINGS_ICON_INDEX, CLIPBOARD_VIEWER_ICON_INDEX],
-                du_haut: &[topbar_terminal_icon_index],
-                applis: &applis,
-                reglages: &[
-                    theme_toggle_icon_index,
-                    night_light_icon_index,
-                    printer_icon_index,
-                    windows_update_icon_index,
-                    device_manager_icon_index,
-                    display_settings_icon_index,
-                    optional_features_icon_index,
-                    proprietes_systeme_icon_index,
-                    verrouillage_icon_index,
-                    loupe_icon_index,
-                ],
-            };
-            let [left, right, top_left, top_right] = premiere_disposition(
-                [left, right, top_left, top_right],
-                &groupes,
-                |index| index == APP_ICON_INDEX || index >= winpin_icon_base,
-            );
-            dock.set_icon_order(left, right, top_left, top_right);
-            let hauteur = unsafe { GetSystemMetrics(SM_CYSCREEN) } as f32;
-            zones = zones_du_premier_lancement(hauteur);
+            zones = poser_les_quatre_zones(&mut dock, winpin_icon_base);
             premier_lancement = true;
             // Séparateurs TRANSPARENTS, comme sur la machine de l'utilisateur : le rond
             // du séparateur se dessine sinon PAR-DESSUS le nom de chaque zone (mesuré à
@@ -6224,6 +6232,38 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::LECTEUR_INTEGRES,
             ] {
                 config::save_bool_setting(drapeau, true);
+            }
+        }
+    }
+    // ⭐ **VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** — une fois (voir `ui::zones_defaut`).
+    // Une configuration mise à jour depuis une vieille version, où rien de zone n'avait été
+    // persisté, produisait un `zones.toml` SANS aucune zone, scellé ensuite : les Réglages
+    // montraient « Aucune zone pour l'instant » pour toujours. Si la barre de droite n'a
+    // aucune zone ET aucun espace vivant (la ranger autour d'espaces existants décalerait
+    // leurs rangs), les quatre zones par défaut sont posées, icônes rangées comme à
+    // l'installation. Le drapeau empêche qu'un retrait VOLONTAIRE soit « réparé ».
+    if ecriture_permise {
+        use crate::ui::zones::BarLetter;
+        use crate::ui::zones_defaut::{avec_les_zones_de, decider, Decision};
+        let deja_verifie = config::load_bool_setting(config::ZONES_PAR_DEFAUT_VERIFIEES);
+        match decider(&zones, BarLetter::Droite, deja_verifie) {
+            Decision::RienAFaire => {}
+            Decision::MarquerSeulement => config::save_bool_setting(config::ZONES_PAR_DEFAUT_VERIFIEES, true),
+            Decision::Retablir => {
+                let espace_vivant = dock.orders().of(Side::Right).iter().any(|&index| dock.is_spacer(index));
+                if espace_vivant {
+                    crate::diag!("[zones] barre de droite sans zone mais avec des espaces vivants : zones par defaut NON posees (bouton « + Ajouter une zone »)");
+                } else {
+                    let defauts = poser_les_quatre_zones(&mut dock, winpin_icon_base);
+                    zones = avec_les_zones_de(std::mem::take(&mut zones), &defauts, BarLetter::Droite);
+                    // Lors d'une migration, `finaliser_la_migration` écrit lui-même `zones.toml`
+                    // (écrire → relire → renommer) : on ne l'écrit pas deux fois.
+                    let ecrit = rapport_migration.is_some() || config::save_zones(&zones);
+                    if ecrit {
+                        config::save_bool_setting(config::ZONES_PAR_DEFAUT_VERIFIEES, true);
+                    }
+                    crate::diag!("[zones] barre de droite sans zone : les 4 zones par defaut sont retablies (ecrit : {ecrit})");
+                }
             }
         }
     }

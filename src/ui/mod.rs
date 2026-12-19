@@ -15,5 +15,6 @@ pub mod style;
 pub mod topbar;
 pub mod verrous;
 pub mod zones;
+pub mod zones_defaut;
 
 pub use dock::{Dock, DockLayout};
