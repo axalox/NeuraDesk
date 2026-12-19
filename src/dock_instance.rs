@@ -1071,6 +1071,12 @@ impl DockInstance {
         if let Some(instance) = &lecteur_instance {
             push_icon_batch(&mut batches, &textures.lecteur, instance, clipped_for(lecteur_icon_index));
         }
+        // APPLET « ASCII ART » (voir `win32::cef_ascii`) — même règle, `+ 1`, EN FIN.
+        let ascii_icon_index = lecteur_icon_index + 1;
+        let ascii_instance = self.dock.external_glyph_instance(ascii_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &ascii_instance {
+            push_icon_batch(&mut batches, &textures.ascii, instance, clipped_for(ascii_icon_index));
+        }
 
         // Icône "réglages" : BUG RÉEL SIGNALÉ ("toutes les icones ne
         // s'affichent pas sur l'interface secondaire") — contrairement à
@@ -1737,6 +1743,7 @@ pub struct DockTextures {
     pub remappage: Texture,
     pub ftp: Texture,
     pub lecteur: Texture,
+    pub ascii: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1768,7 +1775,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 57] = [
+    const APPLETS: [&str; 58] = [
         "alimentation",
         "terminal",
         "son",
@@ -1857,6 +1864,7 @@ mod tests {
         "ftp",
         // LECTEUR DE LIVRES EN FIN.
         "lecteur",
+        "ascii",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1988,6 +1996,7 @@ mod tests {
             remappage_touches: true,
             ftp: true,
             lecteur: true,
+            ascii: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

@@ -764,3 +764,18 @@ même idée dans les trois jeux, pour se reconnaître d'un coup d'œil.
 - Script de la seule icône : `C:/ndwork/scripts/lecteur_icones.py`.
 - Glyphe Fluent : E736 — un LIVRE OUVERT vu par la sonde `sonde_des_glyphes` le 2026-12-13
   (E8F1 « Library » dessine des livres debout sur une étagère : écarté).
+
+## ascii.png — le dièse # et les « symboles saisis », dans les quatre thèmes (2026-12-19)
+
+Applet « ASCII art » (images et vidéos en caractères ; `win32::cef_ascii`). Une première icône (cadre photo) ne disait rien
+d'ASCII : remplacée le même jour par des CARACTÈRES.
+
+- `ascii.png` : RASTÉRISÉ depuis le SVG Keyline `hash` (MIT, Iconify `keyline-icons/hash`, récupéré par
+  `https://api.iconify.design/keyline-icons/hash.svg` et conservé octet pour octet dans `svg/keyline-icons/`) — encre blanche
+  (`currentColor` → `white`), `resvg --width 128 --height 128`.
+- `energy/` : `hash` d'Energy Icons (MIT, © 2026 Sam Passmore), graisse `48-bold.svg`, rendu par `tools/rasteriser_energy.py`
+  (entrée `ascii`).
+- `fluent_couleur/` et `fluent_3d/` : 🔣 « Input symbols » (T & @ %) de Fluent Emoji (MIT, © Microsoft), rendu par
+  `tools/rasteriser_fluent_emoji.py` (entrée `ascii`).
+- Script des quatre : `C:/ndwork/scripts/ascii_icones.py` (⚠️ `tempfile.mkdtemp`, pas `TemporaryDirectory` : Windows garde un PNG
+  ouvert et le nettoyage plante). Glyphe Fluent `E91B` (photo) inchangé.

@@ -1227,7 +1227,8 @@ mod tests {
         // **65 est redevenu une APPLET**, les trois remplisseurs sont **68, 66 et 67**. Le test
         // `adding_a_dock_pin_shifts_no_spacer` a rendu `[168, 67, 65, 148, 147, 146, 66]` contre
         // `[168, 67, 148, 147, 146, 66]`.
-        let haut_droite = vec![9, 11, 10, 68, 2, 66, 12, 1, 8, 148, 147, 146, 67];
+        // ⚠️ **ET UNE VINGT-CINQUIÈME le 2026-12-19** (l'applet ASCII art, 62ᵉ) : les remplisseurs sont **69, 67 et 68**.
+        let haut_droite = vec![9, 11, 10, 69, 2, 67, 12, 1, 8, 148, 147, 146, 68];
         (gauche, droite, haut_gauche, haut_droite)
     }
 
@@ -1679,7 +1680,7 @@ mod tests {
         // ⚠️ Puis **67** le 2026-12-13 (le lecteur de livres), avec la fixture.
         // ⚠️ Puis **66** le 2026-12-10 (le client FTP), avec la fixture — la chaîne n'a plus été
         // tenue à jour depuis 59 : la valeur avait déjà atteint 65 au Remappage de touches.
-        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(67));
+        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(68));
         // Au-dela du dernier rang, aucun espace.
         assert_eq!(dock.spacer_index_at_rank(ordres, cle(4)), None);
     }
@@ -1717,7 +1718,8 @@ mod tests {
         // ⚠️ 59 → 60 le 2026-11-10 (la Patience), même raison.
         // ⚠️ Puis **67** le 2026-12-10 (le client FTP), même raison.
         // ⚠️ Puis **68** le 2026-12-13 (le lecteur de livres), même raison.
-        assert!(dock.is_spacer(68), "premisse : un remplisseur est bien un espace");
+        // ⚠️ Puis **69** le 2026-12-19 (l'applet ASCII art), même raison.
+        assert!(dock.is_spacer(69), "premisse : un remplisseur est bien un espace");
         // ⚠️ Les remplisseurs SONT des espaces, mais seuls ceux qu'une liste cite prennent un
         // rang. La barre de gauche en cite 3 (116..118) et non les 77 remplisseurs ; celle du
         // haut en cite 3 d'entre eux (35, 33, 34) en plus de ses 4 espaces « vrais ».

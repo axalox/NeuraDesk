@@ -107,7 +107,7 @@ const ETAT_ERREUR: i32 = 7;
 
 /// Les dossiers où chercher `libvlc.dll` : `NEURADESK_VLC` d'abord (un VLC
 /// portable), puis un `vlc\` à côté de l'exécutable, puis VLC installé (64 bits).
-fn dossiers_vlc() -> Vec<PathBuf> {
+pub(crate) fn dossiers_vlc() -> Vec<PathBuf> {
     let mut dossiers = Vec::new();
     if let Some(d) = std::env::var_os("NEURADESK_VLC") {
         dossiers.push(PathBuf::from(d));

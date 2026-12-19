@@ -290,6 +290,12 @@ pub mod ssh_serveurs;
 /// Le DASH du client FTP (lot 0 : squelette — voir `docs/plans/ftp.md`).
 pub mod cef_ftp;
 pub mod cef_lecteur;
+pub mod ascii_enreg;
+pub mod ascii_ffmpeg;
+pub mod ascii_mf;
+pub mod ascii_rendu;
+pub mod ascii_video;
+pub mod cef_ascii;
 pub mod lecteur;
 pub mod lecteur_annotations;
 pub mod lecteur_recherche;

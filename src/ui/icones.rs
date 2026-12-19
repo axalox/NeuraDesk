@@ -189,6 +189,7 @@ macro_rules! jeu_couleur {
         pub const REMAPPAGE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/remappage.png"));
         pub const FTP: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ftp.png"));
         pub const LECTEUR: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecteur.png"));
+        pub const ASCII: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ascii.png"));
         }
     };
 }
@@ -381,10 +382,12 @@ const FTP: Icone = Icone { png: texture::FTP_ICON_PNG, fluent: '\u{E7B3}', fluen
 /// `E8F1` (« Library », d'abord cité) dessine des livres debout sur une étagère :
 /// écarté, il ressemble moins à l'icône du thème ; `E82D` dessine un seul livre fermé.
 const LECTEUR: Icone = Icone { png: texture::LECTEUR_ICON_PNG, fluent: '\u{E736}', fluent_couleur: fluent_couleur::LECTEUR, fluent_3d: fluent_3d::LECTEUR, energy: energy::LECTEUR };
+/// **L'APPLET « ASCII ART »** (voir `win32::cef_ascii`). Glyphe Segoe Fluent `E91B` (une photo) — à confirmer par la sonde des glyphes.
+const ASCII: Icone = Icone { png: texture::ASCII_ICON_PNG, fluent: '\u{E91B}', fluent_couleur: fluent_couleur::ASCII, fluent_3d: fluent_3d::ASCII, energy: energy::ASCII };
 
-/// Les soixante et une icônes, pour les tests qui les parcourent toutes.
+/// Les soixante-deux icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 61] = [
+const TOUTES: [Icone; 62] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -446,6 +449,7 @@ const TOUTES: [Icone; 61] = [
     MONITEUR,
     FTP,
     LECTEUR,
+    ASCII,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -513,6 +517,7 @@ pub struct JeuIcones {
     pub moniteur: Texture,
     pub ftp: Texture,
     pub lecteur: Texture,
+    pub ascii: Texture,
 }
 
 impl JeuIcones {
@@ -586,6 +591,7 @@ impl JeuIcones {
             moniteur: charger(MONITEUR)?,
             ftp: charger(FTP)?,
             lecteur: charger(LECTEUR)?,
+            ascii: charger(ASCII)?,
         })
     }
 }

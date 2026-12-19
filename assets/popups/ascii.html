@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<!--
+  L'APPLET « ASCII ART » — une image ou une vidéo en caractères (voir `win32::cef_ascii`, qui porte la liste des actions,
+  et `ascii_conv.js`, le moteur de conversion, pur et testé sous node).
+
+  ÉTAT REÇU (window.setState) :
+    { reglages: { taille, couleur, inverse, jeu, contraste, luminosite, fond }, tailleMin, tailleMax, contentScale }
+  ⚠️ Les réglages ne sont appliqués qu'au PREMIER état reçu : Rust les repousse après chaque enregistrement, et un curseur en
+  cours de glissement sauterait.
+
+  APPELÉ PAR RUST : window.ascii.charger({ url, nom, genre }), window.ascii.message(texte), et pour les vidéos que CEF ne sait pas
+  lire (MP4/H.264, MKV, MOV, AVI : ⛔ pas de H.264 dans CEF) window.ascii.videoVlc({ nom }) puis window.ascii.imageVideo(colonnes,
+  lignes, rvbBase64, tempsMs, dureeMs) — Rust décode avec libVLC (`win32::ascii_video`) à la grille que la page demande (`go("grille")`).
+
+  ⚠️ **LE CANVAS NE DOIT PAS ÊTRE « SALI »** : le média vient de `http://neuradesk-data.invalid/` (autre origine que la page),
+  et `getImageData` lève une SecurityError — INVISIBLE dans une page CEF — si l'élément n'est pas lu avec `crossOrigin =
+  "anonymous"`. Le canal répond `Access-Control-Allow-Origin: *`. Toute exception est donc rattrapée et envoyée au journal.
+
+  ⚠️ **PAS DE <select>** (il ne s'ouvre jamais dans une page CEF rendue hors écran) : jeux de caractères et couleur se
+  choisissent par BOUTONS. Les formulaires sont statiques ; seul le dessin change.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<script src="ascii_conv.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  body {
+    margin: 0;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    font-size: 14px;
+    overflow: hidden;
+    zoom: var(--text-scale);
+    width: calc(100vw / var(--text-scale));
+    height: calc(100vh / var(--text-scale));
+    display: flex;
+    flex-direction: column;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 6px; flex: none; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  button {
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    color: inherit; border: none; border-radius: var(--nd-rayon-controle);
+    padding: 5px 10px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button.actif { background: rgb(var(--popup-accent-solid-rgb)); }
+  button:disabled { opacity: .4; cursor: default; }
+  .close-btn { background: none; font-size: 16px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
+  .close-btn:hover { background: none; opacity: 1; }
+  .commandes { padding: 0 16px 6px; flex: none; }
+  .ligne { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .ligne label { opacity: .75; font-size: 12px; min-width: 74px; }
+  .ligne output { min-width: 34px; font-variant-numeric: tabular-nums; opacity: .8; }
+  input[type=range] { flex: 1 1 120px; accent-color: rgb(var(--popup-accent-solid-rgb)); min-width: 90px; }
+  .groupe { display: flex; gap: 4px; flex-wrap: wrap; }
+  #barre { flex: 1; height: 10px; accent-color: rgb(var(--popup-accent-rgb)); }
+  #l-avancement output { opacity: .9; }
+  #message { min-height: 18px; padding: 0 16px; font-size: 12px; opacity: .85; flex: none; }
+  #sortie {
+    flex: 1 1 0; min-height: 0; margin: 4px 16px 12px; overflow: auto;
+    background: rgba(0, 0, 0, calc(.25 * var(--popup-fond-alpha, 1))); border-radius: var(--nd-rayon-controle);
+  }
+  #sortie.vide { display: flex; align-items: center; justify-content: center; opacity: .6; text-align: center; padding: 20px; }
+  canvas { display: block; }
+  .cache { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ASCII art</h1>
+  <button class="close-btn" onclick="go('close')" title="Fermer"><span class="ico ico-x"></span></button>
+</header>
+
+<div class="commandes">
+  <div class="ligne">
+    <button id="b-ouvrir" title="Choisir une image ou une vidéo sur le disque" onclick="go('ouvrir')">Ouvrir…</button>
+    <button id="b-coller" title="Coller l'image du presse-papiers" onclick="go('coller')">Coller</button>
+    <span class="groupe" id="g-couleur">
+      <button data-v="0" title="Noir et blanc">Noir et blanc</button>
+      <button data-v="1" title="Couleur">Couleur</button>
+    </span>
+    <span class="groupe" id="g-fond">
+      <button data-v="sombre" title="Texte clair sur fond sombre">Fond sombre</button>
+      <button data-v="clair" title="Texte foncé sur fond clair">Fond clair</button>
+    </span>
+    <button id="b-inverse" title="Inverser clair et foncé">Inverser</button>
+  </div>
+  <div class="ligne">
+    <label for="r-taille">Taille des caractères</label>
+    <input id="r-taille" type="range" step="1">
+    <output id="o-taille"></output>
+  </div>
+  <div class="ligne">
+    <label>Caractères</label>
+    <span class="groupe" id="g-jeu">
+      <button data-v="standard" title="10 niveaux">Standard</button>
+      <button data-v="detail" title="Beaucoup de nuances">Détaillé</button>
+      <button data-v="blocs" title="Blocs pleins">Blocs</button>
+      <button data-v="points" title="Points braille">Points</button>
+      <button data-v="simple" title="5 niveaux">Simple</button>
+    </span>
+  </div>
+  <div class="ligne">
+    <label for="r-contraste">Contraste</label>
+    <input id="r-contraste" type="range" min="-100" max="100" step="5">
+    <output id="o-contraste"></output>
+    <label for="r-lum" style="min-width:0">Luminosité</label>
+    <input id="r-lum" type="range" min="-100" max="100" step="5">
+    <output id="o-lum"></output>
+  </div>
+  <div class="ligne cache" id="l-video">
+    <button id="b-lecture" onclick="basculerLecture()">Pause</button>
+    <input id="r-position" type="range" min="0" max="1000" step="1" value="0">
+    <output id="o-temps"></output>
+  </div>
+  <!-- LES BOUTONS D'ENREGISTREMENT, SOUS la barre de lecture (qui n'existe que pour une vidéo) : image fixe ou vidéo, ils sont au même endroit. -->
+  <div class="ligne">
+    <button id="b-copier" disabled onclick="copier()">Copier le texte</button>
+    <button id="b-txt" disabled onclick="exporter('txt')">Enregistrer .txt</button>
+    <button id="b-html" disabled onclick="exporter('html')">Enregistrer .html</button>
+    <button id="b-png" disabled onclick="exporter('png')">Enregistrer .png</button>
+    <button id="b-mp4" class="cache" title="Enregistre la vidéo en caractères en .mp4 (H.264), en arrière-plan : vous pouvez fermer ce panneau" onclick="enregistrerVideo('mp4')">Enregistrer .mp4</button>
+    <button id="b-ogv" class="cache" title="Enregistre la vidéo en caractères en .ogv (Theora), en arrière-plan : vous pouvez fermer ce panneau" onclick="enregistrerVideo('ogv')">Enregistrer .ogv</button>
+    <button id="b-annuler" class="cache" onclick="go('annuler-enregistrement')">Annuler l'enregistrement</button>
+  </div>
+  <!-- L'AVANCEMENT de l'enregistrement en arrière-plan : barre (indéterminée pendant la conversion) et texte. Rust le repousse à chaque ouverture. -->
+  <div class="ligne cache" id="l-avancement">
+    <progress id="barre" max="100" value="0"></progress>
+    <output id="o-avancement"></output>
+  </div>
+</div>
+<div id="message"></div>
+<div id="sortie" class="vide"><span id="invite">Ouvrez une image ou une vidéo, ou collez l'image du presse-papiers.</span></div>
+
+<script>
+  // `go` — le MÊME canal que les autres pages : segments ENCODÉS un par un.
+  function go(...segments) {
+    location.href = "neuradesk://ascii/" + segments.map(encodeURIComponent).join("/");
+  }
+  const CANAL = "http://neuradesk-data.invalid/";
+  // Au plus ce nombre de cellules par image de VIDÉO (le dessin se refait à chaque image) ; une image fixe n'a pas ce plafond.
+  const CELLULES_VIDEO_MAX = 24000;
+
+  let reglages = { taille: 8, couleur: false, inverse: false, jeu: "standard", contraste: 0, luminosite: 0, fond: "sombre" };
+  let borneTaille = [4, 32];
+  let initialise = false;
+  let source = null;          // l'élément <img> ou <video> dont on lit les pixels
+  let genre = null;           // "image" | "video"
+  let dernier = null;         // { resultat, colonnes, lignes, cw, ch, taille } — le dernier dessin, pour l'export
+  let tempsDessine = -1;
+  let boucle = 0;
+  const echantillon = document.createElement("canvas");
+  const ctxEchantillon = echantillon.getContext("2d", { willReadFrequently: true });
+
+  // Une exception de page CEF ne se voit nulle part : elle part au journal.
+  function journal(texte) { go("journal", String(texte).slice(0, 300)); }
+  window.addEventListener("error", (e) => journal("erreur : " + e.message));
+  window.addEventListener("unhandledrejection", (e) => journal("promesse : " + (e.reason && e.reason.message || e.reason)));
+
+  const $ = (id) => document.getElementById(id);
+
+  // ───────────── réglages ─────────────
+  let minuterie = 0;
+  function enregistrer() {
+    clearTimeout(minuterie);
+    minuterie = setTimeout(async () => {
+      try {
+        await fetch(CANAL + "ascii/reglages", { method: "POST", body: new TextEncoder().encode(JSON.stringify(reglages)) });
+        go("reglages");
+      } catch (e) { journal("réglages : " + e.message); }
+    }, 400);
+  }
+
+  function marquer(groupe, valeur) {
+    for (const b of $(groupe).children) b.classList.toggle("actif", b.dataset.v === String(valeur));
+  }
+
+  function montrerLesReglages() {
+    $("r-taille").min = borneTaille[0]; $("r-taille").max = borneTaille[1];
+    $("r-taille").value = reglages.taille; $("o-taille").textContent = reglages.taille + " px";
+    $("r-contraste").value = reglages.contraste; $("o-contraste").textContent = reglages.contraste;
+    $("r-lum").value = reglages.luminosite; $("o-lum").textContent = reglages.luminosite;
+    marquer("g-couleur", reglages.couleur ? 1 : 0);
+    marquer("g-fond", reglages.fond);
+    marquer("g-jeu", reglages.jeu);
+    $("b-inverse").classList.toggle("actif", reglages.inverse);
+  }
+
+  function changer(champ, valeur) {
+    reglages = { ...reglages, [champ]: valeur };
+    montrerLesReglages();
+    enregistrer();
+    dessiner(true);
+    if (champ === "taille") demanderLaGrille();
+  }
+
+  for (const b of $("g-couleur").children) b.addEventListener("click", () => changer("couleur", b.dataset.v === "1"));
+  for (const b of $("g-fond").children) b.addEventListener("click", () => changer("fond", b.dataset.v));
+  for (const b of $("g-jeu").children) b.addEventListener("click", () => changer("jeu", b.dataset.v));
+  $("b-inverse").addEventListener("click", () => changer("inverse", !reglages.inverse));
+  // `input` (pendant le glissement) redessine ; l'enregistrement est différé et groupé.
+  $("r-taille").addEventListener("input", (e) => changer("taille", Number(e.target.value)));
+  $("r-contraste").addEventListener("input", (e) => changer("contraste", Number(e.target.value)));
+  $("r-lum").addEventListener("input", (e) => changer("luminosite", Number(e.target.value)));
+
+  // ───────────── dessin ─────────────
+  function police(taille) { return `${taille}px monospace`; }
+
+  // Largeur exacte d'un caractère de la police de dessin : c'est elle qui fixe le rapport largeur/hauteur d'une cellule.
+  function largeurCellule(taille) {
+    ctxEchantillon.font = police(taille);
+    return ctxEchantillon.measureText("M").width;
+  }
+
+  function couleurs() {
+    return reglages.fond === "clair" ? { fond: "#ffffff", encre: "#000000" } : { fond: "#000000", encre: "#ffffff" };
+  }
+
+  function dimensionsSource() {
+    if (!source) return null;
+    const l = genre === "video" ? source.videoWidth : source.naturalWidth;
+    const h = genre === "video" ? source.videoHeight : source.naturalHeight;
+    return l && h ? { l, h } : null;
+  }
+
+  // Convertit la source EN CE MOMENT et rend { resultat, cw, ch, taille } (ou null).
+  function convertirLaSource() {
+    const dim = dimensionsSource();
+    if (!dim) return null;
+    let taille = reglages.taille;
+    const zone = $("sortie");
+    const disponible = Math.max(120, zone.clientWidth - 4);
+    let cw = largeurCellule(taille);
+    // Plus de colonnes que le moteur n'en accepte (petits caractères dans un grand panneau) : les caractères GROSSISSENT pour
+    // que l'image remplisse quand même la largeur, au lieu de rester collée à gauche.
+    if (disponible / cw > NDAscii.COLONNES_MAX) {
+      taille = taille * (disponible / cw / NDAscii.COLONNES_MAX);
+      cw = largeurCellule(taille);
+    }
+    let g = NDAscii.grille(dim.l, dim.h, Math.floor(disponible / cw), cw / taille);
+    if (genre === "video" && g.colonnes * g.lignes > CELLULES_VIDEO_MAX) {
+      // Trop de cellules pour refaire le dessin à chaque image : les caractères grossissent, la grille se réduit.
+      taille = taille * Math.sqrt((g.colonnes * g.lignes) / CELLULES_VIDEO_MAX);
+      cw = largeurCellule(taille);
+      g = NDAscii.grille(dim.l, dim.h, Math.floor(disponible / cw), cw / taille);
+    }
+    echantillon.width = g.colonnes; echantillon.height = g.lignes;
+    // Le fond est posé AVANT l'image : une PNG transparente se fond dans le fond choisi au lieu de devenir noire.
+    ctxEchantillon.fillStyle = couleurs().fond;
+    ctxEchantillon.fillRect(0, 0, g.colonnes, g.lignes);
+    ctxEchantillon.imageSmoothingEnabled = true;
+    ctxEchantillon.imageSmoothingQuality = "high";
+    ctxEchantillon.drawImage(source, 0, 0, g.colonnes, g.lignes);
+    const pixels = ctxEchantillon.getImageData(0, 0, g.colonnes, g.lignes);
+    return { resultat: NDAscii.convertir(pixels, reglages), cw, ch: taille, taille };
+  }
+
+  // Dessine `resultat` sur `ctx` : une ligne = UN appel en noir et blanc, une plage de même couleur = un appel en couleur.
+  function peindre(ctx, resultat, cw, ch, taille, echelle) {
+    const c = couleurs();
+    ctx.setTransform(echelle, 0, 0, echelle, 0, 0);
+    ctx.fillStyle = c.fond;
+    ctx.fillRect(0, 0, resultat.colonnes * cw, resultat.lignes * ch);
+    ctx.font = police(taille);
+    ctx.textBaseline = "top";
+    for (let y = 0; y < resultat.lignes; y++) {
+      let x = 0;
+      for (const p of NDAscii.plages(resultat, y)) {
+        ctx.fillStyle = p.r === undefined ? c.encre : `rgb(${p.r},${p.g},${p.b})`;
+        ctx.fillText(p.texte, x * cw, y * ch);
+        x += Array.from(p.texte).length;
+      }
+    }
+  }
+
+  function dessiner(force) {
+    if (!source) return;
+    if (genre === "video" && !force && source.currentTime === tempsDessine) return;
+    let r;
+    try { r = convertirLaSource(); } catch (e) { journal("conversion : " + e.message); return; }
+    if (!r) return;
+    tempsDessine = genre === "video" ? source.currentTime : -1;
+    afficher(r);
+  }
+
+  // Peint un résultat de conversion dans le canvas de la zone de sortie.
+  function afficher(r) {
+    const zone = $("sortie");
+    let canvas = zone.querySelector("canvas");
+    if (!canvas) { zone.classList.remove("vide"); zone.replaceChildren(canvas = document.createElement("canvas")); }
+    const echelle = window.devicePixelRatio || 1;
+    const l = Math.ceil(r.resultat.colonnes * r.cw), h = Math.ceil(r.resultat.lignes * r.ch);
+    if (canvas.width !== Math.ceil(l * echelle) || canvas.height !== Math.ceil(h * echelle)) {
+      canvas.width = Math.ceil(l * echelle); canvas.height = Math.ceil(h * echelle);
+      canvas.style.width = l + "px"; canvas.style.height = h + "px";
+    }
+    peindre(canvas.getContext("2d"), r.resultat, r.cw, r.ch, r.taille, echelle);
+    dernier = r;
+    for (const id of ["b-copier", "b-txt", "b-html", "b-png"]) $(id).disabled = false;
+  }
+
+  // La grille que Rust doit produire pour une vidéo qu'il décode lui-même (libVLC) : autant de colonnes qu'en tiennent dans la
+  // zone, au caractère choisi. Rust en tire les lignes d'après la forme NATIVE de la vidéo.
+  let minuterieGrille = 0;
+  function demanderLaGrille() {
+    clearTimeout(minuterieGrille);
+    minuterieGrille = setTimeout(() => {
+      const taille = reglages.taille, cw = largeurCellule(taille);
+      const colonnes = Math.max(8, Math.min(NDAscii.COLONNES_MAX, Math.floor(Math.max(120, $("sortie").clientWidth - 4) / cw)));
+      go("grille", colonnes, Math.round((cw / taille) * 1000));
+    }, 150);
+  }
+
+  // Une image décodée par Rust : RVB base64, UNE cellule par pixel (la grille est déjà celle des caractères).
+  function imageVideo(colonnes, lignes, base64, tempsMs, dureeMs) {
+    if (genre !== "vlc") return;
+    const brut = atob(base64);
+    const donnees = new Uint8ClampedArray(colonnes * lignes * 4);
+    for (let i = 0, j = 0; i < colonnes * lignes; i++) {
+      donnees[j++] = brut.charCodeAt(i * 3); donnees[j++] = brut.charCodeAt(i * 3 + 1); donnees[j++] = brut.charCodeAt(i * 3 + 2); donnees[j++] = 255;
+    }
+    // La taille des caractères se déduit de la grille : `colonnes` cellules remplissent la largeur de la zone.
+    const disponible = Math.max(120, $("sortie").clientWidth - 4);
+    const ratio = largeurCellule(100) / 100;
+    const cw = disponible / colonnes, taille = cw / ratio;
+    afficher({ resultat: NDAscii.convertir({ width: colonnes, height: lignes, data: donnees }, reglages), cw, ch: taille, taille });
+    if (document.activeElement !== $("r-position") && dureeMs > 0) $("r-position").value = Math.round((tempsMs / dureeMs) * 1000);
+    $("o-temps").textContent = minutes(tempsMs / 1000) + " / " + minutes(dureeMs / 1000);
+    }
+
+  // ───────────── sources ─────────────
+  function arreterLaBoucle() { cancelAnimationFrame(boucle); boucle = 0; }
+
+  function tourDeBoucle() {
+    dessiner(false);
+    if (genre === "video") {
+      const d = source.duration || 0;
+      if (d > 0 && document.activeElement !== $("r-position")) $("r-position").value = Math.round((source.currentTime / d) * 1000);
+      $("o-temps").textContent = minutes(source.currentTime) + " / " + minutes(d);
+      boucle = requestAnimationFrame(tourDeBoucle);
+    }
+  }
+
+  function minutes(s) {
+    if (!isFinite(s)) return "0:00";
+    const t = Math.floor(s);
+    return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+  }
+
+  function prendre(element, nouveauGenre, nom) {
+    arreterLaBoucle();
+    if (genre === "vlc") go("arreter");
+    if (source && genre === "video") { source.pause(); source.removeAttribute("src"); source.load(); }
+    source = element; genre = nouveauGenre; tempsDessine = -1; dernier = null;
+    $("l-video").classList.toggle("cache", genre !== "video");
+    for (const f of FORMATS_VIDEO) $("b-" + f).classList.toggle("cache", genre !== "video");
+    document.querySelector("h1").textContent = "ASCII art" + (nom ? " — " + nom : "");
+    dessiner(true);
+    if (genre === "video") { source.play().catch((e) => journal("lecture : " + e.message)); $("b-lecture").textContent = "Pause"; }
+    boucle = requestAnimationFrame(tourDeBoucle);
+  }
+
+  // Une vidéo décodée par libVLC : l'image arrive de Rust (`imageVideo`), pas d'un élément <video>.
+  function demarrerVideoVlc(nom) {
+    arreterLaBoucle();
+    if (source && genre === "video") { source.pause(); source.removeAttribute("src"); source.load(); }
+    source = null; genre = "vlc"; dernier = null; pauseVlc = false;
+    $("l-video").classList.remove("cache");
+    for (const f of FORMATS_VIDEO) $("b-" + f).classList.remove("cache");
+    $("b-lecture").textContent = "Pause";
+    document.querySelector("h1").textContent = "ASCII art — " + nom;
+    demanderLaGrille();
+  }
+
+  function chargerUneImage(url, nom) {
+    const img = new Image();
+    // ⛔ SANS `crossOrigin`, le canvas serait sali et `getImageData` lèverait une SecurityError muette.
+    img.crossOrigin = "anonymous";
+    img.onload = () => prendre(img, "image", nom);
+    img.onerror = () => message("Cette image n'a pas pu être lue.");
+    img.src = url;
+  }
+
+  function chargerUneVideo(url, nom) {
+    const v = document.createElement("video");
+    v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
+    // Le décodeur H.264 n'est pas garanti dans CEF : on le dit au journal, et à l'utilisateur si la vidéo ne s'ouvre pas.
+    journal("canPlayType mp4/h264=" + (v.canPlayType('video/mp4; codecs="avc1.42E01E"') || "non") + " webm/vp9=" + (v.canPlayType('video/webm; codecs="vp9"') || "non"));
+    v.onloadeddata = () => prendre(v, "video", nom);
+    v.onerror = () => { journal("vidéo : erreur " + (v.error && v.error.code)); message("Cette vidéo WebM ne peut pas être lue."); };
+    v.src = url;
+  }
+
+  let pauseVlc = false;
+  function basculerLecture() {
+    if (genre === "vlc") { go("pause"); pauseVlc = !pauseVlc; $("b-lecture").textContent = pauseVlc ? "Lecture" : "Pause"; return; }
+    if (!source || genre !== "video") return;
+    if (source.paused) { source.play(); $("b-lecture").textContent = "Pause"; }
+    else { source.pause(); $("b-lecture").textContent = "Lecture"; }
+  }
+  $("r-position").addEventListener("change", (e) => { if (genre === "vlc") go("position", Number(e.target.value)); });
+  $("r-position").addEventListener("input", (e) => {
+    if (source && genre === "video" && source.duration) source.currentTime = (Number(e.target.value) / 1000) * source.duration;
+  });
+
+  // Ctrl+V : une image dans l'évènement ; sinon on demande à Rust de lire le presse-papiers (une page CEF hors écran ne reçoit
+  // pas toujours le contenu).
+  document.addEventListener("paste", (e) => {
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.type.startsWith("image/"));
+    e.preventDefault();
+    if (!item) return go("coller");
+    chargerUneImage(URL.createObjectURL(item.getAsFile()), "Presse-papiers");
+  });
+
+  // ───────────── sorties ─────────────
+  let nMessage = 0;
+  function message(texte) {
+    $("message").textContent = texte;
+    const n = ++nMessage;
+    setTimeout(() => { if (n === nMessage) $("message").textContent = ""; }, 6000);
+  }
+
+  async function deposer(route, octets) {
+    await fetch(CANAL + route, { method: "POST", body: octets });
+  }
+
+  async function copier() {
+    if (!dernier) return;
+    try { await deposer("ascii/copie", new TextEncoder().encode(NDAscii.versTexte(dernier.resultat))); go("copier"); message("Texte copié."); }
+    catch (e) { journal("copie : " + e.message); }
+  }
+
+  async function exporter(format) {
+    if (!dernier) return;
+    try {
+      let octets;
+      if (format === "txt") octets = new TextEncoder().encode(NDAscii.versTexte(dernier.resultat));
+      else if (format === "html") octets = new TextEncoder().encode(NDAscii.versHtml(dernier.resultat, { ...reglages, taille: Math.round(dernier.taille) }));
+      else {
+        // PNG : le dessin refait à l'échelle 2, hors écran.
+        const c = document.createElement("canvas");
+        const e = 2, r = dernier;
+        c.width = Math.ceil(r.resultat.colonnes * r.cw * e); c.height = Math.ceil(r.resultat.lignes * r.ch * e);
+        peindre(c.getContext("2d"), r.resultat, r.cw, r.ch, r.taille, e);
+        const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+        octets = new Uint8Array(await blob.arrayBuffer());
+      }
+      await deposer("ascii/export", octets);
+      go("enregistrer", format);
+    } catch (e) { journal("export : " + e.message); message("L'export a échoué."); }
+  }
+
+  // ───────────── enregistrer la VIDÉO en caractères ─────────────
+  // ⭐ Rien ne se passe dans cette page : Rust décode le fichier, le convertit et l'encode dans un fil à lui (`ascii_enreg`).
+  // Fermer le panneau n'interrompt donc pas la prise ; la page ne fait que lancer, annuler et montrer l'avancement.
+  const FORMATS_VIDEO = ["mp4", "ogv"];
+  let enregistrement = false;
+
+  function enregistrerVideo(format) {
+    if (enregistrement) return message("Un enregistrement est déjà en cours.");
+    if (!dernier || (genre !== "video" && genre !== "vlc")) return message("Ouvrez d'abord une vidéo.");
+    go("enregistrer-video", format, dernier.resultat.colonnes);
+  }
+
+  // Appelé par Rust : l'avancement courant `{pourcent, texte}` (pourcent −1 = durée inconnue), ou `null` quand rien ne tourne.
+  function etatAvancement(a) {
+    enregistrement = Boolean(a);
+    for (const f of FORMATS_VIDEO) $("b-" + f).disabled = enregistrement;
+    $("b-annuler").classList.toggle("cache", !enregistrement);
+    $("l-avancement").classList.toggle("cache", !enregistrement);
+    if (!a) return;
+    // Pourcentage inconnu (conversion) : la barre devient indéterminée (sans `value`).
+    if (a.pourcent >= 0) $("barre").value = a.pourcent; else $("barre").removeAttribute("value");
+    $("o-avancement").textContent = a.texte;
+  }
+
+  // ───────────── appelé par Rust ─────────────
+  window.ascii = {
+    avancement(a) { etatAvancement(a); },
+    charger(info) {
+      if (info.genre === "video") chargerUneVideo(info.url, info.nom);
+      else chargerUneImage(info.url, info.nom);
+    },
+    message(texte) { message(texte); },
+    videoVlc(info) { demarrerVideoVlc(info.nom); },
+    imageVideo,
+  };
+
+  window.setState = function (etat) {
+    document.documentElement.style.setProperty("--text-scale", etat.contentScale || 1);
+    borneTaille = [etat.tailleMin || 4, etat.tailleMax || 32];
+    if (!initialise) {
+      initialise = true;
+      reglages = { ...reglages, ...etat.reglages };
+      montrerLesReglages();
+      demanderLaGrille();
+    }
+  };
+
+  // Le panneau change de taille (réglage de l'échelle, fenêtre) : on redessine.
+  new ResizeObserver(() => { if (source) dessiner(true); demanderLaGrille(); }).observe($("sortie"));
+
+  montrerLesReglages();
+  go("ready");
+</script>
+</body>
+</html>

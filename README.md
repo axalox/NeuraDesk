@@ -123,7 +123,7 @@ AUCUNE GARANTIE**. Texte intégral : [`LICENSE`](LICENSE).
 Le binaire embarque des composants tiers sous leurs propres licences :
 icônes (Iconsax, Keyline, Fluent Emoji, Energy Icons, Phosphor — MIT),
 police Nordwand Mono (SIL OFL 1.1), xterm.js (MIT), Chromium/CEF (BSD-3),
-plus libVLC (LGPL-2.1+ et GPL-2.0+) et GStreamer (LGPL-2.1+) dans l'archive portable. Leurs
+plus libVLC (LGPL-2.1+ et GPL-2.0+), GStreamer (LGPL-2.1+) et FFmpeg (GPL-3.0+, programme séparé) dans l'archive portable. Leurs
 mentions sont dans [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) et
 celles des crates Rust dans [`THIRD-PARTY-CRATES.txt`](THIRD-PARTY-CRATES.txt).
 

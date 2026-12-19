@@ -103,6 +103,7 @@ fn masquer_les_voisins() {
     crate::win32::bandeau::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_ftp::hide_if_visible();
+    crate::win32::cef_ascii::hide_if_visible();
 }
 
 // ───────────────────────────── l'état, sur disque ─────────────────────────────

@@ -526,6 +526,9 @@ pub(crate) struct Features {
     /// livres électroniques (EPUB, MOBI/AZW3, FB2, CBZ, PDF). Un PANNEAU comme le client FTP,
     /// posé dans Intégrés après lui (voir `LECTEUR_INTEGRES`), index EN FIN DE CHAÎNE.
     pub lecteur: bool,
+    /// **L'APPLET « ASCII ART »** (voir `win32::cef_ascii`) — images et vidéos en caractères. Un PANNEAU comme le
+    /// Lecteur, posé dans Intégrés après lui (voir `ASCII_INTEGRES`), index EN FIN DE CHAÎNE.
+    pub ascii: bool,
 }
 
 impl Features {
@@ -612,6 +615,7 @@ impl Features {
         moniteur: config::load_feature_enabled("moniteur"),
         ftp: config::load_feature_enabled("ftp"),
         lecteur: config::load_feature_enabled("lecteur"),
+        ascii: config::load_feature_enabled("ascii"),
         }
     }
 }
@@ -733,6 +737,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "moniteur" => &mut features.moniteur,
         "ftp" => &mut features.ftp,
         "lecteur" => &mut features.lecteur,
+        "ascii" => &mut features.ascii,
         _ => return false,
     };
     *field = enabled;
@@ -815,6 +820,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "moniteur" => features.moniteur,
         "ftp" => features.ftp,
         "lecteur" => features.lecteur,
+        "ascii" => features.ascii,
         _ => return None,
     })
 }
@@ -949,6 +955,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     // Lecteur de livres : EN FIN DE CHAÎNE, après le client FTP (les index sont
     // POSITIONNELS ; voir `Dock::new`).
     let lecteur_icon_index = ftp_icon_index + 1;
+    let ascii_icon_index = lecteur_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -1014,6 +1021,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (remappage_icon_index, "remappage_touches"),
         (ftp_icon_index, "ftp"),
         (lecteur_icon_index, "lecteur"),
+        (ascii_icon_index, "ascii"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1107,6 +1115,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, remappage_icon_index, features.remappage_touches);
     set_icon_feature_enabled(dock, ftp_icon_index, features.ftp);
     set_icon_feature_enabled(dock, lecteur_icon_index, features.lecteur);
+    set_icon_feature_enabled(dock, ascii_icon_index, features.ascii);
     if features.recherche {
         // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
         crate::win32::raccourci_recherche::demarrer();
@@ -1151,7 +1160,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2484,6 +2493,7 @@ fn tooltip_label_for_icon(
     remappage_icon_index: usize,
     ftp_icon_index: usize,
     lecteur_icon_index: usize,
+    ascii_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2517,6 +2527,7 @@ fn tooltip_label_for_icon(
         i if i == ssh_icon_index => "Serveurs SSH".to_string(),
         i if i == ftp_icon_index => "Client FTP".to_string(),
         i if i == lecteur_icon_index => "Lecteur".to_string(),
+        i if i == ascii_icon_index => "ASCII art".to_string(),
         // Le libellé dit ce que l'applet FAIT, pas seulement son nom : elle
         // ouvre une fenêtre, et c'est là qu'on prélève.
         i if i == couleurs_icon_index => "Sélecteur de couleurs — pipette, historique et palettes".to_string(),
@@ -2648,6 +2659,7 @@ fn zone_row_for_icon(
     remappage_icon_index: usize,
     ftp_icon_index: usize,
     lecteur_icon_index: usize,
+    ascii_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2709,6 +2721,7 @@ fn zone_row_for_icon(
         remappage_icon_index,
         ftp_icon_index,
         lecteur_icon_index,
+        ascii_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2737,6 +2750,7 @@ fn zone_row_for_icon(
         i if i == ssh_icon_index => Some("ssh"),
         i if i == ftp_icon_index => Some("ftp"),
         i if i == lecteur_icon_index => Some("lecteur"),
+        i if i == ascii_icon_index => Some("ascii"),
         i if i == couleurs_icon_index => Some("couleurs"),
         i if i == optional_features_icon_index => Some("optional_features"),
         i if i == notifications_icon_index => Some("notifications"),
@@ -4032,6 +4046,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut ftp_accent = accent_du_dash("ftp");
     // Le lecteur de livres (voir `win32::cef_lecteur`) — même famille.
     let mut lecteur_accent = accent_du_dash("lecteur");
+    let mut ascii_accent = accent_du_dash("ascii");
     // ⚠️ **LE FOND DU DASH DOSSIER ÉTAIT CELUI DES MENUS**, pas celui du Dash
     // (voir son appel à `cef_sous_dock::render_if_visible`). On le garde tant que
     // sa couleur reste celle de départ — la comparaison se fait à chaque frame,
@@ -4143,6 +4158,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut ftp_screen: Option<String> = None;
     // Le lecteur (voir `win32::cef_lecteur`) : même rôle.
     let mut lecteur_screen: Option<String> = None;
+    let mut ascii_screen: Option<String> = None;
     // Le Terminal (voir `win32::cef_terminal`) : même rôle.
     let mut terminal_screen: Option<String> = None;
     let mut minuteur_sonnait = false;
@@ -4315,6 +4331,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Lecteur de livres : EN FIN DE CHAÎNE, après le client FTP (les index sont
     // POSITIONNELS ; voir `Dock::new`).
     let lecteur_icon_index = ftp_icon_index + 1;
+    let ascii_icon_index = lecteur_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -5997,6 +6014,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::LECTEUR_INTEGRES, true);
             }
+            // ⭐ **L'APPLET « ASCII ART »** (voir `win32::cef_ascii`) : migration à drapeau, ANCRÉE SUR LE LECTEUR (la dernière
+            // applet posée dans Intégrés) ; sinon en fin d'Intégrés. ⚠️ LE RANG, JAMAIS LE NOM.
+            if !config::load_bool_setting(config::ASCII_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], ascii_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == lecteur_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, ascii_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::ASCII_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6230,6 +6259,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::REMAPPAGE_INTEGRES,
                 config::FTP_INTEGRES,
                 config::LECTEUR_INTEGRES,
+                config::ASCII_INTEGRES,
             ] {
                 config::save_bool_setting(drapeau, true);
             }
@@ -6314,7 +6344,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ⛔ **LA PLACE SE DONNE PAR IDENTITÉ** : `icon_order.txt` range des index, qui peuvent
     // désigner une autre icône d'une version à l'autre (mesuré sur la même VM). Une applet
     // nouvelle qui a une place voulue s'ajoute ICI, à côté de sa pose par défaut.
-    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix")];
+    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur")];
     let applets_ajoutees = dock.ajouter_les_applets_absentes(&mut zones, PLACES_DES_APPLETS);
     if !applets_ajoutees.is_empty() {
         let ecrit = ecriture_permise && config::save_zones(&zones);
@@ -7973,6 +8003,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
                     );
                 }
+                Some("ascii") => {
+                    crate::win32::cef_ascii::toggle(
+                        dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                        &gfx,
+                        std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
+                    );
+                }
                 Some("terminal") => crate::win32::cef_terminal::toggle(
                     dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                     &gfx,
@@ -8454,6 +8491,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // `NEURADESK_DEBUG_BOUTON=gauche` demande le précédent, sinon le suivant.
         // Harnais : ouvre CE livre, une fois la page du Lecteur chargée (un ordre envoyé plus tôt se perd). Le moteur de lecture se
         // charge alors dans CEF — ce que la capture de l'accueil ne prouve pas.
+        // Harnais : charge CE fichier (`NEURADESK_DEBUG_FICHIER`) dans l'applet « ASCII art », une fois sa page chargée.
+        if debug_capture.open.as_deref() == Some("ascii") && debug_frame == debug_capture.open_frame + 200 {
+            if let Some(fichier) = std::env::var_os("NEURADESK_DEBUG_FICHIER") {
+                crate::win32::cef_ascii::debug_ouvrir(std::path::PathBuf::from(fichier));
+            }
+        }
         if debug_capture.open.as_deref() == Some("lecteur") && debug_frame == debug_capture.open_frame + 300 {
             if let Some(livre) = std::env::var_os("NEURADESK_DEBUG_LIVRE") {
                 crate::win32::cef_lecteur::debug_ouvrir(std::path::PathBuf::from(livre));
@@ -9826,6 +9869,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 lecteur_screen = target_device_name.clone();
                                 let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
                                 crate::win32::cef_lecteur::toggle(
+                                    dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
+                                    &gfx,
+                                    scale,
+                                );
+                            }
+                            _ if index == ascii_icon_index => {
+                                ascii_screen = target_device_name.clone();
+                                let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
+                                crate::win32::cef_ascii::toggle(
                                     dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
                                     &gfx,
                                     scale,
@@ -12291,6 +12343,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let ftp_popup_rect = dash_rect(ftp_origin, &ftp_layout);
             let (lecteur_origin, lecteur_layout) = origine_des_panneaux(lecteur_screen.as_deref());
             let lecteur_popup_rect = dash_rect(lecteur_origin, &lecteur_layout);
+            let (ascii_origin, ascii_layout) = origine_des_panneaux(ascii_screen.as_deref());
+            let ascii_popup_rect = dash_rect(ascii_origin, &ascii_layout);
             let (terminal_origin, terminal_layout) = origine_des_panneaux(terminal_screen.as_deref());
             let terminal_popup_rect = dash_rect(terminal_origin, &terminal_layout);
             let (notes_origin, notes_layout) = origine_des_panneaux(notes_screen.as_deref());
@@ -12398,6 +12452,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             let lecteur_tint_rgba = [lecteur_bg[0], lecteur_bg[1], lecteur_bg[2], dash_tint_for_render];
+            let ascii_bg = color::soften_tint(
+                [ascii_accent.background[0], ascii_accent.background[1], ascii_accent.background[2]],
+                dark_mode,
+            );
+            let ascii_tint_rgba = [ascii_bg[0], ascii_bg[1], ascii_bg[2], dash_tint_for_render];
             let terminal_bg = color::soften_tint(
                 [terminal_accent.background[0], terminal_accent.background[1], terminal_accent.background[2]],
                 dark_mode,
@@ -12625,6 +12684,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     remappage_icon_index,
                     ftp_icon_index,
                     lecteur_icon_index,
+                    ascii_icon_index,
                     &pinned_apps,
                 )
             };
@@ -12643,6 +12703,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 ssh_accent: &mut ssh_accent,
                 ftp_accent: &mut ftp_accent,
                 lecteur_accent: &mut lecteur_accent,
+                ascii_accent: &mut ascii_accent,
                 terminal_accent: &mut terminal_accent,
                 dossier_accent: &mut dossier_accent,
                 visionneuse_accent: &mut visionneuse_accent,
@@ -14189,6 +14250,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             );
             crate::win32::cef_lecteur::dispatch_actions();
             crate::win32::cef_lecteur::refresh_if_visible();
+            crate::win32::cef_ascii::render_if_visible(
+                ascii_popup_rect,
+                ascii_tint_rgba,
+                ascii_accent.effective_palette(),
+                dark_mode,
+            );
+            crate::win32::cef_ascii::dispatch_actions();
+            crate::win32::cef_ascii::refresh_if_visible();
             crate::win32::cef_terminal::render_if_visible(
                 terminal_popup_rect,
                 terminal_tint_rgba,
@@ -15242,6 +15311,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             remappage_icon_index,
                             ftp_icon_index,
                             lecteur_icon_index,
+                            ascii_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -17208,6 +17278,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let ssh_instance = dock.external_glyph_instance(ssh_icon_index, &layout, effective_topbar_text_color);
             let ftp_instance = dock.external_glyph_instance(ftp_icon_index, &layout, effective_topbar_text_color);
             let lecteur_instance = dock.external_glyph_instance(lecteur_icon_index, &layout, effective_topbar_text_color);
+            let ascii_instance = dock.external_glyph_instance(ascii_icon_index, &layout, effective_topbar_text_color);
             let couleurs_instance = dock.external_glyph_instance(couleurs_icon_index, &layout, effective_topbar_text_color);
             let optional_features_instance = dock.external_glyph_instance(optional_features_icon_index, &layout, effective_topbar_text_color);
             let notifications_instance = dock.external_glyph_instance(notifications_icon_index, &layout, effective_topbar_text_color);
@@ -18087,6 +18158,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             if let Some(instance) = &lecteur_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, lecteur_icon_index, &icones.lecteur, instance, clipped_for(lecteur_icon_index));
+            }
+            if let Some(instance) = &ascii_instance {
+                push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, ascii_icon_index, &icones.ascii, instance, clipped_for(ascii_icon_index));
             }
             if let Some(instance) = &settings_render_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, SETTINGS_ICON_INDEX, &icones.settings, instance, clipped_for(SETTINGS_ICON_INDEX));
@@ -19165,6 +19239,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     remappage: icones.remappage.clone(),
                     ftp: icones.ftp.clone(),
                     lecteur: icones.lecteur.clone(),
+                    ascii: icones.ascii.clone(),
                 };
                 render_secondary_docks(
                     &gfx.device,
@@ -19246,6 +19321,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("ssh") => Some(crate::win32::cef_ssh::debug_dump_backbuffer),
                 Some("ftp") => Some(crate::win32::cef_ftp::debug_dump_backbuffer),
                 Some("lecteur") => Some(crate::win32::cef_lecteur::debug_dump_backbuffer),
+                Some("ascii") => Some(crate::win32::cef_ascii::debug_dump_backbuffer),
                 Some("fenetres") => Some(crate::win32::cef_fenetres::debug_dump_backbuffer),
                 Some("terminal") => Some(crate::win32::cef_terminal::debug_dump_backbuffer),
                 Some("editeur-image") => Some(crate::win32::cef_image_editor::debug_dump_backbuffer),
@@ -19699,6 +19775,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     ("ssh", Some("ssh.html")),
     ("ftp", Some("ftp.html")),
     ("lecteur", Some("lecteur.html")),
+    ("ascii", Some("ascii.html")),
     ("couleurs", Some("couleurs.html")),
     ("fonctionnalites_optionnelles", None),
     // Le centre de notifications de Windows.
@@ -24550,7 +24627,7 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // et le lecteur de livres est EN DERNIER (voir `lecteur_icon_index`, après `ftp_icon_index`). C'est ce
     // qui fait que les rangs ci-dessous ne bougent PAS : une applet insérée au
     // milieu aurait décalé tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -24789,6 +24866,12 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     assert_eq!(lecteur.action, "hide");
     assert_eq!(lecteur.arg, "lecteur");
     assert_eq!(lecteur.label, "Lecteur");
+
+    // 36. L'APPLET « ASCII ART », le DERNIER de la chaîne (rang 62) : même famille, même action.
+    let ascii = row(62);
+    assert_eq!(ascii.action, "hide");
+    assert_eq!(ascii.arg, "ascii");
+    assert_eq!(ascii.label, "ASCII art");
 
     let autre = row(200);
     assert_eq!(autre.action, "");
@@ -25050,6 +25133,7 @@ mod top_slot_tests {
             kaomoji: false,
             ftp: false,
             lecteur: false,
+            ascii: false,
         }
     }
 

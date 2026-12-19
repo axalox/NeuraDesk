@@ -190,6 +190,19 @@ deux. Le texte est joint : `vlc/COPYING.txt`. Les binaires ne sont **pas modifi�
 <https://www.videolan.org/vlc/download-sources.html>, pour la version livrée
 (voir la version de `libvlc.dll`).
 
+### FFmpeg
+
+`ffmpeg/ffmpeg.exe` (décodage rapide des vidéos de l'applet **ASCII art** lors de
+l'enregistrement) est **FFmpeg 9.1**, version « essentials » de gyan.dev
+(<https://www.gyan.dev/ffmpeg/builds/>), compilée avec `--enable-gpl --enable-version3` :
+licence **GPL-3.0 ou ultérieure**, texte joint : `ffmpeg/LICENSE.txt`. Le binaire n'est
+**pas modifié** et NeuraDesk le lance comme un **programme séparé** (aucune liaison) ;
+sans lui, l'enregistrement utilise libVLC, plus lent.
+
+**Offre de source :** le code source correspondant est disponible sur
+<https://ffmpeg.org/download.html> (archive `ffmpeg-9.1`) ; la configuration de
+compilation s'affiche par `ffmpeg -version`.
+
 ### GStreamer
 
 `gstreamer/bin/` et `gstreamer/lib/gstreamer-1.0/` (applet **Enregistrer**)

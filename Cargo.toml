@@ -123,6 +123,8 @@ windows = { version = "0.62", features = [
     # pas. MCI est le seul mécanisme Windows qui lise un MP3 depuis un chemin
     # sans ajouter de dépendance (rodio, symphonia…).
     "Win32_Media_Multimedia",
+    # Encodeur H.264 / MP4 de Windows (`win32::ascii_mf`) : la vidéo ASCII est écrite hors de la page.
+    "Win32_Media_MediaFoundation",
     "Win32_UI_Shell_PropertiesSystem",
     # WinHTTP — l'envoi d'une image en ligne depuis l'éditeur (voir
     # `win32::envoi_image`) : livré avec Windows, il évite une pile HTTP/TLS en

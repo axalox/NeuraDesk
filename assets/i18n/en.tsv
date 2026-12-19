@@ -924,6 +924,45 @@ Ville…	City…
 extrême	extreme
 © contributeurs OpenStreetMap · Radar RainViewer · Prévisions Open-Meteo	© OpenStreetMap contributors · RainViewer radar · Open-Meteo forecast
 ⚡ : orage prévu à cette heure.	⚡: thunderstorm expected at this hour.
+# == ascii.html (et src/win32/cef_ascii.rs)
+Choisir une image ou une vidéo sur le disque	Pick an image or a video from the disk
+Coller l'image du presse-papiers	Paste the image from the clipboard
+Fond sombre	Dark background
+Fond clair	Light background
+Texte clair sur fond sombre	Light text on a dark background
+Texte foncé sur fond clair	Dark text on a light background
+Inverser clair et foncé	Swap light and dark
+Taille des caractères	Character size
+Standard	Standard
+Détaillé	Detailed
+Blocs	Blocks
+Points	Dots
+Simple	Simple
+10 niveaux	10 levels
+Beaucoup de nuances	Many shades
+Blocs pleins	Solid blocks
+Points braille	Braille dots
+5 niveaux	5 levels
+Enregistrer .html	Save .html
+Enregistrer .png	Save .png
+Ouvrez une image ou une vidéo, ou collez l'image du presse-papiers.	Open an image or a video, or paste the image from the clipboard.
+Texte copié.	Text copied.
+L'export a échoué.	The export failed.
+Cette image n'a pas pu être lue.	This image could not be read.
+Cette vidéo WebM ne peut pas être lue.	This WebM video cannot be played.
+Le presse-papiers ne contient pas d'image.	The clipboard does not contain an image.
+Rien à enregistrer.	Nothing to save.
+Fichier illisible.	Unreadable file.
+Enregistrer .mp4	Save .mp4
+Enregistre la vidéo en caractères en .mp4 (H.264), en arrière-plan : vous pouvez fermer ce panneau	Records the video as characters as .mp4 (H.264), in the background: you can close this panel
+Enregistre la vidéo en caractères en .ogv (Theora), en arrière-plan : vous pouvez fermer ce panneau	Records the video as characters as .ogv (Theora), in the background: you can close this panel
+Annuler l'enregistrement	Cancel the recording
+Enregistrer .ogv	Save .ogv
+Ouvrez d'abord une vidéo.	Open a video first.
+L'enregistrement vidéo n'est pas disponible ici.	Video recording is not available here.
+L'enregistrement est vide.	The recording is empty.
+Enregistrement d'une lecture complète…	Recording one full playback…
+Le décodeur vidéo (dossier « vlc » à côté de NeuraDesk) est introuvable : les vidéos MP4, MKV, MOV, AVI et OGV ne peuvent pas être lues.	The video decoder (the “vlc” folder next to NeuraDesk) is missing: MP4, MKV, MOV, AVI and OGV videos cannot be played.
 # == minuteur.html
 Activée	On
 Alarme	Alarm

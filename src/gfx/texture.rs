@@ -254,6 +254,9 @@ pub(crate) const FTP_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ftp.png
 /// `book-open`, voir `TopbarIcons/SOURCE.md`), rastérisé au gabarit des autres icônes.
 pub(crate) const LECTEUR_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/lecteur.png");
 
+/// L'applet « ASCII art » : une image encadrée (`TopbarIcons/ascii.png`, SVG Keyline `image`, voir `TopbarIcons/SOURCE.md`).
+pub(crate) const ASCII_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ascii.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

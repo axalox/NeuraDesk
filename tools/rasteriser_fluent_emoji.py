@@ -98,6 +98,8 @@ EMOJI = [
     # L'applet « Lecteur » (2026-12-13) : le livre ouvert, même idée que le SVG
     # Keyline `book-open` de la racine et l'Energy Icons correspondant.
     ("lecteur", "Open book"),
+    # L'applet « ASCII art » (2026-12-19) : l'image encadrée.
+    ("ascii", "Input symbols"),
 ]
 
 
