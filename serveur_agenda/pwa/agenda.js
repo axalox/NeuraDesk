@@ -148,10 +148,10 @@ export function lireInvitation(code) {
  * Un échange complet avec le serveur ; rend les objets fusionnés. Lève `Error("jeton"|"reseau"|"quota"|"reponse")`.
  * Si le SECOND envoi échoue, l'erreur porte `fusion` : ce que le premier échange a déjà rapporté.
  * `options` : `chemin` (l'agenda `/v1/echanger`, les notes `/v1/notes/echanger`), `fusion` (le validateur de ce genre
- * d'objets) et `octetsMax` (taille d'une requête d'envoi).
+ * d'objets) `octetsMax` (taille d'une requête d'envoi) et `extra` (champs ajoutés à la première requête, ex. `familles`).
  */
 export async function echanger(objets, jeton, fetchFn = fetch, options = {}) {
-  const { chemin = "/v1/echanger", fusion: fusionnerLes = fusionner, octetsMax = Infinity } = options;
+  const { chemin = "/v1/echanger", fusion: fusionnerLes = fusionner, octetsMax = Infinity, extra = {} } = options;
   const poster = async (corps) => {
     let r;
     try {
@@ -171,7 +171,7 @@ export async function echanger(objets, jeton, fetchFn = fetch, options = {}) {
     if (!json || !Array.isArray(json.objets) || !Array.isArray(json.voulus)) throw new Error("reponse");
     return json;
   };
-  const premiere = await poster(requete(objets));
+  const premiere = await poster({ ...requete(objets), ...extra });
   const fusion = fusionnerLes(objets, premiere.objets);
   const voulus = premiere.voulus.filter((id) => typeof id === "string");
   if (voulus.length > 0) {

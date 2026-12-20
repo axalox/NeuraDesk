@@ -115,3 +115,15 @@ textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px;
 .livres button.dossier { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 10px; background: var(--carte); border-radius: var(--rayon); border: 0; font: inherit; color: inherit; text-align: left; }
 .livres button.dossier .texte { flex: 1; min-width: 0; }
 .livres button.dossier strong { display: inline; }
+
+/* L'onglet Flux : liste d'abonnements, d'articles, lecture en texte seul. */
+.flux .entete { padding: 6px 2px 0; }
+.flux button.dossier .pastille { min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 12px; text-align: center; line-height: 22px; }
+.flux button.article { display: flex; width: 100%; padding: 12px 10px; background: var(--carte); border: 0; border-radius: var(--rayon); font: inherit; color: inherit; text-align: left; }
+.flux button.article .texte { flex: 1; min-width: 0; }
+.flux button.article strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.flux button.article.non-lu strong { font-weight: 700; }
+.flux .lecture h2 { margin: 6px 0; }
+.flux .lecture .corps { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
+.flux .lecture .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+

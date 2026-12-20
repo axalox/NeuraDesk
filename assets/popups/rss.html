@@ -439,10 +439,15 @@
     return [
       h("h3", { texte: "Synchronisation des abonnements", style: "margin:14px 0 6px" }),
       h("div", { style: "font-size:12px;opacity:.8;margin-bottom:8px",
-        texte: "La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur. La modification la plus récente gagne ; une liste vide reçue n'efface rien." }),
+        texte: "La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur (sauf si vous activez l'envoi des articles ci-dessous). La modification la plus récente gagne ; une liste vide reçue n'efface rien." }),
       h("div", { classe: "l" }, h("label", { texte: "État" }), h("span", { texte: phraseSync() }),
         h("button", { classe: s.actif ? "actif" : "", texte: s.actif ? "Désactiver" : "Activer", onclick: () => go("sync") }),
         s.actif ? h("button", { texte: "Synchroniser maintenant", onclick: () => go("sync-maintenant") }) : ""),
+      h("h3", { texte: "Lecture sur le téléphone (page web)", style: "margin:14px 0 6px" }),
+      h("div", { style: "font-size:12px;opacity:.8;margin-bottom:8px",
+        texte: "Le téléphone ne peut pas relever les flux lui-même : cet ordinateur envoie au serveur les articles récents (30 par abonnement, 600 au plus : titre, date, auteur, lien, image et 1 500 signes de texte brut). « Lu » et favoris se synchronisent dans les deux sens. Les nouveaux articles n'arrivent que lorsque NeuraDesk tourne ici." }),
+      h("div", { classe: "l" }, h("label", { texte: "Articles" }), h("span", { texte: (etat.sync_articles || {}).actif ? "Envoyés au serveur." : "Désactivé." }),
+        h("button", { classe: (etat.sync_articles || {}).actif ? "actif" : "", texte: (etat.sync_articles || {}).actif ? "Désactiver" : "Activer", onclick: () => go("sync-articles") })),
     ];
   }
 

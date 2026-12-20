@@ -44,7 +44,7 @@ GENRES_FICHIERS = ("fichier",)
 FICHIER_MAX = 320 * 1024  # octets du JSON canonique d'un objet (un script pèse au plus 256 Ko)
 FICHIERS_MAX = 2000  # objets (pierres tombales et dossiers compris) par compte
 FICHIERS_OCTETS_MAX = 64 * 1024 * 1024
-FICHIER_FAMILLES = ("script", "touches", "commandes", "rss")  # « commandes » : la liste du Terminal et du SSH ; « rss » : les abonnements du lecteur de flux (un seul fichier chacune)
+FICHIER_FAMILLES = ("script", "touches", "commandes", "rss", "rssflux")  # « commandes » : la liste du Terminal et du SSH ; « rss » : les abonnements du lecteur de flux ; « rssflux » : ses articles récents (un objet par abonnement + un objet « etat » : lus et favoris), pour la page web
 FICHIER_REF_MAX = 300
 FICHIER_NIVEAUX_MAX = 5  # 4 dossiers + le fichier
 FICHIER_SEGMENT_INTERDIT = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
@@ -139,6 +139,8 @@ PAGES_PWA = {
     "/livres.js": ("livres.js", "text/javascript; charset=utf-8"),
     "/livres_stock.js": ("livres_stock.js", "text/javascript; charset=utf-8"),
     "/livres_ui.js": ("livres_ui.js", "text/javascript; charset=utf-8"),
+    "/rss.js": ("rss.js", "text/javascript; charset=utf-8"),
+    "/rss_ui.js": ("rss_ui.js", "text/javascript; charset=utf-8"),
     # LA PAGE DE LECTURE : un document à part, avec SA politique (voir CSP_LECTEUR) ; le moteur est servi sous /lecteur/.
     "/lecteur.html": ("lecteur.html", "text/html; charset=utf-8", "lecteur"),
     "/lecteur_web.js": ("lecteur_web.js", "text/javascript; charset=utf-8"),
@@ -671,6 +673,14 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None,
         if o is None:
             raise ValueError("objets")
         nets.append(o)
+    familles = requete.get("familles")
+    if familles is not None:
+        # Un client qui ne veut qu'une partie des fichiers (la page web des flux : pas les scripts) le dit ; sans effet ailleurs.
+        if (espace != "fichiers" or not isinstance(familles, list) or not 0 < len(familles) <= len(FICHIER_FAMILLES)
+                or not all(f in FICHIER_FAMILLES for f in familles)):
+            raise ValueError("familles")
+    def visible(o):
+        return familles is None or o["donnees"].get("famille") in familles
     resume = requete.get("resume")
     lues = None
     if resume is not None:
@@ -725,6 +735,8 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None,
             if local is None:
                 voulus.append(ident)
                 continue
+            if not visible(local):
+                continue
             mien = empreinte_de(local)
             if mien == du_client:
                 continue
@@ -737,7 +749,7 @@ def traiter(base, requete, proprietaire=None, genres=GENRES, maintenant_ms=None,
                 a_envoyer.append(local)
                 voulus.append(ident)
         for ident, local in existants.items():
-            if ident not in lues:
+            if ident not in lues and visible(local):
                 a_envoyer.append(local)
         return {"objets": a_envoyer[:OBJETS_MAX], "voulus": voulus[:OBJETS_MAX]}
 

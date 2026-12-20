@@ -42,7 +42,7 @@ use crate::win32::rss_reglages::{Reglages, PERIODES, TAILLE_MAX, TAILLE_MIN};
 use crate::win32::rss_reseau::{self, Resultat, SortieAjout, Tache};
 use crate::win32::rss_ia::{self, Langue};
 use crate::win32::rss_synthese::{self, Cible, Entree, Mode};
-use crate::win32::rss_synchro;
+use crate::win32::{rss_publication, rss_synchro};
 use crate::win32::{appicon, bandeau, cef_data, clipboard, fichiers_sync, file_dialog, lecture_voix, rss_flux};
 
 const FICHIER_BASE: &str = "rss_base.json";
@@ -234,7 +234,8 @@ fn pousser_l_etat() {
     let progression = rss_reseau::progression();
     let charge = avec(|e| {
         let etat_sync = fichiers_sync::etat_json(fichiers_sync::Famille::Rss);
-        let cle = format!("{}|{progression:?}|{echelle}|{}|{etat_sync}", e.version, rss_ia::generation());
+        let etat_articles = fichiers_sync::etat_json(fichiers_sync::Famille::RssFlux);
+        let cle = format!("{}|{progression:?}|{echelle}|{}|{etat_sync}|{etat_articles}", e.version, rss_ia::generation());
         if e.cle_etat.as_deref() == Some(cle.as_str()) {
             return None;
         }
@@ -259,6 +260,7 @@ fn pousser_l_etat() {
             "progression": progression.map(|(faites, total)| json!({ "faites": faites, "total": total })),
             "ia": etat_de_l_ia(),
             "sync": etat_sync,
+            "sync_articles": etat_articles,
             "contentScale": echelle,
         });
         e.cle_etat = Some(cle);
@@ -697,6 +699,7 @@ fn appliquer_les_syntheses() {
 
 /// La liste d'abonnements reçue du serveur (déposée par le fil de synchro) est appliquée à la base, qui est à nous.
 fn appliquer_la_synchro() {
+    appliquer_l_etat_du_telephone();
     let Some(texte) = rss_synchro::prendre_l_entrant() else { return };
     let Some(recus) = rss_synchro::abonnements_de_synchro(&texte) else { return };
     let change = modifier(|b| b.appliquer_les_abonnements(&recus));
@@ -704,6 +707,16 @@ fn appliquer_la_synchro() {
         // Tout de suite sur le disque : la synchro lit le disque, elle ne doit pas y revoir l'ancienne liste.
         ecrire_si_besoin(true);
         lancer_le_releve(None);
+    }
+}
+
+/// « Lu » et favoris écrits depuis la page web (déposés par le fil de synchro) sont appliqués à la base.
+fn appliquer_l_etat_du_telephone() {
+    let Some(texte) = rss_publication::prendre_l_etat() else { return };
+    let Some((lus, favoris)) = rss_publication::etat_de_synchro(&texte) else { return };
+    if modifier(|b| b.appliquer_l_etat(&lus, &favoris)) {
+        // Tout de suite sur le disque : la synchro lit le disque, elle ne doit pas y revoir l'ancien état.
+        ecrire_si_besoin(true);
     }
 }
 
@@ -773,6 +786,7 @@ pub fn dispatch_actions() {
             }
             ["ia-annuler"] => rss_ia::annuler(),
             ["sync"] => fichiers_sync::basculer(fichiers_sync::Famille::Rss),
+            ["sync-articles"] => fichiers_sync::basculer(fichiers_sync::Famille::RssFlux),
             ["sync-maintenant"] => fichiers_sync::synchroniser_maintenant(),
             ["ia-desinstaller"] => match rss_ia::desinstaller() {
                 Ok(()) => dire("L'IA locale a été désinstallée."),

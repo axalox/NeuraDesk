@@ -304,6 +304,7 @@ pub mod rss_reseau;
 pub mod rss_reglages;
 pub mod rss_resume;
 pub mod rss_synthese;
+pub mod rss_publication;
 pub mod rss_synchro;
 pub mod lecteur;
 pub mod lecteur_annotations;

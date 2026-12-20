@@ -596,6 +596,19 @@ class FichiersSynchronises(NotesHttp):
         self.assertEqual([(o["donnees"]["famille"], o["donnees"]["contenu"]) for o in rep["objets"]], [("rss", liste)])
         self.assertEqual(self.post("/v1/fichiers/echanger", self.bob, {"objets": [], "resume": {}})[1], {"objets": [], "voulus": []})
 
+    def test_le_filtre_de_familles_ne_rend_que_les_articles_des_flux(self):
+        self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "script", "a.sh"), fichier(2, 10, "rssflux", "etat", "{}"),
+                                                                  fichier(3, 10, "rss", "abonnements", "{}")]})
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}, "familles": ["rssflux"]})[1]
+        self.assertEqual([o["donnees"]["famille"] for o in rep["objets"]], ["rssflux"])
+        tout = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
+        self.assertEqual(len(tout["objets"]), 3)
+
+    def test_un_filtre_de_familles_mal_forme_est_refuse(self):
+        for f in ([], "rssflux", ["inconnue"], [1], ["rssflux"] * 6):
+            self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}, "familles": f})[0], 400, f)
+        self.assertEqual(self.post("/v1/notes/echanger", self.anne, {"objets": [], "resume": {}, "familles": ["rssflux"]})[0], 400)
+
     def test_ni_le_groupe_ni_un_faux_jeton(self):
         self.assertEqual(self.post("/v1/fichiers/echanger", self.groupe, {"objets": []})[0], 401)
         self.assertEqual(self.post("/v1/fichiers/echanger", None, {"objets": []})[0], 401)
@@ -766,7 +779,7 @@ class PageDeLecture(unittest.TestCase):
 
     def test_la_page_de_lecture_et_l_onglet_n_utilisent_ni_innerhtml_ni_eval(self):
         import re
-        for nom in ("lecteur_web.js", "livres_ui.js", "livres_stock.js", "livres.js"):
+        for nom in ("lecteur_web.js", "livres_ui.js", "livres_stock.js", "livres.js", "rss_ui.js", "rss.js"):
             texte = open(os.path.join(self.DOSSIER, nom), encoding="utf-8").read()
             sans_commentaires = re.sub(r"//[^\n]*", "", texte)
             for interdit in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):

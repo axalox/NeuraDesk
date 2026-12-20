@@ -5034,4 +5034,9 @@ Téléchargement du serveur	Downloading the server
 Extraction	Extracting
 Synchronisation des abonnements	Subscription sync
 Désactivée.	Disabled.
-La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur. La modification la plus récente gagne ; une liste vide reçue n'efface rien.	Your subscription list (addresses, names, folders) is shared with the server and your other computers. Articles, “read” and favorites stay on each computer. The most recent change wins; an empty list received erases nothing.
+La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur (sauf si vous activez l'envoi des articles ci-dessous). La modification la plus récente gagne ; une liste vide reçue n'efface rien.	Your subscription list (addresses, names, folders) is shared with the server and your other computers. Articles, “read” and favorites stay on each computer (unless you turn on sending articles below). The most recent change wins; an empty list received erases nothing.
+Lecture sur le téléphone (page web)	Reading on the phone (web page)
+Le téléphone ne peut pas relever les flux lui-même : cet ordinateur envoie au serveur les articles récents (30 par abonnement, 600 au plus : titre, date, auteur, lien, image et 1 500 signes de texte brut). « Lu » et favoris se synchronisent dans les deux sens. Les nouveaux articles n'arrivent que lorsque NeuraDesk tourne ici.	The phone cannot fetch feeds itself: this computer sends the server the recent articles (30 per subscription, 600 at most: title, date, author, link, image and 1,500 characters of plain text). “Read” and favorites sync both ways. New articles only arrive while NeuraDesk is running here.
+Articles	Articles
+Envoyés au serveur.	Sent to the server.
+Désactivé.	Disabled.
