@@ -22,7 +22,7 @@ const NOM_MAX: usize = 300;
 pub const DOSSIERS_MAX: usize = 200;
 /// Profondeur maximale (un dossier à la racine = 1).
 pub const PROFONDEUR_MAX: usize = 8;
-const NOM_DOSSIER_MAX: usize = 80;
+pub const NOM_DOSSIER_MAX: usize = 80;
 
 pub const THEMES: [&str; 4] = ["auto", "clair", "sepia", "sombre"];
 
@@ -96,8 +96,13 @@ pub struct Livre {
     pub fraction: f64,
     /// Dernière lecture, en millisecondes depuis 1970.
     pub lu_ms: u64,
-    /// Le dossier de rangement (`Dossier::id`) — `None` : à la racine. LOCAL : ne voyage pas avec la synchro.
+    /// Le dossier de rangement (`Dossier::id`) — `None` : à la racine. Les identifiants de dossier sont LOCAUX (`d1`, `d2`…) : ce
+    /// qui voyage avec la synchro est le CHEMIN des noms (voir `chemin_du_dossier`), jamais l'identifiant.
     pub dossier: Option<String>,
+    /// Quand ce livre a été rangé (ou que son chemin a changé : renommage, déplacement ou suppression d'un dossier), en ms depuis
+    /// 1970 ; 0 : jamais. C'est la date que la synchro compare pour que « le plus récent gagne » vaille aussi pour le rangement
+    /// (la date de lecture ne bouge pas quand on range).
+    pub range_ms: u64,
 }
 
 /// Un dossier pour trier les livres. ⭐ **UN PARENT PRÉCÈDE TOUJOURS SES ENFANTS dans la liste** : aucun cycle n'est possible, et
@@ -163,6 +168,7 @@ impl Etat {
             lu_ms,
             // Relire un livre ne le sort pas de son dossier.
             dossier: ancien.as_ref().and_then(|a| a.dossier.clone()),
+            range_ms: ancien.as_ref().map_or(0, |a| a.range_ms),
         };
         self.livres.insert(0, livre);
         self.livres.truncate(LIVRES_MAX);
@@ -226,6 +232,50 @@ impl Etat {
         Some(id)
     }
 
+    /// Les noms des dossiers de la racine jusqu'à `id` (lui compris) : ce qui voyage avec la synchro. `None` si inconnu.
+    pub fn chemin_du_dossier(&self, id: &str) -> Option<Vec<String>> {
+        let mut noms = Vec::new();
+        let mut courant = Some(id);
+        while let Some(c) = courant {
+            let d = self.dossiers.iter().find(|d| d.id == c)?;
+            noms.push(d.nom.clone());
+            if noms.len() > PROFONDEUR_MAX {
+                return None;
+            }
+            courant = d.parent.as_deref();
+        }
+        noms.reverse();
+        Some(noms)
+    }
+
+    /// Le dossier que désigne ce chemin de noms, CRÉÉ (avec ses parents) s'il manque ; `Ok(None)` : la racine (chemin vide). `Err`
+    /// si un dossier ne peut pas être créé (trop profond, trop de dossiers, nom vide) : rien n'est alors laissé à moitié fait
+    /// que ce qui a pu l'être — des dossiers vides, jamais de livre perdu.
+    pub fn dossier_du_chemin(&mut self, noms: &[String]) -> Result<Option<String>, String> {
+        let mut parent: Option<String> = None;
+        for nom in noms {
+            let existant = self
+                .dossiers
+                .iter()
+                .find(|d| d.parent == parent && d.nom == *nom)
+                .or_else(|| self.dossiers.iter().find(|d| d.parent == parent && d.nom.to_lowercase() == nom.to_lowercase()))
+                .map(|d| d.id.clone());
+            parent = Some(match existant {
+                Some(id) => id,
+                None => self.creer_dossier(parent.as_deref(), nom).ok_or_else(|| format!("dossier « {nom} » impossible à créer"))?,
+            });
+        }
+        Ok(parent)
+    }
+
+    /// Note que les livres rangés dans ces dossiers (ou leurs descendants) ont changé de chemin : la synchro les renverra.
+    fn marquer_les_livres_de(&mut self, dossiers: &[String]) {
+        let maintenant = u64::try_from(crate::win32::agenda_partage::maintenant_ms()).unwrap_or(0);
+        for l in self.livres.iter_mut().filter(|l| l.dossier.as_ref().is_some_and(|d| dossiers.contains(d))) {
+            l.range_ms = maintenant.max(l.range_ms + 1);
+        }
+    }
+
     /// Renomme un dossier ; `false` si inconnu, nom vide, ou déjà pris au même endroit.
     pub fn renommer_dossier(&mut self, id: &str, nom: &str) -> bool {
         let nom = sans_controle(nom, NOM_DOSSIER_MAX).trim().to_string();
@@ -236,6 +286,8 @@ impl Etat {
         match self.dossiers.iter_mut().find(|d| d.id == id) {
             Some(d) => {
                 d.nom = nom;
+                let touches = self.sous_arbre(id);
+                self.marquer_les_livres_de(&touches);
                 true
             }
             None => false,
@@ -295,6 +347,8 @@ impl Etat {
             d.parent = parent.map(str::to_string);
         }
         self.remettre_les_parents_avant_les_enfants();
+        let touches = self.sous_arbre(id);
+        self.marquer_les_livres_de(&touches);
         true
     }
 
@@ -326,6 +380,9 @@ impl Etat {
     /// Supprime un dossier SANS rien perdre : ses sous-dossiers et ses livres montent d'un cran (chez son parent). `false` si inconnu.
     pub fn supprimer_dossier(&mut self, id: &str) -> bool {
         let Some(parent) = self.dossiers.iter().find(|d| d.id == id).map(|d| d.parent.clone()) else { return false };
+        // Les chemins de tout le sous-arbre perdent un niveau : leurs livres sont à renvoyer.
+        let touches = self.sous_arbre(id);
+        self.marquer_les_livres_de(&touches);
         self.dossiers.retain(|d| d.id != id);
         for d in self.dossiers.iter_mut().filter(|d| d.parent.as_deref() == Some(id)) {
             d.parent = parent.clone();
@@ -344,6 +401,7 @@ impl Etat {
         match self.livres.iter_mut().find(|l| l.id == id) {
             Some(l) => {
                 l.dossier = dossier.map(str::to_string);
+                l.range_ms = u64::try_from(crate::win32::agenda_partage::maintenant_ms()).unwrap_or(0).max(l.range_ms + 1);
                 true
             }
             None => false,
@@ -354,7 +412,7 @@ impl Etat {
         json!({
             "reglages": { "taille": self.reglages.taille, "defilement": self.reglages.defilement, "theme": self.reglages.theme, "moteur": self.reglages.moteur },
             "livres": self.livres.iter().map(|l| json!({
-                "id": l.id, "nom": l.nom, "chemin": l.chemin, "position": l.position, "fraction": l.fraction, "luMs": l.lu_ms, "dossier": l.dossier,
+                "id": l.id, "nom": l.nom, "chemin": l.chemin, "position": l.position, "fraction": l.fraction, "luMs": l.lu_ms, "dossier": l.dossier, "rangeMs": l.range_ms,
             })).collect::<Vec<_>>(),
             "dossiers": self.dossiers.iter().map(|d| json!({ "id": d.id, "nom": d.nom, "parent": d.parent })).collect::<Vec<_>>(),
         })
@@ -386,14 +444,19 @@ impl Etat {
             if etat.livres.iter().any(|x| x.id == id) || etat.livres.len() >= LIVRES_MAX {
                 continue;
             }
+            let dossier = l["dossier"].as_str().filter(|d| etat.dossiers.iter().any(|x| x.id == *d)).map(str::to_string);
+            let lu_ms = l["luMs"].as_u64().unwrap_or(0);
             etat.livres.push(Livre {
                 id: id.to_string(),
                 nom: sans_controle(l["nom"].as_str().unwrap_or(""), NOM_MAX),
                 chemin: l["chemin"].as_str().filter(|c| !c.is_empty()).map(str::to_string),
                 position: sans_controle(l["position"].as_str().unwrap_or(""), CFI_MAX),
                 fraction: l["fraction"].as_f64().filter(|f| f.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
-                lu_ms: l["luMs"].as_u64().unwrap_or(0),
-                dossier: l["dossier"].as_str().filter(|d| etat.dossiers.iter().any(|x| x.id == *d)).map(str::to_string),
+                lu_ms,
+                // Un fichier d'avant la synchro des dossiers : un livre déjà rangé prend sa date de lecture (il ne doit pas écraser
+                // un rangement plus récent venu d'ailleurs).
+                range_ms: l["rangeMs"].as_u64().unwrap_or(if dossier.is_some() { lu_ms.max(1) } else { 0 }),
+                dossier,
             });
         }
         etat
@@ -431,6 +494,81 @@ mod tests {
         let mut etat = Etat::default();
         assert!(!etat.noter("pas-une-empreinte", "x", None, "", 0.5, 1));
         assert!(etat.livres.is_empty());
+    }
+
+    fn etat_avec_dossiers() -> (Etat, String, String) {
+        let mut etat = Etat::default();
+        etat.noter(ID_A, "A", None, "", 0.0, 10);
+        let fiction = etat.creer_dossier(None, "Fiction").unwrap();
+        let sf = etat.creer_dossier(Some(&fiction), "SF").unwrap();
+        (etat, fiction, sf)
+    }
+
+    #[test]
+    fn le_chemin_d_un_dossier_est_la_suite_de_ses_noms() {
+        let (etat, fiction, sf) = etat_avec_dossiers();
+        assert_eq!(etat.chemin_du_dossier(&sf).unwrap(), ["Fiction", "SF"]);
+        assert_eq!(etat.chemin_du_dossier(&fiction).unwrap(), ["Fiction"]);
+        assert!(etat.chemin_du_dossier("inconnu").is_none());
+    }
+
+    #[test]
+    fn un_chemin_recu_cree_les_dossiers_manquants_et_reutilise_les_autres() {
+        let (mut etat, fiction, sf) = etat_avec_dossiers();
+        let noms = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(etat.dossier_du_chemin(&noms(&["Fiction", "SF"])).unwrap(), Some(sf.clone()), "existant : rien de créé");
+        assert_eq!(etat.dossiers.len(), 2);
+        let policier = etat.dossier_du_chemin(&noms(&["Fiction", "Policier", "Noir"])).unwrap().unwrap();
+        assert_eq!(etat.chemin_du_dossier(&policier).unwrap(), ["Fiction", "Policier", "Noir"]);
+        assert_eq!(etat.dossiers.len(), 4);
+        assert!(etat.dossiers.iter().find(|d| d.nom == "Policier").unwrap().parent.as_deref() == Some(fiction.as_str()));
+        assert_eq!(etat.dossier_du_chemin(&[]).unwrap(), None, "chemin vide : la racine");
+        assert_eq!(etat.dossier_du_chemin(&noms(&["fiction"])).unwrap(), Some(fiction), "casse ignorée, comme à la création");
+    }
+
+    #[test]
+    fn un_chemin_trop_profond_est_refuse_sans_perdre_de_livre() {
+        let (mut etat, _, _) = etat_avec_dossiers();
+        let trop: Vec<String> = (0..=PROFONDEUR_MAX).map(|i| format!("n{i}")).collect();
+        assert!(etat.dossier_du_chemin(&trop).is_err());
+        assert_eq!(etat.livres.len(), 1);
+    }
+
+    #[test]
+    fn ranger_et_remanier_les_dossiers_date_les_livres_touches() {
+        let (mut etat, fiction, sf) = etat_avec_dossiers();
+        assert_eq!(etat.trouver(ID_A).unwrap().range_ms, 0, "jamais rangé");
+        assert!(etat.ranger(ID_A, Some(&sf)));
+        let t1 = etat.trouver(ID_A).unwrap().range_ms;
+        assert!(t1 > 0);
+        assert!(etat.renommer_dossier(&fiction, "Romans"));
+        let t2 = etat.trouver(ID_A).unwrap().range_ms;
+        assert!(t2 > t1, "le chemin a changé : le livre est à renvoyer");
+        assert!(etat.supprimer_dossier(&sf));
+        assert!(etat.trouver(ID_A).unwrap().range_ms > t2);
+        assert_eq!(etat.trouver(ID_A).unwrap().dossier.as_deref(), Some(fiction.as_str()));
+    }
+
+    #[test]
+    fn relire_un_livre_ne_change_pas_sa_date_de_rangement() {
+        let (mut etat, _, sf) = etat_avec_dossiers();
+        etat.ranger(ID_A, Some(&sf));
+        let avant = etat.trouver(ID_A).unwrap().range_ms;
+        etat.noter(ID_A, "", None, "epubcfi(/6/8)", 0.4, 99);
+        assert_eq!(etat.trouver(ID_A).unwrap().range_ms, avant);
+    }
+
+    #[test]
+    fn la_date_de_rangement_fait_l_aller_retour_et_un_vieux_fichier_en_recoit_une() {
+        let (mut etat, _, sf) = etat_avec_dossiers();
+        etat.ranger(ID_A, Some(&sf));
+        let relu = Etat::depuis_json(&etat.en_json().to_string());
+        assert_eq!(relu.trouver(ID_A).unwrap().range_ms, etat.trouver(ID_A).unwrap().range_ms);
+        // Un fichier d'avant : livre rangé, sans « rangeMs » → sa date de lecture.
+        let mut v = etat.en_json();
+        v["livres"][0].as_object_mut().unwrap().remove("rangeMs");
+        let ancien = Etat::depuis_json(&v.to_string());
+        assert_eq!(ancien.trouver(ID_A).unwrap().range_ms, 10);
     }
 
     #[test]

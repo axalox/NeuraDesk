@@ -110,3 +110,8 @@ textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px;
 .livre .barre { height: 4px; border-radius: 2px; background: var(--bord); margin-top: 6px; overflow: hidden; }
 .livre .barre i { display: block; height: 100%; background: var(--accent); }
 .livre a.lire { padding: 10px 16px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+.livres .fil { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.livres button.ariane { padding: 4px 8px; border-radius: 8px; background: var(--carte); color: var(--accent); border: 0; font: inherit; }
+.livres button.dossier { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 10px; background: var(--carte); border-radius: var(--rayon); border: 0; font: inherit; color: inherit; text-align: left; }
+.livres button.dossier .texte { flex: 1; min-width: 0; }
+.livres button.dossier strong { display: inline; }

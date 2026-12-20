@@ -438,6 +438,218 @@
    },
    "valide": false,
    "pourquoi": "clé inconnue"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "Fiction",
+     "SF"
+    ],
+    "rangeMs": 9
+   },
+   "valide": true,
+   "pourquoi": "rangé dans Fiction/SF"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [],
+    "rangeMs": 9
+   },
+   "valide": true,
+   "pourquoi": "remis à la racine"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "Fiction"
+    ]
+   },
+   "valide": true,
+   "pourquoi": "dossier sans date de rangement"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": "Fiction/SF"
+   },
+   "valide": false,
+   "pourquoi": "le dossier est une liste de noms, pas un texte"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "Fiction",
+     ""
+    ]
+   },
+   "valide": false,
+   "pourquoi": "nom de dossier vide"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     " SF"
+    ]
+   },
+   "valide": false,
+   "pourquoi": "nom de dossier non épuré (espace au début)"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "a\nb"
+    ]
+   },
+   "valide": false,
+   "pourquoi": "nom de dossier avec un caractère de contrôle"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+   },
+   "valide": false,
+   "pourquoi": "nom de dossier trop long (81 signes)"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "n0",
+     "n1",
+     "n2",
+     "n3",
+     "n4",
+     "n5",
+     "n6",
+     "n7",
+     "n8"
+    ]
+   },
+   "valide": false,
+   "pourquoi": "plus de 8 niveaux"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     "a/b"
+    ]
+   },
+   "valide": false,
+   "pourquoi": "une barre oblique dans un nom de dossier"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "dossier": [
+     1
+    ]
+   },
+   "valide": false,
+   "pourquoi": "un nom qui n'est pas un texte"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "rangeMs": -1
+   },
+   "valide": false,
+   "pourquoi": "date de rangement négative"
+  },
+  {
+   "genre": "livre",
+   "donnees": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "nom": "Le livre.epub",
+    "ext": "epub",
+    "position": "",
+    "fraction": 0.5,
+    "luMs": 5,
+    "rangeMs": "9"
+   },
+   "valide": false,
+   "pourquoi": "date de rangement en texte"
   }
  ]
 }

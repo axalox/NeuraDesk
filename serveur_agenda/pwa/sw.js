@@ -1,6 +1,6 @@
 // Hors ligne : l'appli (ses fichiers) est gardée en cache ; l'échange avec le serveur ne l'est JAMAIS
 // (les données de l'agenda vivent dans le stockage de la page, pas ici).
-const CACHE = "agenda-v4";
+const CACHE = "agenda-v6";
 const FICHIERS = ["/", "/app.js", "/agenda.js", "/notes.js", "/notes_ui.js", "/fichiers.js", "/fichiers_ui.js", "/livres.js", "/livres_stock.js", "/livres_ui.js", "/lecteur_web.js", "/dom.js", "/style.css", "/manifest.webmanifest", "/icone-192.png", "/icone-512.png"];
 
 self.addEventListener("install", (e) => {

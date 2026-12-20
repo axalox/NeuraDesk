@@ -93,3 +93,42 @@ assert.deepEqual(Object.keys(L.purgerLesTombes({ [vieille.id]: vieille }, T0, 0)
   assert.equal(r[fiche.id].donnees.sha, SHA);
 }
 console.log("test_livres.mjs : tout passe");
+
+// Lire un livre sur le téléphone ne doit pas effacer le rangement posé par le PC.
+{
+  const sha = "a".repeat(64);
+  const id = L.idDeLivre(sha);
+  const ranges = { [id]: { id, genre: "livre", calendrier: "", donnees: { sha, nom: "x.epub", ext: "epub", position: "", fraction: 0.1, luMs: 5, dossier: ["Fiction", "SF"], rangeMs: 9 }, modifie: 10, supprime: false, auteur: "lecteur" } };
+  const apres = L.noterLaPosition(ranges, sha, { position: "epubcfi(/6/4)", fraction: 0.5 }, 100);
+  assert.deepEqual(apres[id].donnees.dossier, ["Fiction", "SF"]);
+  assert.equal(apres[id].donnees.rangeMs, 9);
+  assert.equal(apres[id].donnees.luMs, 100);
+  assert.ok(apres[id].modifie >= 100);
+  console.log("ok : lire un livre garde son rangement");
+}
+
+// Les dossiers de la page : regroupement par chemin de noms.
+{
+  const fiche = (c, nom, dossier, luMs) => ({ sha: c.repeat(64), nom, dossier, luMs, fraction: 0 });
+  const liste = [
+    fiche("a", "Dune", ["Fiction", "SF"], 30),
+    fiche("b", "Ubik", ["fiction", "sf"], 20),
+    fiche("c", "Emma", ["Fiction"], 10),
+    fiche("d", "Sans rangement", undefined, 40),
+    fiche("e", "A la racine", [], 5),
+    fiche("f", "Cuisine 1", ["Cuisine"], 1),
+  ];
+  const racine = L.contenuDuDossier(liste, []);
+  assert.deepEqual(racine.dossiers.map((d) => [d.nom, d.total]), [["Cuisine", 1], ["Fiction", 3]], "les sous-dossiers comptent tous niveaux, casse ignorée");
+  assert.deepEqual(racine.livres.map((l) => l.nom), ["Sans rangement", "A la racine"], "sans dossier ou dossier vide : la racine, du plus récemment lu au plus ancien");
+  const fiction = L.contenuDuDossier(liste, ["Fiction"]);
+  assert.deepEqual(fiction.dossiers.map((d) => [d.nom, d.total]), [["SF", 2]]);
+  assert.deepEqual(fiction.livres.map((l) => l.nom), ["Emma"]);
+  assert.deepEqual(L.contenuDuDossier(liste, ["FICTION", "sf"]).livres.map((l) => l.nom), ["Dune", "Ubik"], "navigation insensible à la casse");
+  assert.deepEqual(L.contenuDuDossier(liste, ["Inconnu"]), { dossiers: [], livres: [] });
+  assert.deepEqual(L.cheminExistant(liste, ["Fiction", "SF", "Space opera"]), ["Fiction", "SF"], "un dossier disparu : on remonte");
+  assert.deepEqual(L.cheminExistant(liste, ["Disparu", "SF"]), []);
+  assert.equal(L.cheminDeDossierValide(["Fiction", "SF"]), true);
+  assert.equal(L.cheminDeDossierValide("Fiction"), false);
+  console.log("ok : dossiers de la page");
+}

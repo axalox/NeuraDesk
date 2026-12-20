@@ -94,7 +94,7 @@ fn id_d_annotation_valide(texte: &str) -> bool {
 /// Les données d'une fiche de livre : MÊMES règles que `livre_valide` du serveur.
 pub fn livre_valide(id: &str, donnees: &Value) -> bool {
     let Some(o) = donnees.as_object() else { return false };
-    if !o.keys().all(|k| ["sha", "nom", "taille", "ext", "position", "fraction", "luMs"].contains(&k.as_str())) {
+    if !o.keys().all(|k| ["sha", "nom", "taille", "ext", "position", "fraction", "luMs", "dossier", "rangeMs"].contains(&k.as_str())) {
         return false;
     }
     let Some(sha) = o.get("sha").and_then(Value::as_str) else { return false };
@@ -109,6 +109,22 @@ pub fn livre_valide(id: &str, donnees: &Value) -> bool {
         && texte_borne(o, "position", 2048)
         && entier_entre(o, "taille", lecteur::TAILLE_MAX)
         && entier_entre(o, "luMs", i64::MAX as u64)
+        && entier_entre(o, "rangeMs", i64::MAX as u64)
+        && o.get("dossier").is_none_or(chemin_de_dossier_valide)
+}
+
+/// Le rangement d'un livre : la liste des NOMS de dossiers de la racine au dossier (liste vide : la racine). MÊMES règles que
+/// `dossier_de_livre_valide` du serveur. Les identifiants de dossier sont locaux à chaque PC, seuls les noms voyagent ; chaque nom
+/// doit être DÉJÀ épuré (ni espace aux bords, ni caractère de contrôle, ni « / ») : on le recrée tel quel, et un nom qu'un PC
+/// réécrirait ferait rebondir la fiche entre deux PC.
+pub fn chemin_de_dossier_valide(v: &Value) -> bool {
+    let Some(noms) = v.as_array() else { return false };
+    noms.len() <= lecteur::PROFONDEUR_MAX
+        && noms.iter().all(|n| {
+            n.as_str().is_some_and(|n| {
+                (1..=lecteur::NOM_DOSSIER_MAX).contains(&n.chars().count()) && n == n.trim() && !n.contains('/') && !n.chars().any(char::is_control)
+            })
+        })
 }
 
 /// Les données d'une annotation : MÊMES règles que `annotation_valide` du serveur.
@@ -153,18 +169,30 @@ fn en_i64(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-fn objet_du_livre(l: &lecteur::Livre) -> Option<Objet> {
+fn objet_du_livre(l: &lecteur::Livre, etat: &Etat) -> Option<Objet> {
     let mut donnees = json!({
         "sha": l.id, "nom": l.nom, "position": l.position,
         "fraction": (l.fraction * 10_000.0).round() / 10_000.0, "luMs": l.lu_ms,
     });
+    // Le rangement : seulement si ce livre a été rangé un jour (sinon le serveur ne saurait pas distinguer « à la racine » de
+    // « jamais dit » et un vieux PC écraserait le rangement d'un autre). Un chemin illisible (dossier perdu) : à la racine.
+    if l.range_ms > 0 {
+        let chemin = l.dossier.as_deref().and_then(|d| etat.chemin_du_dossier(d)).unwrap_or_default();
+        donnees["dossier"] = json!(chemin);
+        donnees["rangeMs"] = json!(l.range_ms);
+    }
     // L'extension vient du NOM (jamais du chemin) ; hors liste, elle est omise plutôt que de faire refuser la fiche.
     let ext = std::path::Path::new(&l.nom).extension().map(|e| e.to_string_lossy().to_lowercase());
     if let Some(ext) = ext.filter(|e| EXTENSIONS.contains(&e.as_str())) {
         donnees["ext"] = json!(ext);
     }
     let id = id_de_livre(&l.id);
-    livre_valide(&id, &donnees).then(|| Objet { id, genre: Genre::Livre, calendrier: String::new(), donnees, modifie: en_i64(l.lu_ms), supprime: false, auteur: AUTEUR.into() })
+    // La date de l'objet est la plus récente des deux gestes (lire, ranger) : « le plus récent gagne » vaut pour les deux.
+    // ⭐ +1 ms pour une fiche qui PORTE un rangement : à date égale, le serveur départage sur le CONTENU (au hasard des clés), et la
+    // fiche d'un PC qui a lu le livre sans avoir reçu le rangement effaçait celui des autres. Avec ce millième, le PC qui le possède
+    // le réaffirme, et les deux convergent.
+    let modifie = en_i64(l.lu_ms.max(l.range_ms) + u64::from(l.range_ms > 0));
+    livre_valide(&id, &donnees).then(|| Objet { id, genre: Genre::Livre, calendrier: String::new(), donnees, modifie, supprime: false, auteur: AUTEUR.into() })
 }
 
 fn objet_de_l_annotation(livre: &str, a: &Annotation) -> Option<Objet> {
@@ -178,7 +206,7 @@ fn objet_de_l_annotation(livre: &str, a: &Annotation) -> Option<Objet> {
 
 /// Tout ce que ce PC a, sous la forme d'objets (ce qui ne passerait pas la validation est laissé de côté).
 fn objets_d_ici(livres: &Etat, carnet: &Carnet) -> BTreeMap<String, Objet> {
-    let des_livres = livres.livres.iter().filter_map(objet_du_livre);
+    let des_livres = livres.livres.iter().filter_map(|l| objet_du_livre(l, livres));
     let des_annotations = carnet.toutes().filter_map(|(livre, a)| objet_de_l_annotation(livre, a));
     des_livres.chain(des_annotations).map(|o| (o.id.clone(), o)).collect()
 }
@@ -194,9 +222,12 @@ fn appliquer(o: &Objet, livres: &mut Etat, carnet: &mut Carnet) -> Option<bool> 
         Genre::Livre => {
             // `noter` garde le chemin déjà connu ; un livre venu d'ailleurs n'en a pas (« pas sur ce PC »).
             let fraction = d.get("fraction").and_then(Value::as_f64).unwrap_or(0.0);
-            if !livres.noter(texte("sha"), texte("nom"), None, texte("position"), fraction, u64::try_from(o.modifie).unwrap_or(0)) {
+            // La date de LECTURE est « luMs » (la date de l'objet est la plus récente de lire et ranger) ; une fiche d'avant n'en a pas.
+            let lu_ms = d.get("luMs").and_then(Value::as_u64).unwrap_or_else(|| u64::try_from(o.modifie).unwrap_or(0));
+            if !livres.noter(texte("sha"), texte("nom"), None, texte("position"), fraction, lu_ms) {
                 return None;
             }
+            appliquer_le_rangement(livres, texte("sha"), d);
             livres.livres.sort_by(|a, b| b.lu_ms.cmp(&a.lu_ms));
             Some(true)
         }
@@ -218,6 +249,23 @@ fn appliquer(o: &Objet, livres: &mut Etat, carnet: &mut Carnet) -> Option<bool> 
             };
             carnet.poser_distante(texte("livre"), a).then_some(false)
         }
+    }
+}
+
+/// Range le livre `sha` comme le dit la fiche reçue. Une fiche SANS « dossier » (d'avant, ou jamais rangé) ne touche à rien. Les
+/// dossiers manquants sont créés ; si on ne le peut pas (trop profond, trop de dossiers), le livre reste où il est — la date de
+/// rangement de la fiche est tout de même gardée, pour que les deux PC ne se renvoient pas la fiche indéfiniment.
+fn appliquer_le_rangement(livres: &mut Etat, sha: &str, d: &Value) {
+    let Some(noms) = d.get("dossier").and_then(Value::as_array) else { return };
+    let noms: Vec<String> = noms.iter().filter_map(|n| n.as_str().map(str::to_string)).collect();
+    let range_ms = d.get("rangeMs").and_then(Value::as_u64).unwrap_or(0);
+    let cible = livres.dossier_du_chemin(&noms);
+    if let Some(l) = livres.livres.iter_mut().find(|l| l.id == sha) {
+        match cible {
+            Ok(dossier) => l.dossier = dossier,
+            Err(e) => crate::diag!("[lecteur-sync] rangement non appliqué : {e}"),
+        }
+        l.range_ms = range_ms;
     }
 }
 
@@ -881,6 +929,100 @@ mod tests {
         assert_eq!((l.nom.as_str(), l.position.as_str(), l.lu_ms), ("Le livre.epub", "epubcfi(/6/4)", 100));
         assert_eq!(l.chemin, None, "le chemin ne quitte jamais le PC");
         assert!(serveur.objets.values().all(|o| !o.donnees.to_string().contains("C:/")), "aucun chemin dans ce qui voyage");
+    }
+
+    impl Pc {
+        /// Range le livre dans `Fiction/SF` (créé au besoin) à la date `quand` (fixée : le test ne dépend pas de l'horloge).
+        fn ranger_dans(&mut self, sha: &str, chemin: &[&str], quand: u64) {
+            let noms: Vec<String> = chemin.iter().map(|s| s.to_string()).collect();
+            let dossier = self.livres.dossier_du_chemin(&noms).unwrap();
+            assert!(self.livres.ranger(sha, dossier.as_deref()));
+            self.livres.livres.iter_mut().find(|l| l.id == sha).unwrap().range_ms = quand;
+        }
+
+        fn chemin_de(&self, sha: &str) -> Option<Vec<String>> {
+            let d = self.livres.trouver(sha)?.dossier.as_deref()?;
+            self.livres.chemin_du_dossier(d)
+        }
+    }
+
+    #[test]
+    fn le_rangement_d_un_livre_arrive_sur_l_autre_pc_sous_forme_de_dossiers() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.lire(SHA, "Le livre.epub", "", 100);
+        a.ranger_dans(SHA, &["Fiction", "SF"], 500);
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.chemin_de(SHA).unwrap(), ["Fiction", "SF"], "les dossiers sont recréés chez B");
+        assert_eq!(b.livres.trouver(SHA).unwrap().lu_ms, 100, "ranger ne change pas la date de lecture");
+        assert_eq!(b.livres.trouver(SHA).unwrap().range_ms, 500);
+        // Rien ne rebondit : un cycle de plus de chaque côté ne change plus rien.
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(a.chemin_de(SHA).unwrap(), ["Fiction", "SF"]);
+        assert_eq!(b.livres.dossiers.len(), 2);
+    }
+
+    #[test]
+    fn le_rangement_le_plus_recent_gagne_et_remettre_a_la_racine_voyage() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.lire(SHA, "x.epub", "", 100);
+        a.ranger_dans(SHA, &["Fiction"], 500);
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        b.ranger_dans(SHA, &["Lus"], 800);
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        assert_eq!(a.chemin_de(SHA).unwrap(), ["Lus"], "le rangement de B est plus récent");
+        // Remis à la racine chez A, plus tard : la racine est un rangement comme un autre.
+        let l = a.livres.livres.iter_mut().find(|l| l.id == SHA).unwrap();
+        l.dossier = None;
+        l.range_ms = 900;
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.livres.trouver(SHA).unwrap().dossier, None);
+    }
+
+    #[test]
+    fn un_pc_qui_n_a_jamais_range_n_ecrase_pas_le_rangement_des_autres() {
+        let mut serveur = Magasin::new();
+        let (mut a, mut b) = (Pc::default(), Pc::default());
+        a.lire(SHA, "x.epub", "", 100);
+        a.ranger_dans(SHA, &["Fiction"], 500);
+        a.cycle(&mut serveur);
+        // B lit le même livre plus tard (sans l'avoir jamais rangé) avant d'avoir reçu quoi que ce soit.
+        b.lire(SHA, "x.epub", "epubcfi(/6/8)", 700);
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        assert_eq!(a.chemin_de(SHA).unwrap(), ["Fiction"], "la lecture de B ne défait pas le rangement de A");
+        b.cycle(&mut serveur);
+        a.cycle(&mut serveur);
+        b.cycle(&mut serveur);
+        assert_eq!(b.chemin_de(SHA).unwrap(), ["Fiction"], "et B finit par le recevoir");
+        assert_eq!(b.livres.trouver(SHA).unwrap().position, "epubcfi(/6/8)", "sans perdre sa lecture, plus récente");
+    }
+
+    #[test]
+    fn une_fiche_d_avant_les_dossiers_ne_deplace_pas_le_livre() {
+        let mut livres = Etat::default();
+        livres.noter(SHA, "x.epub", None, "", 0.0, 10);
+        let sf = livres.dossier_du_chemin(&["SF".to_string()]).unwrap();
+        livres.ranger(SHA, sf.as_deref());
+        let ancienne = json!({ "sha": SHA, "nom": "x.epub", "ext": "epub", "position": "", "fraction": 0.0, "luMs": 50 });
+        let o = Objet { id: id_de_livre(SHA), genre: Genre::Livre, calendrier: String::new(), donnees: ancienne, modifie: 50, supprime: false, auteur: "lecteur".into() };
+        assert_eq!(appliquer(&o, &mut livres, &mut Carnet::default()), Some(true));
+        assert_eq!(livres.trouver(SHA).unwrap().dossier, sf, "sans « dossier » dans la fiche, le rangement d'ici reste");
+    }
+
+    #[test]
+    fn un_chemin_de_dossier_recu_est_reverifie() {
+        for faux in [json!("Fiction"), json!([""]), json!([" x"]), json!(["a/b"]), json!(["a\nb"]), json!([1]), json!(vec!["x"; 9])] {
+            assert!(!chemin_de_dossier_valide(&faux), "{faux}");
+        }
+        assert!(chemin_de_dossier_valide(&json!([])));
+        assert!(chemin_de_dossier_valide(&json!(["Fiction", "SF"])));
     }
 
     #[test]

@@ -82,11 +82,20 @@ const entierEntre = (d, cle, haut) => !(cle in d) || (Number.isSafeInteger(d[cle
 const objetSimple = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export function livreValide(id, d) {
-  if (!objetSimple(d) || !Object.keys(d).every((k) => ["sha", "nom", "taille", "ext", "position", "fraction", "luMs"].includes(k))) return false;
+  if (!objetSimple(d) || !Object.keys(d).every((k) => ["sha", "nom", "taille", "ext", "position", "fraction", "luMs", "dossier", "rangeMs"].includes(k))) return false;
   if (typeof d.sha !== "string" || !SHA_RE.test(d.sha) || id !== idDeLivre(d.sha)) return false;
   if ("ext" in d && !EXTENSIONS.includes(d.ext)) return false;
   if ("fraction" in d && !(typeof d.fraction === "number" && d.fraction >= 0 && d.fraction <= 1)) return false;
-  return texteBorne(d, "nom", 300) && texteBorne(d, "position", 2048) && entierEntre(d, "taille", TAILLE_MAX) && entierEntre(d, "luMs", ENTIER_MAX);
+  if ("dossier" in d && !cheminDeDossierValide(d.dossier)) return false;
+  return texteBorne(d, "nom", 300) && texteBorne(d, "position", 2048) && entierEntre(d, "taille", TAILLE_MAX) && entierEntre(d, "luMs", ENTIER_MAX)
+    && entierEntre(d, "rangeMs", ENTIER_MAX);
+}
+
+/** Le rangement d'un livre : la liste des NOMS de dossiers de la racine au dossier (vide : la racine). MÊMES règles que
+ *  `dossier_de_livre_valide` du serveur. Le téléphone ne range pas : il garde le rangement que le PC a posé (voir `noterLaPosition`). */
+export function cheminDeDossierValide(chemin) {
+  if (!Array.isArray(chemin) || chemin.length > 8) return false;
+  return chemin.every((n) => typeof n === "string" && nbCaracteres(n) >= 1 && nbCaracteres(n) <= 80 && n === n.trim() && !n.includes("/") && !/[\u0000-\u001f\u007f-\u009f]/.test(n));
 }
 
 export function annotationValide(id, d) {
@@ -144,6 +153,49 @@ export function livres(objets) {
     .sort((a, b) => b.luMs - a.luMs || (a.sha < b.sha ? -1 : 1));
 }
 
+const cleDeNom = (nom) => nom.toLowerCase();
+
+/** Le chemin le plus long de `chemin` qui existe encore dans `liste` (un dossier peut disparaître après une synchro). */
+export function cheminExistant(liste, chemin) {
+  const existant = [];
+  for (const nom of chemin) {
+    const suite = [...existant, nom];
+    if (!liste.some((l) => (l.dossier ?? []).length >= suite.length && suite.every((n, i) => cleDeNom(l.dossier[i]) === cleDeNom(n)))) break;
+    existant.push(nom);
+  }
+  return existant;
+}
+
+/**
+ * Ce qu'on voit en ouvrant le dossier `chemin` (liste de noms ; vide : la racine) : ses sous-dossiers, avec le nombre de livres qu'ils
+ * contiennent (tous niveaux), et les livres rangés DIRECTEMENT ici. Un livre sans « dossier » est à la racine. Les noms se comparent
+ * sans tenir compte de la casse, comme sur le PC ; un dossier prend le nom (et la casse) du premier livre qui le nomme, dans l'ordre
+ * alphabétique des livres — le même d'un affichage à l'autre. Les dossiers vides n'existent pas ici : seul un livre fait un dossier.
+ */
+export function contenuDuDossier(liste, chemin) {
+  const profondeur = chemin.length;
+  const dans = (l) => (l.dossier ?? []);
+  const sous = new Map();
+  const ici = [];
+  const ordonnes = [...liste].sort((a, b) => (a.nom ?? "").localeCompare(b.nom ?? "", "fr") || (a.sha < b.sha ? -1 : 1));
+  for (const l of ordonnes) {
+    const d = dans(l);
+    if (d.length < profondeur || !chemin.every((n, i) => cleDeNom(d[i]) === cleDeNom(n))) continue;
+    if (d.length === profondeur) {
+      ici.push(l);
+      continue;
+    }
+    const nom = d[profondeur];
+    const fiche = sous.get(cleDeNom(nom)) ?? { nom, total: 0 };
+    fiche.total += 1;
+    sous.set(cleDeNom(nom), fiche);
+  }
+  const dossiers = [...sous.values()].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  // Les livres d'un dossier : du plus récemment lu au plus ancien, comme la liste d'avant.
+  ici.sort((a, b) => b.luMs - a.luMs || (a.sha < b.sha ? -1 : 1));
+  return { dossiers, livres: ici };
+}
+
 /** Les annotations VISIBLES d'un livre, dans l'ordre où elles ont été créées. */
 export function annotationsDuLivre(objets, sha) {
   return Object.values(objets)
@@ -167,6 +219,9 @@ export function noterLaPosition(objets, sha, { nom = "", ext, taille, position, 
   if (EXTENSIONS.includes(extension)) d.ext = extension;
   const t = taille ?? ancien?.donnees.taille;
   if (Number.isSafeInteger(t) && t >= 0 && t <= TAILLE_MAX) d.taille = t;
+  // ⛔ Le rangement vient du PC : lire un livre ici ne doit PAS l'effacer (la fiche, plus récente, l'emporterait partout).
+  if (ancien && "dossier" in ancien.donnees) d.dossier = ancien.donnees.dossier;
+  if (ancien && "rangeMs" in ancien.donnees) d.rangeMs = ancien.donnees.rangeMs;
   if (!livreValide(id, d)) return objets;
   return posee(objets, { id, genre: "livre", calendrier: "", donnees: d, modifie: horodatage(ancien, maintenant), supprime: false, auteur: AUTEUR });
 }

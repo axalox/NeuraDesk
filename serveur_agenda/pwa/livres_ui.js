@@ -11,6 +11,8 @@ let statut = "";
 let erreur = "";
 let enCours = false;
 let generation = 0;
+// Le dossier ouvert (noms, de la racine) : un état de l'écran, jamais envoyé. Le téléphone ne range pas, il montre le rangement du PC.
+let chemin = [];
 
 export function lier(nouveaux) {
   liens = nouveaux;
@@ -62,14 +64,45 @@ function ligneDeLivre(l) {
       : h("span", { class: "discret" }, "À lire sur le PC"));
 }
 
+/** Le fil d'Ariane : « Livres › Fiction › SF », chaque morceau ramène à ce niveau. */
+function filDAriane() {
+  if (!chemin.length) return null;
+  const morceaux = [bouton("Livres", () => ouvrir([]), "ariane")];
+  chemin.forEach((nom, i) => {
+    morceaux.push(h("span", { class: "discret" }, "›"));
+    const dernier = i === chemin.length - 1;
+    morceaux.push(dernier ? h("strong", {}, nom) : bouton(nom, () => ouvrir(chemin.slice(0, i + 1)), "ariane"));
+  });
+  return h("div", { class: "fil" }, ...morceaux);
+}
+
+function ouvrir(nouveau) {
+  chemin = nouveau;
+  liens.redessiner();
+}
+
+function ligneDeDossier(d) {
+  return h("button", { type: "button", class: "dossier", onclick: () => ouvrir([...chemin, d.nom]) },
+    h("span", { class: "icone" }, "📁"),
+    h("span", { class: "texte" }, h("strong", {}, d.nom), h("span", { class: "discret" }, ` ${d.total} livre${d.total > 1 ? "s" : ""}`)),
+    h("span", { class: "discret" }, "›"));
+}
+
 export function ecranLivres() {
   const liste = L.livres(stock.objets);
+  // Un dossier peut avoir disparu depuis la dernière synchro : on remonte au plus proche qui existe encore.
+  const valide = L.cheminExistant(liste, chemin);
+  if (valide.length !== chemin.length) chemin = valide;
+  const { dossiers, livres: ici } = L.contenuDuDossier(liste, chemin);
   return h("div", { class: "livres" },
     !stock.jeton && h("p", { class: "erreur" }, "Rejoignez d'abord votre compte depuis l'onglet Notes : les livres utilisent le même."),
     erreur && h("p", { class: "erreur", role: "alert" }, erreur),
     stock.jeton && !liste.length && h("p", { class: "discret" }, "Aucun livre. Dans l'applet Lecteur de NeuraDesk, activez la synchronisation (⟳), puis « Envoyer » le fichier d'un livre pour le lire ici."),
-    liste.map(ligneDeLivre),
-    liste.length > 0 && h("p", { class: "discret" }, "Les PDF se lisent sur le PC."),
+    filDAriane(),
+    dossiers.map(ligneDeDossier),
+    ici.map(ligneDeLivre),
+    chemin.length > 0 && !dossiers.length && !ici.length && h("p", { class: "discret" }, "Ce dossier est vide."),
+    liste.length > 0 && h("p", { class: "discret" }, "Les PDF se lisent sur le PC. Les dossiers se gèrent dans NeuraDesk."),
     bouton("Synchroniser", () => void synchroniserLivres()));
 }
 
@@ -78,6 +111,7 @@ export function actualiserLeCompte() {
   const neuf = S.charger();
   if (neuf.jeton !== stock.jeton) {
     generation += 1;
+    chemin = [];
     enCours = false;
     erreur = "";
     statut = "";

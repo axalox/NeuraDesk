@@ -276,9 +276,27 @@ def _texte_borne(donnees, cle, maximum):
     return isinstance(v, str) and len(v) <= maximum
 
 
+DOSSIER_NIVEAUX_MAX = 8   # comme `lecteur::PROFONDEUR_MAX`
+DOSSIER_NOM_MAX = 80      # comme `lecteur::NOM_DOSSIER_MAX`
+
+
+def dossier_de_livre_valide(chemin):
+    """Le rangement d'un livre : la liste des NOMS de dossiers de la racine au dossier (liste vide : la racine). Les identifiants de
+    dossier sont locaux à chaque PC, seuls les noms voyagent. Chaque nom doit être DÉJÀ épuré (ni espace aux bords, ni caractère de
+    contrôle, ni « / ») : le client le recrée tel quel, et un nom que l'un réécrirait ferait rebondir la fiche entre deux PC."""
+    if not isinstance(chemin, list) or len(chemin) > DOSSIER_NIVEAUX_MAX:
+        return False
+    for nom in chemin:
+        if not isinstance(nom, str) or not 0 < len(nom) <= DOSSIER_NOM_MAX or nom != nom.strip() or "/" in nom:
+            return False
+        if any(ord(c) < 32 or 127 <= ord(c) < 160 for c in nom):
+            return False
+    return True
+
+
 def livre_valide(ident, donnees):
     """La fiche d'un livre : jamais de CHEMIN (il ne quitte pas le PC), une extension de la liste, un identifiant dérivé de l'empreinte."""
-    if not isinstance(donnees, dict) or not set(donnees) <= {"sha", "nom", "taille", "ext", "position", "fraction", "luMs"}:
+    if not isinstance(donnees, dict) or not set(donnees) <= {"sha", "nom", "taille", "ext", "position", "fraction", "luMs", "dossier", "rangeMs"}:
         return False
     sha = donnees.get("sha")
     if not isinstance(sha, str) or not LIVRE_SHA_RE.fullmatch(sha) or ident != id_de_livre(sha):
@@ -287,7 +305,9 @@ def livre_valide(ident, donnees):
         return False
     if "ext" in donnees and donnees["ext"] not in LIVRE_EXTENSIONS:
         return False
-    for cle, haut in (("taille", LIVRE_FICHIER_MAX), ("luMs", ENTIER_MAX)):
+    if "dossier" in donnees and not dossier_de_livre_valide(donnees["dossier"]):
+        return False
+    for cle, haut in (("taille", LIVRE_FICHIER_MAX), ("luMs", ENTIER_MAX), ("rangeMs", ENTIER_MAX)):
         v = donnees.get(cle, 0)
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= haut:
             return False
