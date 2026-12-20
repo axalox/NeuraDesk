@@ -24,6 +24,8 @@ pub struct Reglages {
     pub croissant: bool,
     pub barre_laterale: bool,
     pub extraits: bool,
+    /// La langue des résumés de l'IA : `fr`, `en` ou `auto` (celle de l'article).
+    pub langue_resume: String,
 }
 
 impl Default for Reglages {
@@ -40,6 +42,7 @@ impl Default for Reglages {
             croissant: false,
             barre_laterale: true,
             extraits: true,
+            langue_resume: "fr".into(),
         }
     }
 }
@@ -65,6 +68,7 @@ impl Reglages {
             croissant: booleen("croissant", d.croissant),
             barre_laterale: booleen("barreLaterale", d.barre_laterale),
             extraits: booleen("extraits", d.extraits),
+            langue_resume: choix("langueResume", &["fr", "en", "auto"], &d.langue_resume),
         }
     }
 
@@ -72,7 +76,7 @@ impl Reglages {
         json!({
             "taille": self.taille, "largeur": self.largeur, "police": self.police, "actualisation": self.actualisation,
             "texteCompletAuto": self.texte_complet_auto, "luALOuverture": self.lu_a_l_ouverture, "notifications": self.notifications,
-            "images": self.images, "croissant": self.croissant, "barreLaterale": self.barre_laterale, "extraits": self.extraits,
+            "images": self.images, "croissant": self.croissant, "barreLaterale": self.barre_laterale, "extraits": self.extraits, "langueResume": self.langue_resume,
         })
     }
 }
@@ -98,7 +102,7 @@ mod tests {
 
     #[test]
     fn la_serialisation_revient_identique() {
-        let r = Reglages { taille: 20, largeur: "pleine".into(), police: "serif".into(), actualisation: 60, texte_complet_auto: true, lu_a_l_ouverture: false, notifications: false, images: false, croissant: true, barre_laterale: false, extraits: false };
+        let r = Reglages { taille: 20, largeur: "pleine".into(), police: "serif".into(), actualisation: 60, texte_complet_auto: true, lu_a_l_ouverture: false, notifications: false, images: false, croissant: true, barre_laterale: false, extraits: false, langue_resume: "en".into() };
         assert_eq!(Reglages::assainir(&r.vers_json()), r);
     }
 }

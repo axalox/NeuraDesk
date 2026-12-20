@@ -5012,3 +5012,26 @@ Suggestions : 	Suggestions:
 Aussi : 	Also: 
 Moteurs d'inférence	Inference engines
 Tout ajouter	Add all
+# == rss_ia.js (résumés)
+Résumé ⚡	Summary ⚡
+Résumé IA	AI summary
+Phrases clés de l'article (instantané)	Key sentences of the article (instant)
+Résumé par l'IA locale (quelques secondes sur processeur)	Summary by the local AI (a few seconds on the processor)
+Résumé rapide de la liste affichée (phrases clés, instantané)	Quick summary of the list shown (key sentences, instant)
+Résumé de la liste affichée par l'IA locale	Summary of the list shown by the local AI
+Résumés par IA	AI summaries
+Langue des résumés	Summary language
+Celle de l'article	The article's language
+Installée et prête.	Installed and ready.
+Non installée.	Not installed.
+Supprime le serveur et le modèle du disque	Deletes the server and the model from the disk
+Résumé de la liste	List summary
+Résumé par l'IA en cours… (quelques secondes à une minute sur processeur)	AI summary in progress… (a few seconds to a minute on the processor)
+Résumé écrit par un petit modèle local : il peut se tromper, vérifiez dans l'article.	Summary written by a small local model: it can be wrong, check in the article.
+L'IA locale n'est pas installée : Réglages ▸ Résumés par IA.	The local AI is not installed: Settings ▸ AI summaries.
+Téléchargement du modèle	Downloading the model
+Téléchargement du serveur	Downloading the server
+Extraction	Extracting
+Synchronisation des abonnements	Subscription sync
+Désactivée.	Disabled.
+La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur. La modification la plus récente gagne ; une liste vide reçue n'efface rien.	Your subscription list (addresses, names, folders) is shared with the server and your other computers. Articles, “read” and favorites stay on each computer. The most recent change wins; an empty list received erases nothing.

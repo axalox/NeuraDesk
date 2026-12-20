@@ -53,6 +53,8 @@ pub struct Article {
     pub image: String,
     /// La pièce jointe audio ou vidéo (podcast), ou vide.
     pub media: String,
+    /// Le dernier résumé par l'IA locale (gardé pour ne pas recalculer), ou vide.
+    pub synthese: String,
     pub lu: bool,
     pub favori: bool,
     pub etiquettes: Vec<String>,
@@ -326,7 +328,7 @@ impl Base {
                 .iter()
                 .map(|a| {
                     json!({ "id": a.id, "flux": a.flux, "guid": a.guid, "titre": a.titre, "lien": a.lien, "resume": a.resume, "contenu": a.contenu,
-                    "date": a.date, "auteur": a.auteur, "image": a.image, "media": a.media, "lu": a.lu, "favori": a.favori, "etiquettes": a.etiquettes, "vu": a.vu })
+                    "date": a.date, "auteur": a.auteur, "image": a.image, "media": a.media, "synthese": a.synthese, "lu": a.lu, "favori": a.favori, "etiquettes": a.etiquettes, "vu": a.vu })
                 })
                 .collect(),
         )
@@ -381,6 +383,7 @@ impl Base {
                 auteur: texte(v, "auteur", TEXTE_MAX),
                 image: texte(v, "image", 2000),
                 media: texte(v, "media", 2000),
+                synthese: texte(v, "synthese", 4000),
                 lu: booleen(v, "lu", false),
                 favori: booleen(v, "favori", false),
                 etiquettes: v
@@ -411,6 +414,7 @@ fn article_depuis(flux: &str, guid: &str, brut: &ArticleBrut, maintenant: i64) -
         auteur: couper(&brut.auteur, TEXTE_MAX),
         image: couper(&brut.image, 2000),
         media: couper(&brut.media, 2000),
+        synthese: String::new(),
         lu: false,
         favori: false,
         etiquettes: Vec::new(),

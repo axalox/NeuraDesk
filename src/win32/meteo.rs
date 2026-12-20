@@ -747,13 +747,18 @@ impl Client {
     /// à un service de reconnaître l'application dans ses journaux — et
     /// OpenStreetMap l'EXIGE (politique d'usage des tuiles).
     pub(crate) fn ouvrir(usage: &str) -> Result<Client, String> {
+        Client::ouvrir_avec_delai(usage, DELAI_RESEAU_MS)
+    }
+
+    /// Comme `ouvrir`, avec SON délai (ms) de connexion/envoi/lecture : un serveur local qui génère un texte met plus de 12 s à répondre.
+    pub(crate) fn ouvrir_avec_delai(usage: &str, delai_ms: i32) -> Result<Client, String> {
         let agent = HSTRING::from(format!("NeuraDesk/{} ({usage})", env!("CARGO_PKG_VERSION")));
         unsafe {
             let session = ouvrir(
                 WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0),
                 "session",
             )?;
-            let _ = WinHttpSetTimeouts(session.0, DELAI_RESEAU_MS, DELAI_RESEAU_MS, DELAI_RESEAU_MS, DELAI_RESEAU_MS);
+            let _ = WinHttpSetTimeouts(session.0, delai_ms, delai_ms, delai_ms, delai_ms);
             // Même raison que dans `surveillance` : un hôte dont l'IPv6 ne répond pas
             // ferait attendre WinHTTP ~21 s avant de retomber sur l'IPv4.
             let _ = WinHttpSetOption(Some(session.0 as *const _), WINHTTP_OPTION_IPV6_FAST_FALLBACK, Some(&1u32.to_ne_bytes()));

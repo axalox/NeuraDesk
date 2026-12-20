@@ -22,6 +22,8 @@
 //! - `ouvrir-lien/<adresse>` (http et https seulement) ; `copier` — route `rss/copie` ; `lire-voix/<id>`
 //! - `texte-complet/<id>` — la page de l'article est téléchargée ici, l'extraction (Readability) se fait dans la page, qui renvoie
 //!   le résultat sur la route `rss/texte` puis dit `texte-enregistre/<id>`
+//! - `sync` ; `sync-maintenant` (abonnements ↔ serveur : `rss_synchro`, `fichiers_sync`)
+//! - `resumer/<id>/<rapide|ia>` ; `resumer-liste/<rapide|ia>` ; `ia-installer` ; `ia-annuler` ; `ia-desinstaller` (voir `rss_ia`, `rss_synthese`)
 //! - `reglages` — route `rss/reglages` ; `journal/<texte>`
 
 use std::cell::{Cell, RefCell};
@@ -38,7 +40,10 @@ use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::rss_base::{Base, Filtre, Portee, Requete};
 use crate::win32::rss_reglages::{Reglages, PERIODES, TAILLE_MAX, TAILLE_MIN};
 use crate::win32::rss_reseau::{self, Resultat, SortieAjout, Tache};
-use crate::win32::{appicon, bandeau, cef_data, clipboard, file_dialog, lecture_voix, rss_flux};
+use crate::win32::rss_ia::{self, Langue};
+use crate::win32::rss_synthese::{self, Cible, Entree, Mode};
+use crate::win32::rss_synchro;
+use crate::win32::{appicon, bandeau, cef_data, clipboard, fichiers_sync, file_dialog, lecture_voix, rss_flux};
 
 const FICHIER_BASE: &str = "rss_base.json";
 const FICHIER_REGLAGES: &str = "rss_reglages.json";
@@ -50,6 +55,8 @@ const ARTICLES_MAX_DANS_LA_LISTE: usize = 400;
 const FICHIER_OPML_MAX: u64 = 8 * 1024 * 1024;
 const LOT_MAX: usize = 1000;
 const TEXTE_COMPLET_MAX: usize = 400_000;
+/// Les articles de la liste que l'on résume d'un coup (le prompt d'un petit modèle reste court).
+const LISTE_RESUMEE_MAX: usize = 12;
 
 /// Les non lus de tous les abonnements actifs, pour qui voudrait les afficher ailleurs (le dock).
 static NON_LUS: AtomicUsize = AtomicUsize::new(0);
@@ -226,7 +233,8 @@ fn pousser_l_etat() {
     let echelle = CONTENT_SCALE.with(Cell::get);
     let progression = rss_reseau::progression();
     let charge = avec(|e| {
-        let cle = format!("{}|{progression:?}|{echelle}", e.version);
+        let etat_sync = fichiers_sync::etat_json(fichiers_sync::Famille::Rss);
+        let cle = format!("{}|{progression:?}|{echelle}|{}|{etat_sync}", e.version, rss_ia::generation());
         if e.cle_etat.as_deref() == Some(cle.as_str()) {
             return None;
         }
@@ -249,6 +257,8 @@ fn pousser_l_etat() {
             "abonnements": abonnements, "dossiers": base.dossiers(), "etiquettes": base.etiquettes(),
             "compteurs": { "tout": base.articles.len(), "nonLus": base.non_lus(), "favoris": base.favoris() },
             "progression": progression.map(|(faites, total)| json!({ "faites": faites, "total": total })),
+            "ia": etat_de_l_ia(),
+            "sync": etat_sync,
             "contentScale": echelle,
         });
         e.cle_etat = Some(cle);
@@ -474,7 +484,7 @@ fn ouvrir_un_article(id: &str) {
     appeler(
         "article",
         &[json!({ "id": a.id, "titre": a.titre, "lien": a.lien, "auteur": a.auteur, "date": a.date, "flux": nom_du_flux, "html": html,
-            "complet": !a.contenu.is_empty(), "media": a.media, "favori": a.favori, "lu": true, "etiquettes": a.etiquettes, "completAuto": complet_auto })],
+            "complet": !a.contenu.is_empty(), "media": a.media, "synthese": a.synthese, "favori": a.favori, "lu": true, "etiquettes": a.etiquettes, "completAuto": complet_auto })],
     );
 }
 
@@ -599,7 +609,107 @@ fn copier() {
     let _ = clipboard::write_text(&texte);
 }
 
+fn etat_de_l_ia() -> Value {
+    let (etat, detail) = match rss_ia::etat() {
+        rss_ia::Etat::Absent => ("absent", json!({})),
+        rss_ia::Etat::Installe => ("installe", json!({})),
+        rss_ia::Etat::Echec(e) => ("echec", json!({ "erreur": e })),
+        rss_ia::Etat::Installation { etape, recu, total } => ("installation", json!({ "etape": etape, "recu": recu, "total": total })),
+    };
+    json!({ "etat": etat, "detail": detail, "modele": rss_ia::NOM_MODELE, "octets": rss_ia::OCTETS_MODELE })
+}
+
+/// Le texte lisible d'un article (contenu complet sinon résumé du flux).
+fn texte_de_l_article(a: &crate::win32::rss_base::Article) -> String {
+    rss_flux::texte_brut(if a.contenu.is_empty() { &a.resume } else { &a.contenu })
+}
+
+fn langue_des_resumes() -> Langue {
+    Langue::depuis(&avec(|e| {
+        reglages_charges(e);
+        e.reglages.langue_resume.clone()
+    }))
+}
+
+/// `resumer/<id>/<mode>` : le résumé d'un article (rapide tout de suite ; IA sur un fil, ou depuis le cache).
+fn resumer_un_article(id: &str, mode: Mode) {
+    let Some(a) = avec(|e| base_chargee(e).article(id).cloned()) else { return };
+    let cible = Cible::Article(id.to_string());
+    let entree = Entree::Article { titre: a.titre.clone(), texte: texte_de_l_article(&a) };
+    match mode {
+        Mode::Rapide => rendre_le_resume(&cible, mode, &Ok(rss_synthese::resume_rapide(&entree))),
+        Mode::Ia if !a.synthese.is_empty() => rendre_le_resume(&cible, mode, &Ok(a.synthese)),
+        Mode::Ia => {
+            if let Err(e) = rss_synthese::lancer_ia(cible.clone(), entree, langue_des_resumes()) {
+                return rendre_le_resume(&cible, mode, &Err(e));
+            }
+            appeler("synthese", &[json!({ "id": id, "mode": "ia", "attente": true })]);
+        }
+    }
+}
+
+/// `resumer-liste/<mode>` : la liste AFFICHÉE (les 12 premiers articles du filtre courant).
+fn resumer_la_liste(mode: Mode) {
+    let maintenant = maintenant();
+    let articles: Vec<(String, String)> = avec(|e| {
+        let filtre = e.filtre.clone();
+        let base = base_chargee(e);
+        base.filtrer(&filtre, maintenant).iter().take(LISTE_RESUMEE_MAX).map(|a| (a.titre.clone(), rss_flux::extrait(&texte_de_l_article(a), 300))).collect()
+    });
+    if articles.is_empty() {
+        return dire("Aucun article à résumer dans cette vue.");
+    }
+    let entree = Entree::Liste(articles);
+    match mode {
+        Mode::Rapide => rendre_le_resume(&Cible::Liste, mode, &Ok(rss_synthese::resume_rapide(&entree))),
+        Mode::Ia => match rss_synthese::lancer_ia(Cible::Liste, entree, langue_des_resumes()) {
+            Ok(()) => appeler("synthese", &[json!({ "id": "", "liste": true, "mode": "ia", "attente": true })]),
+            Err(e) => rendre_le_resume(&Cible::Liste, mode, &Err(e)),
+        },
+    }
+}
+
+fn rendre_le_resume(cible: &Cible, mode: Mode, texte: &Result<String, String>) {
+    let (id, liste) = match cible {
+        Cible::Article(id) => (id.as_str(), false),
+        Cible::Liste => ("", true),
+    };
+    let charge = match texte {
+        Ok(t) => json!({ "id": id, "liste": liste, "mode": mode.nom(), "texte": t }),
+        Err(e) => json!({ "id": id, "liste": liste, "mode": mode.nom(), "erreur": e }),
+    };
+    appeler("synthese", &[charge]);
+}
+
+fn appliquer_les_syntheses() {
+    for fini in rss_synthese::prendre_les_resultats() {
+        if let (Cible::Article(id), Ok(texte)) = (&fini.cible, &fini.texte) {
+            modifier(|b| {
+                if let Some(a) = b.article_mut(id) {
+                    a.synthese = texte.clone();
+                }
+            });
+        }
+        rendre_le_resume(&fini.cible, fini.mode, &fini.texte);
+    }
+    rss_ia::arreter_si_inactif();
+}
+
+/// La liste d'abonnements reçue du serveur (déposée par le fil de synchro) est appliquée à la base, qui est à nous.
+fn appliquer_la_synchro() {
+    let Some(texte) = rss_synchro::prendre_l_entrant() else { return };
+    let Some(recus) = rss_synchro::abonnements_de_synchro(&texte) else { return };
+    let change = modifier(|b| b.appliquer_les_abonnements(&recus));
+    if change {
+        // Tout de suite sur le disque : la synchro lit le disque, elle ne doit pas y revoir l'ancienne liste.
+        ecrire_si_besoin(true);
+        lancer_le_releve(None);
+    }
+}
+
 pub fn dispatch_actions() {
+    appliquer_la_synchro();
+    appliquer_les_syntheses();
     appliquer_les_resultats();
     planifier();
     ecrire_si_besoin(false);
@@ -648,6 +758,26 @@ pub fn dispatch_actions() {
             ["texte-complet", id] => demander_le_texte_complet(id),
             ["texte-enregistre", id] => enregistrer_le_texte_complet(id),
             ["reglages"] => retenir_les_reglages(),
+            ["resumer", id, mode] => match Mode::depuis(mode) {
+                Some(m) => resumer_un_article(id, m),
+                None => crate::diag!("[rss] mode de résumé inconnu : {mode:?}"),
+            },
+            ["resumer-liste", mode] => match Mode::depuis(mode) {
+                Some(m) => resumer_la_liste(m),
+                None => crate::diag!("[rss] mode de résumé inconnu : {mode:?}"),
+            },
+            ["ia-installer"] => {
+                if !rss_ia::installer() {
+                    dire("Une installation est déjà en cours.");
+                }
+            }
+            ["ia-annuler"] => rss_ia::annuler(),
+            ["sync"] => fichiers_sync::basculer(fichiers_sync::Famille::Rss),
+            ["sync-maintenant"] => fichiers_sync::synchroniser_maintenant(),
+            ["ia-desinstaller"] => match rss_ia::desinstaller() {
+                Ok(()) => dire("L'IA locale a été désinstallée."),
+                Err(e) => dire(&e),
+            },
             ["journal", texte] => crate::diag!("[rss] page : {}", texte.chars().take(300).collect::<String>()),
             _ => crate::diag!("[rss] action inconnue : {action:?}"),
         }
@@ -683,6 +813,10 @@ pub fn debug_ouvrir(chemin: PathBuf) {
     });
     if let Some(id) = premier {
         ouvrir_un_article(&id);
+        // Harnais : `NEURADESK_DEBUG_RESUME=rapide|ia` demande aussi le résumé de ce premier article.
+        if let Some(mode) = std::env::var("NEURADESK_DEBUG_RESUME").ok().as_deref().and_then(Mode::depuis) {
+            resumer_un_article(&id, mode);
+        }
     }
 }
 
@@ -695,9 +829,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 #[cfg(test)]
 mod tests {
+    #![allow(non_snake_case)]
     use super::*;
 
-    const PAGE: &str = include_str!("../../assets/popups/rss.html");
+    const PAGE_HTML: &str = include_str!("../../assets/popups/rss.html");
+    const SCRIPT_IA: &str = include_str!("../../assets/popups/rss_ia.js");
+    /// La page = rss.html + le script des résumés (ils partagent leurs globales et leurs verbes).
+    fn page() -> String {
+        format!("{PAGE_HTML}\n{SCRIPT_IA}")
+    }
 
     /// Les verbes que `dispatch_actions` accepte — même lecture que `cef_ascii::tests`.
     fn verbes_du_dispatch() -> Vec<String> {
@@ -718,6 +858,8 @@ mod tests {
     }
 
     fn verbes_de_la_page() -> Vec<String> {
+        let page = page();
+        let PAGE = page.as_str();
         PAGE.match_indices("go(")
             .filter_map(|(i, _)| {
                 let reste = &PAGE[i + 3..];
@@ -741,6 +883,8 @@ mod tests {
     #[test]
     fn la_page_n_envoie_jamais_de_segment_vide() {
         let mut appels = 0;
+        let page = page();
+        let PAGE = page.as_str();
         for (i, _) in PAGE.match_indices("go(") {
             let arguments = PAGE[i + 3..].split(')').next().unwrap_or_default();
             assert!(!arguments.contains("\"\"") && !arguments.contains("''"), "segment vide dans rss.html : go({arguments})");
@@ -754,6 +898,8 @@ mod tests {
     fn la_page_definit_chaque_fonction_que_rust_appelle() {
         let source = include_str!("cef_rss.rs");
         let rust = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let page = page();
+        let PAGE = page.as_str();
         let appelees: Vec<&str> = rust.match_indices("appeler(\"").filter_map(|(i, _)| rust[i + 9..].split('"').next()).collect();
         assert!(appelees.len() >= 4, "{appelees:?}");
         for fonction in appelees {
@@ -767,6 +913,7 @@ mod tests {
     /// ⛔ Le texte d'un flux est un contenu de TIERS : la page l'affiche dans un cadre sans script et sous une CSP stricte.
     #[test]
     fn la_page_isole_le_contenu_des_flux() {
+        let PAGE = PAGE_HTML;
         assert!(PAGE.contains("sandbox"), "le contenu d'un article doit être dans un iframe sandbox");
         assert!(PAGE.contains("Content-Security-Policy"), "le contenu d'un article doit porter une CSP");
         assert!(PAGE.contains("script-src 'none'") || PAGE.contains("default-src 'none'"), "aucun script permis dans l'article");

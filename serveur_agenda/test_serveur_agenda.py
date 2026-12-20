@@ -589,6 +589,13 @@ class FichiersSynchronises(NotesHttp):
         self.assertEqual([(o["donnees"]["famille"], o["donnees"]["contenu"]) for o in rep["objets"]], [("commandes", liste)])
         self.assertEqual(self.post("/v1/fichiers/echanger", self.bob, {"objets": [], "resume": {}})[1], {"objets": [], "voulus": []})
 
+    def test_la_liste_d_abonnements_rss_est_personnelle(self):
+        liste = '{"version":1,"abonnements":[{"url":"https://a.example/feed","nom":"A"}]}'
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [fichier(1, 10, "rss", "abonnements", liste)]})[0], 200)
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
+        self.assertEqual([(o["donnees"]["famille"], o["donnees"]["contenu"]) for o in rep["objets"]], [("rss", liste)])
+        self.assertEqual(self.post("/v1/fichiers/echanger", self.bob, {"objets": [], "resume": {}})[1], {"objets": [], "voulus": []})
+
     def test_ni_le_groupe_ni_un_faux_jeton(self):
         self.assertEqual(self.post("/v1/fichiers/echanger", self.groupe, {"objets": []})[0], 401)
         self.assertEqual(self.post("/v1/fichiers/echanger", None, {"objets": []})[0], 401)

@@ -283,3 +283,14 @@ crates eux-mêmes sont dans **[`THIRD-PARTY-CRATES.txt`](THIRD-PARTY-CRATES.txt)
 `assets/popups/Readability.js` (extraction du texte d'un article, applet **Flux RSS**) est
 **Readability.js** de Mozilla (<https://github.com/mozilla/readability>), sous licence
 **Apache-2.0**, livré sans modification.
+
+### llama.cpp et Qwen2.5 (résumés par IA locale, applet Flux RSS)
+
+À la demande de l'utilisateur, l'applet **Flux RSS** télécharge — sans qu'ils soient livrés avec NeuraDesk — :
+
+- **llama.cpp** (`llama-server.exe`, version b13526), <https://github.com/ggml-org/llama.cpp>, licence **MIT** ;
+- le modèle **Qwen2.5-1.5B-Instruct** (quantifié Q4_K_M, GGUF), © Alibaba Cloud / Qwen Team,
+  <https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF>, licence **Apache-2.0**.
+
+Les deux sont enregistrés dans `%LOCALAPPDATA%\NeuraDesk\rss_ia\`, vérifiés par SHA-256, et lancés comme un programme séparé
+écoutant uniquement `127.0.0.1`.

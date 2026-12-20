@@ -159,9 +159,22 @@ pub fn verifier_empreinte(calculee: &str, attendue: &str) -> Result<(), String> 
 
 /// Télécharge `url` dans `fichier` en flux et rend son SHA-256.
 fn telecharger(url: &str, fichier: &Path, progression: &mut dyn FnMut(u64, Option<u64>)) -> Result<String, String> {
+    telecharger_borne(url, fichier, TAILLE_MAX, &ANNULER, "tts", progression)
+}
+
+/// Comme `telecharger`, avec SON plafond de taille, SON drapeau d'annulation et son nom d'usage (l'applet « Flux RSS » télécharge
+/// un modèle de ~1 Go, que le plafond des voix refuserait).
+pub(super) fn telecharger_borne(
+    url: &str,
+    fichier: &Path,
+    taille_max: u64,
+    annuler: &AtomicBool,
+    usage: &str,
+    progression: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<String, String> {
     let mut hash = Hash256::ouvrir()?;
     let mut sortie = std::io::BufWriter::new(std::fs::File::create(fichier).map_err(|e| format!("création du fichier : {e}"))?);
-    let session = session("tts")?;
+    let session = session(usage)?;
     let mut adresse = url.to_string();
     for _ in 0..REDIRECTIONS_MAX {
         let requete = envoyer(&session, &adresse, "application/octet-stream")?;
@@ -180,14 +193,14 @@ fn telecharger(url: &str, fichier: &Path, progression: &mut dyn FnMut(u64, Optio
         }
         let demande = &requete.demande;
         let total = longueur_annoncee(demande);
-        if total.is_some_and(|t| t > TAILLE_MAX) {
+        if total.is_some_and(|t| t > taille_max) {
             return Err("fichier anormalement gros : téléchargement refusé".to_string());
         }
         let (mut recu, mut publie) = (0u64, 0u64);
         let mut tampon = vec![0u8; TAMPON_OCTETS];
         progression(0, total);
         loop {
-            if ANNULER.load(Ordering::Relaxed) {
+            if annuler.load(Ordering::Relaxed) {
                 return Err("téléchargement annulé".to_string());
             }
             let mut disponible = 0u32;
@@ -208,7 +221,7 @@ fn telecharger(url: &str, fichier: &Path, progression: &mut dyn FnMut(u64, Optio
                 break;
             }
             recu += u64::from(lus);
-            if recu > TAILLE_MAX {
+            if recu > taille_max {
                 return Err("fichier anormalement gros : téléchargement interrompu".to_string());
             }
             let bloc = &tampon[..lus as usize];
@@ -276,7 +289,7 @@ fn remplacer_le_dossier(nouveau: &Path, cible: &Path) -> Result<(), String> {
 }
 
 /// Déplie une archive `.zip` (les données d'espeak) avec le `tar.exe` de Windows, qui la lit aussi.
-fn extraire_zip(archive: &Path, dossier: &Path) -> Result<(), String> {
+pub(super) fn extraire_zip(archive: &Path, dossier: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dossier).map_err(|e| format!("dossier de travail : {e}"))?;
     let sortie = Command::new(tar_de_windows())
         .arg("-xf")

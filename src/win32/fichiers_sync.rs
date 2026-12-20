@@ -54,6 +54,8 @@ const SEUIL_SUSPECT: usize = 3;
 const DOSSIER_CONFLITS: &str = ".conflits";
 /// La référence du seul élément de la famille `Commandes`.
 const REFERENCE_COMMANDES: &str = "commandes";
+/// La référence du seul élément de la famille `Rss`.
+const REFERENCE_RSS: &str = "abonnements";
 
 fn verrouiller<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -67,6 +69,8 @@ pub enum Famille {
     Touches,
     /// `commandes.toml` : la liste des commandes enregistrées (Terminal et SSH), UN seul fichier, propre au compte.
     Commandes,
+    /// Les abonnements de l'applet « Flux RSS » (`rss_synchro`) : UN seul élément, la liste (jamais les articles).
+    Rss,
 }
 
 impl Famille {
@@ -75,6 +79,7 @@ impl Famille {
             Famille::Script => "script",
             Famille::Touches => "touches",
             Famille::Commandes => "commandes",
+            Famille::Rss => "rss",
         }
     }
 
@@ -83,6 +88,7 @@ impl Famille {
             "script" => Some(Famille::Script),
             "touches" => Some(Famille::Touches),
             "commandes" => Some(Famille::Commandes),
+            "rss" => Some(Famille::Rss),
             _ => None,
         }
     }
@@ -92,6 +98,7 @@ impl Famille {
             Famille::Script => scripts::dossier(),
             Famille::Touches => configs::dossier_ici(),
             Famille::Commandes => crate::win32::commandes::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
+            Famille::Rss => crate::win32::rss_synchro::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
         }
     }
 }
@@ -152,6 +159,8 @@ fn nom_sur(famille: Famille, dossier: bool, reference: &str) -> bool {
         // UN seul fichier, jamais de dossier.
         (Famille::Commandes, true) => false,
         (Famille::Commandes, false) => reference == REFERENCE_COMMANDES,
+        (Famille::Rss, true) => false,
+        (Famille::Rss, false) => reference == REFERENCE_RSS,
     }
 }
 
@@ -176,6 +185,9 @@ pub fn element_de_objet(o: &Objet) -> Option<Element> {
         return None;
     }
     if famille == Famille::Commandes && e.contenu.as_deref().is_some_and(|t| !crate::win32::commandes::texte_valide(t)) {
+        return None;
+    }
+    if famille == Famille::Rss && e.contenu.as_deref().is_some_and(|t| !crate::win32::rss_synchro::texte_valide(t)) {
         return None;
     }
     Some(e)
@@ -414,7 +426,7 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
         let dossiers = match f {
             Famille::Script => scripts::lister_dossiers(&racine),
             Famille::Touches => configs::lister_dossiers(&racine),
-            Famille::Commandes => Vec::new(),
+            Famille::Commandes | Famille::Rss => Vec::new(),
         };
         sortie.extend(dossiers.into_iter().map(|d| Local { element: Element { famille: *f, reference: d, contenu: None }, modifie: 0 }));
         match f {
@@ -442,6 +454,22 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
                 let Some(texte) = crate::win32::commandes::texte_de_synchro_du_disque() else { return None };
                 if texte.len() <= CONTENU_MAX {
                     let element = Element { famille: *f, reference: REFERENCE_COMMANDES.into(), contenu: Some(texte) };
+                    sortie.push(Local { element, modifie: modifie_de(&chemin) });
+                }
+            }
+            Famille::Rss => {
+                // Ce qui est arrivé du serveur et n'est pas encore appliqué compte comme « l'état d'ici » : sans cela on renverrait
+                // l'ancienne liste du disque (voir `rss_synchro`).
+                if let Some(texte) = crate::win32::rss_synchro::entrant_en_attente() {
+                    let element = Element { famille: *f, reference: REFERENCE_RSS.into(), contenu: Some(texte) };
+                    sortie.push(Local { element, modifie: maintenant_ms() });
+                    continue;
+                }
+                // Pas de base, ou aucun abonnement : rien à envoyer (une liste vide n'écrase jamais celle du serveur).
+                let Some(chemin) = crate::win32::rss_synchro::chemin().filter(|c| c.is_file()) else { continue };
+                let Some(texte) = crate::win32::rss_synchro::texte_du_disque() else { continue };
+                if texte.len() <= CONTENU_MAX {
+                    let element = Element { famille: *f, reference: REFERENCE_RSS.into(), contenu: Some(texte) };
                     sortie.push(Local { element, modifie: modifie_de(&chemin) });
                 }
             }
@@ -477,6 +505,12 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
     let e = &g.element;
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
     match (e.famille, e.contenu.as_deref()) {
+        (Famille::Rss, None) => Ok(()),
+        (Famille::Rss, Some(texte)) => {
+            // Le fil de l'interface l'appliquera à la base (qui lui appartient) : voir `cef_rss`.
+            crate::win32::rss_synchro::deposer_l_entrant(texte);
+            Ok(())
+        }
         (Famille::Commandes, None) => Ok(()),
         (Famille::Commandes, Some(texte)) => {
             // Directement : la page montre le texte de chaque commande avant qu'on la lance (contrairement à un script).
@@ -515,7 +549,7 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
 fn supprimer_un(g: &Geste) -> Result<(), String> {
     let e = &g.element;
     // ⛔ Une liste de commandes ne se supprime JAMAIS à distance : un autre PC qui la vide l'écrit vide, il ne la détruit pas.
-    if e.famille == Famille::Commandes {
+    if matches!(e.famille, Famille::Commandes | Famille::Rss) {
         return Ok(());
     }
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
@@ -524,7 +558,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         let vivant = match e.famille {
             Famille::Script => scripts::lire(&racine, &e.reference).ok(),
             Famille::Touches => configs::lire_brut(&racine, &e.reference).ok(),
-            Famille::Commandes => None,
+            Famille::Commandes | Famille::Rss => None,
         };
         if let Some(t) = vivant {
             crate::win32::recus::garder(&racine, &e.reference, &t, crate::win32::agenda_partage::maintenant_ms());
@@ -534,7 +568,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
     let existe = |f: Famille| match f {
         Famille::Script => scripts::lire(&racine, &e.reference).is_ok(),
         Famille::Touches => configs::lire_brut(&racine, &e.reference).is_ok(),
-        Famille::Commandes => false,
+        Famille::Commandes | Famille::Rss => false,
     };
     if !e.est_dossier() && !existe(e.famille) {
         return Ok(());
@@ -544,7 +578,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         (Famille::Script, true) => scripts::supprimer_dossier(&racine, &e.reference),
         (Famille::Touches, false) => configs::supprimer(&racine, &e.reference),
         (Famille::Touches, true) => configs::supprimer_dossier(&racine, &e.reference),
-        (Famille::Commandes, _) => Ok(()),
+        (Famille::Commandes | Famille::Rss, _) => Ok(()),
     }
 }
 
@@ -585,11 +619,12 @@ struct Reglages {
     scripts: bool,
     touches: bool,
     commandes: bool,
+    rss: bool,
 }
 
 impl Reglages {
     fn actives(self) -> Vec<Famille> {
-        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
+        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes), (self.rss, Famille::Rss)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
     }
 }
 
@@ -600,7 +635,7 @@ struct Statut {
     en_cours: bool,
 }
 
-static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false });
+static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false, rss: false });
 static ETAT: Mutex<EtatFichiers> = Mutex::new(EtatFichiers { magasin: Magasin::new(), base: BTreeMap::new() });
 static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, en_cours: false });
 static COMPTE: Mutex<String> = Mutex::new(String::new());
@@ -623,6 +658,7 @@ fn lire_les_reglages() -> Reglages {
         scripts: v["scripts"].as_bool().unwrap_or(false),
         touches: v["touches"].as_bool().unwrap_or(false),
         commandes: v["commandes"].as_bool().unwrap_or(false),
+        rss: v["rss"].as_bool().unwrap_or(false),
     }
 }
 
@@ -630,7 +666,7 @@ fn ecrire_les_reglages(r: Reglages) {
     if cfg!(test) {
         return;
     }
-    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes }).to_string());
+    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes, "rss": r.rss }).to_string());
 }
 
 fn etat_en_json(etat: &EtatFichiers, compte: &str) -> Value {
@@ -687,6 +723,7 @@ pub fn est_actif(famille: Famille) -> bool {
         Famille::Script => r.scripts,
         Famille::Touches => r.touches,
         Famille::Commandes => r.commandes,
+        Famille::Rss => r.rss,
     }
 }
 
@@ -698,6 +735,7 @@ pub fn basculer(famille: Famille) {
             Famille::Script => r.scripts = !r.scripts,
             Famille::Touches => r.touches = !r.touches,
             Famille::Commandes => r.commandes = !r.commandes,
+            Famille::Rss => r.rss = !r.rss,
         }
         *r
     };
@@ -1110,6 +1148,49 @@ commandes = [{ nom = \"ls\", texte = \"ls\", executer = true }]
         // Une suppression venue du serveur ne détruit pas la liste d'ici.
         let geste = Geste { element: Element { famille: Famille::Commandes, reference: "commandes".into(), contenu: Some(String::new()) }, id: String::new(), base_avant: None };
         assert!(supprimer_un(&geste).is_ok());
+    }
+
+    fn rss_du_serveur(reference: &str, texte: &str) -> Objet {
+        let id = id_de(Famille::Rss, false, reference);
+        Objet { id, genre: Genre::Fichier, calendrier: String::new(), donnees: json!({ "famille": "rss", "ref": reference, "contenu": texte }), modifie: 5, supprime: false, auteur: String::new() }
+    }
+
+    #[test]
+    fn la_famille_rss_n_a_qu_un_fichier_et_pas_de_dossier() {
+        assert!(nom_sur(Famille::Rss, false, "abonnements"));
+        for r in ["autre", "abonnements.json", "../abonnements", "a/abonnements", ""] {
+            assert!(!nom_sur(Famille::Rss, false, r), "{r}");
+        }
+        assert!(!nom_sur(Famille::Rss, true, "abonnements"));
+        assert_eq!(Famille::lire("rss"), Some(Famille::Rss));
+        assert_eq!(Famille::Rss.code(), "rss");
+    }
+
+    #[test]
+    fn une_liste_d_abonnements_illisible_venue_du_serveur_est_ignoree() {
+        let bonne = r#"{"version":1,"abonnements":[{"url":"https://a.example/feed","nom":"A"}]}"#;
+        assert!(element_de_objet(&rss_du_serveur("abonnements", bonne)).is_some());
+        assert!(element_de_objet(&rss_du_serveur("abonnements", "{ cassé")).is_none(), "JSON cassé");
+        assert!(element_de_objet(&rss_du_serveur("autre", bonne)).is_none(), "mauvaise référence");
+    }
+
+    #[test]
+    fn une_liste_d_abonnements_du_serveur_est_recue_et_jamais_supprimee() {
+        let mut etat = EtatFichiers::default();
+        let texte = r#"{"version":1,"abonnements":[{"url":"https://a.example/feed"}]}"#;
+        etat.magasin.fusionner(vec![rss_du_serveur("abonnements", texte)]);
+        let plan = reconcilier(&mut etat, &[], &[Famille::Rss], 10);
+        assert_eq!(plan.ecrire.len(), 1, "un PC neuf reçoit la liste");
+        assert_eq!(plan.ecrire[0].element.famille, Famille::Rss);
+        let geste = Geste { element: Element { famille: Famille::Rss, reference: "abonnements".into(), contenu: Some(String::new()) }, id: String::new(), base_avant: None };
+        assert!(supprimer_un(&geste).is_ok());
+    }
+
+    #[test]
+    fn la_synchro_rss_s_allume_et_s_eteint_sans_toucher_aux_autres() {
+        let r = Reglages { rss: true, ..Default::default() };
+        assert_eq!(r.actives(), vec![Famille::Rss]);
+        assert!(Reglages::default().actives().is_empty());
     }
 
     #[test]

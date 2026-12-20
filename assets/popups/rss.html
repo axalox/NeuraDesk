@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="menu_contextuel.js"></script>
 <script src="Readability.js"></script>
+<script src="rss_ia.js"></script>
 <style>
   html { --text-scale: 1; font-family: var(--nd-police); }
   body {
@@ -145,10 +146,13 @@
       <button id="f-nonlus" title="Seulement les non lus (touche u)" onclick="basculerFiltre('nonLus')">Non lus</button>
       <button id="f-favoris" title="Seulement les favoris" onclick="basculerFiltre('favoris')">★ Favoris</button>
       <button title="Marquer tout ce qui est affiché comme lu" onclick="go('tout-lu')">Tout lu</button>
+      <button title="Résumé rapide de la liste affichée (phrases clés, instantané)" onclick="resumerListe('rapide')">Résumé ⚡</button>
+      <button title="Résumé de la liste affichée par l'IA locale" onclick="resumerListe('ia')">Résumé IA</button>
       <button id="b-select" title="Sélectionner plusieurs articles" onclick="basculerSelection()">Sélection</button>
       <span id="compte" style="margin-left:auto;opacity:.7;font-size:11px;align-self:center"></span>
     </div>
     <div id="lot" class="cache"></div>
+    <div id="digest" class="cache" style="margin:6px 8px;padding:8px 10px;border-radius:6px;background:rgba(var(--popup-accent-rgb),.18);font-size:12px"></div>
     <div class="defile" id="articles"></div>
   </div>
   <div id="colecture" class="colonne">
@@ -157,6 +161,7 @@
       <div id="accueil">Choisissez un article.<br>Touches : j / k suivant · précédent, o ouvrir, m lu/non lu, s favori, z zen, t texte complet, / chercher.</div>
       <div id="entete" class="cache"></div>
       <div id="actions" class="cache"></div>
+      <div id="synthese" class="cache" style="margin:0 12px 6px;padding:8px 10px;border-radius:6px;background:rgba(var(--popup-accent-rgb),.18);font-size:13px"></div>
       <iframe id="cadre" class="cache" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
     </div>
   </div>
@@ -419,6 +424,28 @@
     return sortie.innerHTML;
   }
 
+  // Une phrase : où en est la synchro des abonnements (rien que ce que dit Rust, jamais de détail du serveur).
+  function phraseSync() {
+    const s = etat.sync || {};
+    if (!s.actif) return "Désactivée.";
+    if (!s.compte) return "Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).";
+    if (s.erreur) return "Erreur : " + s.erreur;
+    if (s.en_cours) return "En cours…";
+    return s.derniere_reussite ? "Synchronisée à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Activée.";
+  }
+
+  function sectionSync() {
+    const s = etat.sync || {};
+    return [
+      h("h3", { texte: "Synchronisation des abonnements", style: "margin:14px 0 6px" }),
+      h("div", { style: "font-size:12px;opacity:.8;margin-bottom:8px",
+        texte: "La liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur et vos autres ordinateurs. Les articles, « lu » et favoris restent sur chaque ordinateur. La modification la plus récente gagne ; une liste vide reçue n'efface rien." }),
+      h("div", { classe: "l" }, h("label", { texte: "État" }), h("span", { texte: phraseSync() }),
+        h("button", { classe: s.actif ? "actif" : "", texte: s.actif ? "Désactiver" : "Activer", onclick: () => go("sync") }),
+        s.actif ? h("button", { texte: "Synchroniser maintenant", onclick: () => go("sync-maintenant") }) : ""),
+    ];
+  }
+
   function habillage() {
     const s = getComputedStyle(document.documentElement);
     const r = etat.reglages || {};
@@ -427,7 +454,8 @@
     return `
       html { color: rgb(${rgb("--popup-fg-rgb", "255,255,255")}); font: ${r.taille || 16}px/1.6 ${police}; }
       body { margin: 0 auto; padding: 4px 14px 40px; max-width: ${r.largeur === "pleine" ? "none" : "46em"}; overflow-wrap: anywhere; }
-      a { color: rgb(${rgb("--popup-accent-solid-rgb", "90,160,255")}); }
+      /* ⛔ pas l'accent brut (--popup-accent-solid-rgb) : c'est un aplat fait pour porter du texte, il peut être presque noir sur le bureau flouté. Le texte du thème, souligné, reste lisible partout. */
+      a { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: rgb(${rgb("--popup-accent-solid-rgb", "90,160,255")}); text-underline-offset: 2px; }
       img { max-width: 100%; height: auto; border-radius: 4px; }
       pre, code { font-family: Consolas, monospace; font-size: .9em; } pre { overflow: auto; background: rgba(128,128,128,.18); padding: 8px; border-radius: 4px; }
       blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }
@@ -475,9 +503,11 @@
       h("button", { texte: a.favori ? "★" : "☆", title: "Favori (touche s)", onclick: () => go("favori", a.id) }),
       h("button", { texte: a.lu ? "Marquer non lu" : "Marquer lu", title: "Touche m", onclick: () => go("lu", a.id, a.lu ? "0" : "1") }),
       h("button", { texte: "Texte complet", title: "Charge la page de l'article et en extrait le texte (touche t)", onclick: () => texteComplet() }),
+      h("button", { texte: "Résumé ⚡", title: "Phrases clés de l'article (instantané)", onclick: () => resumerArticle("rapide") }),
+      h("button", { texte: "Résumé IA", title: "Résumé par l'IA locale (quelques secondes sur processeur)", onclick: () => resumerArticle("ia") }),
       h("button", { texte: "Zen", classe: zen ? "actif" : "", title: "Lecture plein cadre (touche z)", onclick: () => basculerZen() }),
       h("button", { texte: "Ouvrir", title: "Ouvrir dans le navigateur (touche o)", onclick: () => ouvrirLeLien(a) }),
-      a.media ? h("button", { texte: "Écouter / voir le média", title: "Ouvre l'épisode (audio ou vidéo) dans le lecteur de votre système", onclick: () => go("ouvrir-lien", a.media) }) : null,
+      a.media ? h("button", { texte: "Écouter / voir le média", title: "Ouvre l'épisode (audio ou vidéo) dans le lecteur de votre système", onclick: () => go("ouvrir-lien", a.media) }) : "",
       h("button", { texte: "Copier le lien", onclick: () => copierTexte(a.lien) }),
       h("button", { texte: "Copier le texte", onclick: () => copierTexte(texteDuCadre()) }),
       h("button", { texte: "Lire", title: "Lire à voix haute", onclick: () => go("lire-voix", a.id) }),
@@ -623,7 +653,9 @@
         bascule("luALOuverture", "Marquer lu à l'ouverture"), bascule("texteCompletAuto", "Texte complet automatique"), bascule("croissant", "Plus anciens d'abord")),
       h("div", { classe: "l" }, h("label", { texte: "Abonnements" }),
         h("button", { texte: "Importer OPML…", onclick: () => go("opml-importer") }), h("button", { texte: "Exporter OPML…", onclick: () => go("opml-exporter") })),
-      h("div", { classe: "l" }, h("button", { texte: "Fermer les réglages", onclick: () => basculerReglages() })));
+      ...sectionSync(),
+      ...sectionIa(r),
+      h("div", { classe: "l", style: "margin-top:12px" }, h("button", { texte: "Fermer les réglages", onclick: () => basculerReglages() })));
   }
   function basculerBarre() { enregistrerLesReglages({ ...etat.reglages, barreLaterale: etat.reglages.barreLaterale === false }); }
 
@@ -670,6 +702,7 @@
     article(a) {
       courant = a;
       contenuCourant = a.html || "";
+      montrerLaSyntheseGardee(a);
       montrerLeContenu(contenuCourant, a.lien);
       dessinerLEntete();
       document.querySelectorAll(".art.sel").forEach((n) => n.classList.remove("sel"));
@@ -682,6 +715,7 @@
       z.textContent = "Cette page annonce plusieurs flux : ";
       for (const c of candidats) z.append(h("button", { texte: c.titre || c.url, title: c.url, style: "margin:2px 4px 2px 0", onclick: () => ajouter(c.url, dossier) }));
     },
+    synthese(p) { recevoirSynthese(p); },
     pageComplete(p) {
       if (!courant || p.id !== courant.id || p.id !== completEnCours) return;
       completEnCours = "";
