@@ -779,3 +779,14 @@ d'ASCII : remplacée le même jour par des CARACTÈRES.
   `tools/rasteriser_fluent_emoji.py` (entrée `ascii`).
 - Script des quatre : `C:/ndwork/scripts/ascii_icones.py` (⚠️ `tempfile.mkdtemp`, pas `TemporaryDirectory` : Windows garde un PNG
   ouvert et le nettoyage plante). Glyphe Fluent `E91B` (photo) inchangé.
+
+## rss.png — le symbole RSS, dans les quatre thèmes (2026-12-20)
+
+Applet « Flux RSS » (`win32::cef_rss`).
+
+- `rss.png` : RASTÉRISÉ depuis le SVG Keyline `rss` (MIT, Iconify `keyline-icons/rss`, conservé octet pour octet dans
+  `svg/keyline-icons/rss.svg`) — encre blanche (`currentColor` → `white`), 128 × 128.
+- `energy/` : `rss` d'Energy Icons (MIT, © 2026 Sam Passmore), rendu par `tools/rasteriser_energy.py` (entrée `rss`).
+- `fluent_couleur/` et `fluent_3d/` : 📰 « Newspaper » de Fluent Emoji (MIT, © Microsoft), rendu par
+  `tools/rasteriser_fluent_emoji.py` (entrée `rss`).
+- Script des quatre : `C:/ndwork/scripts/rss_icones.py`.

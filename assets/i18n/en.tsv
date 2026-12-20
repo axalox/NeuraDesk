@@ -4944,3 +4944,71 @@ Déplacer le dossier dans :	Move the folder to:
 Déplacer ici	Move here
 Déplacer le dossier dans un autre dossier (avec son contenu)	Move the folder into another folder (with its contents)
 Écouter le son seul (une consonne se dit entre deux voyelles)	Listen to the sound on its own (a consonant is said between two vowels)
+# == rss.html (et src/win32/cef_rss.rs)
+Afficher ou masquer la liste des abonnements	Show or hide the subscriptions list
+Ajouter un flux ou un site (touche a)	Add a feed or a site (key a)
+Actualiser tous les flux (touche r)	Refresh all feeds (key r)
+Adresse d'un flux ou d'un site (exemple.fr)…	Address of a feed or a site (example.com)…
+Dossier (facultatif)	Folder (optional)
+Importer OPML…	Import OPML…
+Exporter OPML…	Export OPML…
+Importer des abonnements depuis un fichier OPML	Import subscriptions from an OPML file
+Non lus	Unread
+Seulement les non lus (touche u)	Unread only (key u)
+★ Favoris	★ Favourites
+Tout lu	All read
+Marquer tout ce qui est affiché comme lu	Mark everything shown as read
+Sélectionner plusieurs articles	Select several articles
+Tous les articles	All articles
+Aucun abonnement. Cliquez sur « Ajouter » : l'adresse d'un site suffit, le flux est cherché pour vous.	No subscriptions. Click “Add”: a site's address is enough, the feed is looked up for you.
+Aucun article ne correspond.	No article matches.
+Choisissez un article.	Pick an article.
+Suspendre	Suspend
+Marquer comme lu	Mark as read
+Marquer comme non lu	Mark as unread
+Marquer lu	Mark read
+Marquer non lu	Mark unread
+Mettre en favori	Add to favourites
+Ouvrir dans le navigateur	Open in the browser
+Texte complet	Full text
+Zen	Zen
+Copier le lien	Copy the link
+Lire à voix haute	Read aloud
+Copié.	Copied.
+Chargement du texte complet…	Loading the full text…
+Texte complet chargé.	Full text loaded.
+Recherche du flux…	Looking for the feed…
+Réglages — Flux RSS	Settings — RSS feeds
+Largeur du texte	Text width
+Colonne lisible	Readable column
+Pleine largeur	Full width
+Sans empattement	Sans-serif
+Avec empattement	Serif
+Actualisation automatique	Automatic refresh
+Options	Options
+Notifier les nouveaux articles	Notify about new articles
+Images	Images
+Extraits dans la liste	Excerpts in the list
+Marquer lu à l'ouverture	Mark read when opened
+Texte complet automatique	Automatic full text
+Plus anciens d'abord	Oldest first
+Abonnements	Subscriptions
+Fermer les réglages	Close the settings
+Tout	All
+Lus	Read
++ étiquette	+ tag
+étiquette	tag
+Actualiser tous les flux	Refresh all feeds
+Aucun texte principal n'a pu être extrait de cette page.	No main text could be extracted from this page.
+L'extraction du texte a échoué.	Text extraction failed.
+Cette page annonce plusieurs flux : 	This page announces several feeds: 
+Cet article n'a pas de contenu : ouvrez-le dans le navigateur ou chargez le texte complet.	This article has no content: open it in the browser or load the full text.
+Cela ressemble à une adresse : la recherche filtre les articles déjà reçus. 	This looks like an address: the search filters the articles already received. 
+Effacer la recherche	Clear the search
+Aucun article ne correspond (filtre « non lus » ou « favoris » actif ?).	No article matches (is the “unread” or “favourites” filter on?).
+Écouter / voir le média	Listen / watch the media
+Ouvre l'épisode (audio ou vidéo) dans le lecteur de votre système	Opens the episode (audio or video) in your system's player
+Suggestions : 	Suggestions: 
+Aussi : 	Also: 
+Moteurs d'inférence	Inference engines
+Tout ajouter	Add all

@@ -3743,6 +3743,9 @@ pub const LECTEUR_INTEGRES: &str = "lecteur_integres";
 /// **DRAPEAU DE MIGRATION DE L'APPLET « ASCII ART »** (voir `win32::cef_ascii`) : posé une fois dans la barre de DROITE,
 /// après le Lecteur (la dernière applet d'Intégrés). Le nom porte la ZONE.
 pub const ASCII_INTEGRES: &str = "ascii_integres";
+/// **DRAPEAU DE MIGRATION DE L'APPLET « FLUX RSS »** (voir `win32::cef_rss`) : posé une fois dans la barre de DROITE,
+/// après le ASCII art (la dernière applet d'Intégrés). Le nom porte la ZONE.
+pub const RSS_INTEGRES: &str = "rss_integres";
 
 /// **DRAPEAU DE LA VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** (voir `ui::zones_defaut`) :
 /// posé quand un lancement a constaté des zones, ou après avoir rétabli les quatre zones par

@@ -289,6 +289,8 @@ sha2 = "0.10"
 unicode-normalization = "0.1"
 fancy-regex = "0.14"
 regex = "1"
+# Flux RSS / Atom / RSS 1.0 et OPML de l'applet « Flux RSS » (`win32::rss_flux`) : analyseur XML pur Rust, sans dépendance.
+roxmltree = "0.21"
 # Detection de la langue d'un texte (lecture a voix haute) : pur Rust, sans reseau, ~100 Ko.
 whatlang = "0.18"
 # Encodage MP3 du texte lu (LAME, LGPL, compile depuis les sources : aucune DLL a livrer).

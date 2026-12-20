@@ -257,6 +257,9 @@ pub(crate) const LECTEUR_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/lec
 /// L'applet « ASCII art » : une image encadrée (`TopbarIcons/ascii.png`, SVG Keyline `image`, voir `TopbarIcons/SOURCE.md`).
 pub(crate) const ASCII_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ascii.png");
 
+/// L'applet « Flux RSS » : une image encadrée (`TopbarIcons/rss.png`, SVG Keyline `image`, voir `TopbarIcons/SOURCE.md`).
+pub(crate) const RSS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/rss.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

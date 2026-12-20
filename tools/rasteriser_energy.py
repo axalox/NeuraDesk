@@ -70,6 +70,7 @@ ICONES = [
     ("lecteur", "book-open"),
     # L'applet « ASCII art » (2026-12-19) : l'image encadrée.
     ("ascii", "hash"),
+    ("rss", "rss"),
 ]
 
 

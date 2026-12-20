@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<!--
+  Panneau « Flux RSS » (Rust : src/win32/cef_rss.rs). Un lecteur RSS / Atom / JSON Feed à trois colonnes :
+  abonnements | articles | lecture.
+
+  ÉTAT REÇU (window.setState) : { reglages, tailleMin, tailleMax, periodes, abonnements[], dossiers[], etiquettes[],
+  compteurs{tout,nonLus,favoris}, progression, contentScale }.
+  Rust appelle aussi window.rss.liste / article / message / choix / pageComplete.
+
+  ⛔ LE CONTENU D'UN ARTICLE VIENT D'UN TIERS. Il n'entre jamais dans cette page : `assainir` le réécrit (liste blanche de
+  balises et d'attributs, http/https seulement) et le résultat est montré dans un <iframe sandbox> SANS script, sous une
+  Content-Security-Policy qui n'autorise ni script, ni cadre, ni formulaire. Les clics sur ses liens sont repris ici.
+
+  ⚠️ **PAS DE <select>** (il ne s'ouvre jamais dans une page CEF rendue hors écran) : tout se choisit par BOUTONS.
+  Une exception de page CEF ne se voit nulle part : elle est envoyée au journal (`journal`).
+  ⚠️ Un segment VIDE disparaîtrait de l'URL (`on_before_browse` retire les `/` finaux) : il est envoyé sous la forme `~`.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<script src="Readability.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  body {
+    margin: 0; font-size: 13px; overflow: hidden; zoom: var(--text-scale);
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    width: calc(100vw / var(--text-scale)); height: calc(100vh / var(--text-scale));
+    display: flex; flex-direction: column;
+  }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px; flex: none; }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
+  button {
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    color: inherit; border: none; border-radius: var(--nd-rayon-controle);
+    padding: 4px 9px; font: inherit; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button.actif { background: rgb(var(--popup-accent-solid-rgb)); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.nu { background: none; padding: 3px 6px; }
+  button.nu:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), .12); }
+  .close-btn { background: none; font-size: 16px; }
+  .close-btn:hover { background: none; opacity: 1; }
+  input[type=text], input[type=search] {
+    background: rgba(0, 0, 0, calc(.25 * var(--popup-fond-alpha, 1))); color: inherit; font: inherit;
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .18); border-radius: var(--nd-rayon-controle); padding: 4px 8px; min-width: 0;
+  }
+  input:focus { outline: 1px solid rgb(var(--popup-accent-solid-rgb)); }
+  #recherche { flex: 1 1 200px; }
+  #message { min-height: 16px; padding: 0 12px 4px; font-size: 12px; opacity: .9; flex: none; }
+  #avancement { padding: 0 12px 4px; font-size: 12px; opacity: .8; flex: none; }
+  .bandeau { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 0 12px 6px; flex: none; }
+  .bandeau input[type=text] { flex: 1 1 160px; }
+
+  #corps { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 210px 330px 1fr; gap: 8px; padding: 0 12px 10px; }
+  #corps.sans-barre { grid-template-columns: 330px 1fr; }
+  #corps.sans-barre #barre { display: none; }
+  #corps.zen { grid-template-columns: 1fr; }
+  #corps.zen #barre, #corps.zen #colliste { display: none; }
+  .colonne { min-height: 0; display: flex; flex-direction: column; background: rgba(0, 0, 0, calc(.2 * var(--popup-fond-alpha, 1))); border-radius: var(--nd-rayon-controle); overflow: hidden; }
+  .defile { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+
+  /* ── abonnements ── */
+  .rang { display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; }
+  .rang:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), .08); }
+  .rang.sel { background: rgba(var(--popup-accent-rgb), calc(.35 * var(--popup-fond-alpha, 1))); }
+  .rang .nom { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rang .n { font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
+  .rang.dossier { font-weight: 600; }
+  .rang.fils { padding-left: 24px; }
+  .rang.inactif .nom { opacity: .5; text-decoration: line-through; }
+  .rang .err { color: #f0a030; }
+  .titre-section { padding: 8px 10px 3px; font-size: 11px; text-transform: uppercase; opacity: .6; }
+
+  /* ── liste ── */
+  .outils { display: flex; gap: 4px; flex-wrap: wrap; padding: 6px 8px; flex: none; border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .1); }
+  .gestion { padding: 6px 8px; display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .1); }
+  .gestion input { flex: 1 1 100px; }
+  .art { display: flex; gap: 8px; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .06); }
+  .art:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), .07); }
+  .art.sel { background: rgba(var(--popup-accent-rgb), calc(.35 * var(--popup-fond-alpha, 1))); }
+  .art .txt { flex: 1; min-width: 0; }
+  .art .t { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .art.lu .t { font-weight: 400; opacity: .65; }
+  .art .m { font-size: 11px; opacity: .7; margin-top: 1px; }
+  .art .x { font-size: 12px; opacity: .65; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .art img { width: 58px; height: 58px; object-fit: cover; border-radius: var(--nd-rayon-petit); flex: none; }
+  .art .pt { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--popup-accent-solid-rgb)); flex: none; margin-top: 5px; }
+  .art.lu .pt { visibility: hidden; }
+  .art input[type=checkbox] { flex: none; margin: 3px 0 0; }
+  .vide { padding: 24px 14px; text-align: center; opacity: .6; }
+  #lot { display: flex; gap: 4px; flex-wrap: wrap; padding: 6px 8px; align-items: center; background: rgba(var(--popup-accent-rgb), .2); }
+  #lot input { flex: 1 1 80px; }
+
+  /* ── lecture ── */
+  #lecture { display: flex; flex-direction: column; min-height: 0; }
+  #entete { padding: 8px 12px 4px; flex: none; }
+  #entete h2 { margin: 0 0 3px; font-size: 16px; line-height: 1.25; }
+  #entete .m { font-size: 12px; opacity: .75; }
+  #actions { display: flex; gap: 4px; flex-wrap: wrap; padding: 4px 12px 6px; flex: none; align-items: center; }
+  #actions input { width: 110px; }
+  .puce { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 10px; background: rgba(var(--popup-accent-rgb), .3); font-size: 11px; }
+  .puce b { cursor: pointer; font-weight: 400; opacity: .8; }
+  #cadre { flex: 1 1 0; min-height: 0; width: 100%; border: 0; background: transparent; }
+  #accueil { flex: 1; display: flex; align-items: center; justify-content: center; opacity: .55; text-align: center; padding: 20px; }
+
+  /* ── réglages ── */
+  #reglages { padding: 10px 14px; overflow-y: auto; }
+  #reglages .l { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  #reglages .l > label { min-width: 150px; opacity: .8; }
+  .groupe { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .cache { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Flux RSS</h1>
+  <input id="recherche" type="search" placeholder="Rechercher dans les articles (mots, &quot;phrase&quot;, is:unread, feed:, tag:, age:&lt;7d, -exclu)…" title="Recherche dans les articles (touche /)">
+  <button id="b-barre" class="nu" title="Afficher ou masquer la liste des abonnements" onclick="basculerBarre()">☰</button>
+  <button id="b-ajout" title="Ajouter un flux ou un site (touche a)" onclick="basculerAjout()"><span class="ico ico-plus"></span> Ajouter</button>
+  <button id="b-actualiser" title="Actualiser tous les flux (touche r)" onclick="go('actualiser')"><span class="ico ico-arrows-clockwise"></span> Actualiser</button>
+  <button id="b-reglages" class="nu" title="Réglages" onclick="basculerReglages()"><span class="ico ico-gear"></span></button>
+  <button class="close-btn" onclick="go('close')" title="Fermer"><span class="ico ico-x"></span></button>
+</header>
+
+<div id="zone-ajout" class="bandeau cache">
+  <input id="ajout-url" type="text" placeholder="Adresse d'un flux ou d'un site (exemple.fr)…">
+  <input id="ajout-dossier" type="text" placeholder="Dossier (facultatif)" style="flex:0 1 150px">
+  <button onclick="ajouter()">Ajouter</button>
+  <button onclick="importerOpml()" title="Importer des abonnements depuis un fichier OPML">Importer OPML…</button>
+  <span style="flex-basis:100%;font-size:11px;opacity:.7">Aussi : <code>r/rust</code> (Reddit), <code>github.com/auteur/depot</code> (versions), <code>@compte@instance</code> (Mastodon), une chaîne ou une liste YouTube.</span>
+  <span id="suggestions" style="flex-basis:100%"></span>
+  <span id="choix" style="flex-basis:100%"></span>
+</div>
+<div id="message"></div>
+<div id="avancement" class="cache"></div>
+
+<div id="corps">
+  <div id="barre" class="colonne"><div class="defile" id="abonnements"></div></div>
+  <div id="colliste" class="colonne">
+    <div id="gestion" class="gestion cache"></div>
+    <div class="outils">
+      <button id="f-nonlus" title="Seulement les non lus (touche u)" onclick="basculerFiltre('nonLus')">Non lus</button>
+      <button id="f-favoris" title="Seulement les favoris" onclick="basculerFiltre('favoris')">★ Favoris</button>
+      <button title="Marquer tout ce qui est affiché comme lu" onclick="go('tout-lu')">Tout lu</button>
+      <button id="b-select" title="Sélectionner plusieurs articles" onclick="basculerSelection()">Sélection</button>
+      <span id="compte" style="margin-left:auto;opacity:.7;font-size:11px;align-self:center"></span>
+    </div>
+    <div id="lot" class="cache"></div>
+    <div class="defile" id="articles"></div>
+  </div>
+  <div id="colecture" class="colonne">
+    <div id="reglages" class="cache"></div>
+    <div id="lecture" style="flex:1;min-height:0" class="">
+      <div id="accueil">Choisissez un article.<br>Touches : j / k suivant · précédent, o ouvrir, m lu/non lu, s favori, z zen, t texte complet, / chercher.</div>
+      <div id="entete" class="cache"></div>
+      <div id="actions" class="cache"></div>
+      <iframe id="cadre" class="cache" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </div>
+</div>
+
+<script>
+  // `go` — le MÊME canal que les autres pages : segments ENCODÉS un par un.
+  function go(...segments) {
+    location.href = "neuradesk://rss/" + segments.map(encodeURIComponent).join("/");
+  }
+  const CANAL = "http://neuradesk-data.invalid/rss/";
+  const $ = (id) => document.getElementById(id);
+  const vide = (s) => (s === "" || s == null ? "~" : s);
+
+  // Une exception de page CEF ne se voit nulle part : elle part au journal.
+  function journal(texte) { go("journal", String(texte).slice(0, 300)); }
+  window.addEventListener("error", (e) => journal("erreur : " + e.message));
+  window.addEventListener("unhandledrejection", (e) => journal("promesse : " + (e.reason && e.reason.message || e.reason)));
+
+  async function poster(route, corps) {
+    const octets = new TextEncoder().encode(typeof corps === "string" ? corps : JSON.stringify(corps));
+    await fetch(CANAL + route, { method: "POST", body: octets });
+  }
+
+  function h(balise, proprietes, ...enfants) {
+    const e = document.createElement(balise);
+    for (const [k, v] of Object.entries(proprietes || {})) {
+      if (k === "classe") e.className = v;
+      else if (k === "texte") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of enfants.flat()) if (c != null) e.append(c);
+    return e;
+  }
+
+  // ───────────── état ─────────────
+  let etat = { reglages: {}, abonnements: [], dossiers: [], etiquettes: [], compteurs: { tout: 0, nonLus: 0, favoris: 0 } };
+  let filtre = { portee: "tout", cible: "", nonLus: false, favoris: false, requete: "" };
+  let articles = [];
+  let courant = null;          // l'article ouvert (objet reçu de Rust)
+  let selection = new Set();
+  let modeSelection = false;
+  let dossiersPlies = new Set();
+  let zen = false;
+  let initialise = false;
+
+  // ───────────── filtre ─────────────
+  let envoiFiltre = Promise.resolve();
+  function envoyerLeFiltre() {
+    envoiFiltre = envoiFiltre.then(async () => {
+      try { await poster("filtre", filtre); go("filtre"); } catch (e) { journal("filtre : " + e.message); }
+    });
+  }
+  function choisir(portee, cible) {
+    filtre = { ...filtre, portee, cible: cible || "" };
+    selection.clear();
+    envoyerLeFiltre();
+    dessinerLaBarre();
+    dessinerLaGestion();
+  }
+  function basculerFiltre(cle) {
+    filtre = { ...filtre, [cle]: !filtre[cle] };
+    $("f-nonlus").classList.toggle("actif", filtre.nonLus);
+    $("f-favoris").classList.toggle("actif", filtre.favoris);
+    envoyerLeFiltre();
+  }
+  let minuterieRecherche = 0;
+  $("recherche").addEventListener("input", () => {
+    clearTimeout(minuterieRecherche);
+    minuterieRecherche = setTimeout(() => { filtre = { ...filtre, requete: $("recherche").value }; envoyerLeFiltre(); }, 250);
+  });
+
+  // ───────────── barre des abonnements ─────────────
+  function ligneDeFiltre(nom, n, selectionne, onclic, extra) {
+    return h("div", { classe: "rang" + (selectionne ? " sel" : "") + (extra || ""), onclick: onclic },
+      h("span", { classe: "nom", texte: nom }), n > 0 ? h("span", { classe: "n", texte: String(n) }) : null);
+  }
+
+  function dessinerLaBarre() {
+    const c = etat.compteurs;
+    const racine = $("abonnements");
+    racine.textContent = "";
+    racine.append(
+      ligneDeFiltre("Tous les articles", c.nonLus, filtre.portee === "tout", () => choisir("tout")),
+      ligneDeFiltre("Favoris", 0, false, () => { filtre = { ...filtre, portee: "tout", cible: "", favoris: true }; $("f-favoris").classList.add("actif"); envoyerLeFiltre(); dessinerLaBarre(); dessinerLaGestion(); }),
+    );
+    const parDossier = new Map();
+    for (const a of etat.abonnements) {
+      const d = a.dossier || "";
+      if (!parDossier.has(d)) parDossier.set(d, []);
+      parDossier.get(d).push(a);
+    }
+    const noms = [...parDossier.keys()].filter((d) => d).sort((a, b) => a.localeCompare(b));
+    const ligneFlux = (a, fils) => {
+      const rang = h("div", { classe: "rang" + (fils ? " fils" : "") + (filtre.portee === "flux" && filtre.cible === a.id ? " sel" : "") + (a.actif ? "" : " inactif"),
+        title: a.erreur ? "Erreur : " + a.erreur : a.url, onclick: () => choisir("flux", a.id) },
+        a.erreur ? h("span", { classe: "err", texte: "⚠" }) : null,
+        h("span", { classe: "nom", texte: a.titre }),
+        a.nonLus > 0 ? h("span", { classe: "n", texte: String(a.nonLus) }) : null);
+      return rang;
+    };
+    for (const d of noms) {
+      const liste = parDossier.get(d);
+      const nonLus = liste.reduce((s, a) => s + (a.nonLus || 0), 0);
+      const plie = dossiersPlies.has(d);
+      racine.append(h("div", { classe: "rang dossier" + (filtre.portee === "dossier" && filtre.cible === d ? " sel" : ""), onclick: () => choisir("dossier", d) },
+        h("span", { texte: plie ? "▸" : "▾", onclick: (e) => { e.stopPropagation(); plie ? dossiersPlies.delete(d) : dossiersPlies.add(d); dessinerLaBarre(); } }),
+        h("span", { classe: "nom", texte: d }), nonLus > 0 ? h("span", { classe: "n", texte: String(nonLus) }) : null));
+      if (!plie) for (const a of liste) racine.append(ligneFlux(a, true));
+    }
+    for (const a of parDossier.get("") || []) racine.append(ligneFlux(a, false));
+    if (!etat.abonnements.length) racine.append(h("div", { classe: "vide", texte: "Aucun abonnement. Cliquez sur « Ajouter » : l'adresse d'un site suffit, le flux est cherché pour vous." }));
+    if (etat.etiquettes.length) {
+      racine.append(h("div", { classe: "titre-section", texte: "Étiquettes" }));
+      for (const t of etat.etiquettes) racine.append(ligneDeFiltre("# " + t, 0, false, () => { $("recherche").value = "tag:" + t; filtre = { ...filtre, requete: "tag:" + t }; envoyerLeFiltre(); }));
+    }
+  }
+
+  // Gérer le flux ou le dossier choisi : renommer, déplacer, désactiver, supprimer.
+  let suppressionDemandee = "";
+  function dessinerLaGestion() {
+    const z = $("gestion");
+    z.textContent = "";
+    const a = filtre.portee === "flux" ? etat.abonnements.find((x) => x.id === filtre.cible) : null;
+    if (a) {
+      const nom = h("input", { type: "text", value: a.nom || a.titre, title: "Nom affiché" });
+      const dossier = h("input", { type: "text", value: a.dossier || "", placeholder: "Dossier", title: "Dossier" });
+      z.append(nom, dossier,
+        h("button", { texte: "Enregistrer", onclick: () => { go("renommer", a.id, vide(nom.value.trim())); go("deplacer", a.id, vide(dossier.value.trim())); } }),
+        h("button", { texte: "Actualiser", onclick: () => go("actualiser-flux", a.id) }),
+        h("button", { texte: a.actif ? "Suspendre" : "Reprendre", title: "Un flux suspendu garde son historique mais n'est plus actualisé", onclick: () => go("activer", a.id, a.actif ? "0" : "1") }),
+        h("button", { texte: suppressionDemandee === a.id ? "Confirmer la suppression" : "Supprimer", onclick: () => {
+          if (suppressionDemandee === a.id) { suppressionDemandee = ""; choisir("tout"); go("supprimer", a.id); } else { suppressionDemandee = a.id; dessinerLaGestion(); }
+        } }));
+      if (a.erreur) z.append(h("div", { style: "flex-basis:100%;font-size:11px;color:#f0a030", texte: "Dernière erreur : " + a.erreur }));
+    } else if (filtre.portee === "dossier") {
+      const nom = h("input", { type: "text", value: filtre.cible });
+      z.append(nom, h("button", { texte: "Renommer le dossier", onclick: () => { const n = nom.value.trim(); go("dossier-renommer", filtre.cible, vide(n)); choisir("tout"); } }));
+    }
+    z.classList.toggle("cache", !z.childNodes.length);
+  }
+
+  // ───────────── liste des articles ─────────────
+  function quand(t) {
+    if (!t) return "";
+    const d = new Date(t * 1000), s = (Date.now() - d.getTime()) / 1000;
+    if (s < 0 || s > 6 * 86400) return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+    if (s < 3600) return "il y a " + Math.max(1, Math.round(s / 60)) + " min";
+    if (s < 86400) return "il y a " + Math.round(s / 3600) + " h";
+    return "il y a " + Math.round(s / 86400) + " j";
+  }
+
+  function dessinerLaListe() {
+    const racine = $("articles");
+    const haut = racine.scrollTop;
+    racine.textContent = "";
+    const images = etat.reglages.images !== false;
+    for (const a of articles) {
+      const ligne = h("div", { classe: "art" + (a.lu ? " lu" : "") + (courant && courant.id === a.id ? " sel" : ""), "data-id": a.id, onclick: () => ouvrir(a.id) },
+        modeSelection ? h("input", { type: "checkbox", checked: selection.has(a.id) || null, onclick: (e) => { e.stopPropagation(); e.target.checked ? selection.add(a.id) : selection.delete(a.id); dessinerLeLot(); } }) : h("span", { classe: "pt" }),
+        h("div", { classe: "txt" },
+          h("div", { classe: "t", texte: (a.favori ? "★ " : "") + a.titre }),
+          h("div", { classe: "m", texte: [a.fluxTitre, quand(a.date)].filter(Boolean).join(" · ") }),
+          a.extrait ? h("div", { classe: "x", texte: a.extrait }) : null),
+        images && a.image && /^https?:\/\//i.test(a.image) ? h("img", { src: a.image, loading: "lazy", referrerpolicy: "no-referrer", alt: "" }) : null);
+      ligne.addEventListener("contextmenu", (e) => menuDeLArticle(e, a));
+      racine.append(ligne);
+    }
+    if (!articles.length) {
+      const q = ($("recherche").value || "").trim();
+      const vue = h("div", { classe: "vide" });
+      if (q) {
+        vue.append(h("div", { texte: "Aucun article ne correspond à la recherche « " + q + " »." }));
+        if (/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q)) {
+          vue.append(h("div", { style: "margin-top:8px", texte: "Cela ressemble à une adresse : la recherche filtre les articles déjà reçus. " }),
+            h("button", { style: "margin-top:6px", texte: "Ajouter « " + q + " » comme flux", onclick: () => { $("recherche").value = ""; filtre = { ...filtre, requete: "" }; envoyerLeFiltre(); ajouter(q, ""); } }));
+        }
+        vue.append(h("div", { style: "margin-top:8px" }, h("button", { texte: "Effacer la recherche", onclick: () => { $("recherche").value = ""; filtre = { ...filtre, requete: "" }; envoyerLeFiltre(); } })));
+      } else if (etat.abonnements.length) vue.append(h("div", { texte: "Aucun article ne correspond (filtre « non lus » ou « favoris » actif ?)." }));
+      racine.append(vue);
+    }
+    racine.scrollTop = haut;
+    $("compte").textContent = articles.length ? articles.length + (totalListe > articles.length ? " / " + totalListe : "") + " article(s)" : "";
+    dessinerLeLot();
+  }
+  let totalListe = 0;
+
+  function menuDeLArticle(e, a) {
+    if (!window.menuContextuel) return;
+    e.preventDefault();
+    window.menuContextuel.ouvrir(e, [
+      { texte: a.lu ? "Marquer comme non lu" : "Marquer comme lu", action: () => go("lu", a.id, a.lu ? "0" : "1") },
+      { texte: a.favori ? "Retirer des favoris" : "Mettre en favori", action: () => go("favori", a.id) },
+      { texte: "Ouvrir dans le navigateur", action: () => ouvrirLeLien(a) },
+    ]);
+  }
+
+  function basculerSelection() {
+    modeSelection = !modeSelection;
+    selection.clear();
+    $("b-select").classList.toggle("actif", modeSelection);
+    dessinerLaListe();
+  }
+  function dessinerLeLot() {
+    const z = $("lot");
+    z.textContent = "";
+    if (!modeSelection) { z.classList.add("cache"); return; }
+    z.classList.remove("cache");
+    const etiquette = h("input", { type: "text", placeholder: "étiquette", title: "Sans espace" });
+    const lot = (action) => {
+      if (!selection.size) return;
+      poster("lot", { action, ids: [...selection], etiquette: etiquette.value.trim().replace(/\s+/g, "-").replace(/^#/, "") })
+        .then(() => go("lot")).catch((e) => journal("lot : " + e.message));
+    };
+    z.append(h("span", { texte: selection.size + " choisi(s)" }),
+      h("button", { texte: "Tout", onclick: () => { articles.forEach((a) => selection.add(a.id)); dessinerLaListe(); } }),
+      h("button", { texte: "Lus", onclick: () => lot("lu") }), h("button", { texte: "Non lus", onclick: () => lot("non-lu") }),
+      h("button", { texte: "★", title: "Mettre en favori", onclick: () => lot("favori") }),
+      etiquette, h("button", { texte: "+ #", title: "Ajouter l'étiquette", onclick: () => etiquette.value.trim() && lot("etiqueter") }),
+      h("button", { texte: "− #", title: "Retirer l'étiquette", onclick: () => etiquette.value.trim() && lot("desetiqueter") }));
+  }
+
+  // ───────────── lecture ─────────────
+  const BALISES = new Set("a abbr b blockquote br caption cite code dd del div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s samp small span strong sub sup table tbody td tfoot th thead time tr u ul".split(" "));
+  const BALISES_JETEES = new Set("script style iframe object embed form input button textarea select svg math noscript template link meta head title audio video canvas".split(" "));
+
+  function urlSure(v, base, permis) {
+    try {
+      const u = new URL(String(v).trim(), base || undefined);
+      return permis.includes(u.protocol) ? u.href : null;
+    } catch (_) { return null; }
+  }
+
+  // Réécrit `html` : on ne GARDE que ce qui est dans la liste blanche, rien n'est « nettoyé » après coup.
+  function assainir(html, base, avecImages) {
+    const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+    const sortie = document.createElement("div");
+    const copier = (noeud, dest) => {
+      for (const n of [...noeud.childNodes]) {
+        if (n.nodeType === 3) { dest.append(document.createTextNode(n.nodeValue)); continue; }
+        if (n.nodeType !== 1) continue;
+        const nom = n.nodeName.toLowerCase();
+        if (BALISES_JETEES.has(nom)) continue;
+        if (nom === "img") {
+          const src = avecImages ? urlSure(n.getAttribute("src") || "", base, ["http:", "https:"]) : null;
+          if (src) { const i = document.createElement("img"); i.src = src; i.alt = (n.getAttribute("alt") || "").slice(0, 300); i.setAttribute("referrerpolicy", "no-referrer"); dest.append(i); }
+          continue;
+        }
+        if (!BALISES.has(nom)) { copier(n, dest); continue; }       // balise inconnue : on garde son contenu
+        const e = document.createElement(nom);
+        if (nom === "a") { const href = urlSure(n.getAttribute("href") || "", base, ["http:", "https:", "mailto:"]); if (href) e.setAttribute("href", href); }
+        if (nom === "td" || nom === "th") for (const k of ["colspan", "rowspan"]) { const v = parseInt(n.getAttribute(k), 10); if (v > 0 && v < 50) e.setAttribute(k, String(v)); }
+        if (n.getAttribute("title")) e.setAttribute("title", n.getAttribute("title").slice(0, 300));
+        copier(n, e);
+        dest.append(e);
+      }
+    };
+    copier(doc.body, sortie);
+    return sortie.innerHTML;
+  }
+
+  function habillage() {
+    const s = getComputedStyle(document.documentElement);
+    const r = etat.reglages || {};
+    const rgb = (nom, defaut) => (s.getPropertyValue(nom).trim() || defaut);
+    const police = r.police === "serif" ? 'Georgia, "Times New Roman", serif' : '"Segoe UI", sans-serif';
+    return `
+      html { color: rgb(${rgb("--popup-fg-rgb", "255,255,255")}); font: ${r.taille || 16}px/1.6 ${police}; }
+      body { margin: 0 auto; padding: 4px 14px 40px; max-width: ${r.largeur === "pleine" ? "none" : "46em"}; overflow-wrap: anywhere; }
+      a { color: rgb(${rgb("--popup-accent-solid-rgb", "90,160,255")}); }
+      img { max-width: 100%; height: auto; border-radius: 4px; }
+      pre, code { font-family: Consolas, monospace; font-size: .9em; } pre { overflow: auto; background: rgba(128,128,128,.18); padding: 8px; border-radius: 4px; }
+      blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid rgba(128,128,128,.5); opacity: .9; }
+      table { border-collapse: collapse; } td, th { border: 1px solid rgba(128,128,128,.4); padding: 3px 6px; }
+      h1, h2, h3 { line-height: 1.25; }`;
+  }
+
+  function montrerLeContenu(html, base) {
+    const sur = assainir(html, base, etat.reglages.images !== false);
+    const cadre = $("cadre");
+    cadre.onload = () => {
+      try {
+        cadre.contentDocument.addEventListener("click", (e) => {
+          const a = e.target.closest && e.target.closest("a");
+          if (a) { e.preventDefault(); if (a.href) go("ouvrir-lien", a.href); }
+        });
+        cadre.contentDocument.addEventListener("keydown", (e) => touche(e));
+      } catch (e) { journal("cadre : " + e.message); }
+    };
+    cadre.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'"><style>${habillage()}</style><body>${sur || "<p style='opacity:.6'>Cet article n'a pas de contenu : ouvrez-le dans le navigateur ou chargez le texte complet.</p>"}</body>`;
+  }
+
+  function ouvrir(id) {
+    suppressionDemandee = "";
+    go("article", id);
+  }
+
+  function dessinerLEntete() {
+    const a = courant;
+    $("accueil").classList.toggle("cache", !!a);
+    for (const id of ["entete", "actions", "cadre"]) $(id).classList.toggle("cache", !a);
+    if (!a) return;
+    const e = $("entete");
+    e.textContent = "";
+    e.append(h("h2", { texte: a.titre }),
+      h("div", { classe: "m", texte: [a.flux, a.auteur, a.date ? new Date(a.date * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : ""].filter(Boolean).join(" · ") }));
+    const z = $("actions");
+    z.textContent = "";
+    const etiquette = h("input", { type: "text", placeholder: "+ étiquette", title: "Entrée pour ajouter (sans espace)" });
+    etiquette.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && etiquette.value.trim()) { go("etiqueter", a.id, etiquette.value.trim().replace(/\s+/g, "-").replace(/^#/, ""), "1"); etiquette.value = ""; }
+      ev.stopPropagation();
+    });
+    z.append(
+      h("button", { texte: a.favori ? "★" : "☆", title: "Favori (touche s)", onclick: () => go("favori", a.id) }),
+      h("button", { texte: a.lu ? "Marquer non lu" : "Marquer lu", title: "Touche m", onclick: () => go("lu", a.id, a.lu ? "0" : "1") }),
+      h("button", { texte: "Texte complet", title: "Charge la page de l'article et en extrait le texte (touche t)", onclick: () => texteComplet() }),
+      h("button", { texte: "Zen", classe: zen ? "actif" : "", title: "Lecture plein cadre (touche z)", onclick: () => basculerZen() }),
+      h("button", { texte: "Ouvrir", title: "Ouvrir dans le navigateur (touche o)", onclick: () => ouvrirLeLien(a) }),
+      a.media ? h("button", { texte: "Écouter / voir le média", title: "Ouvre l'épisode (audio ou vidéo) dans le lecteur de votre système", onclick: () => go("ouvrir-lien", a.media) }) : null,
+      h("button", { texte: "Copier le lien", onclick: () => copierTexte(a.lien) }),
+      h("button", { texte: "Copier le texte", onclick: () => copierTexte(texteDuCadre()) }),
+      h("button", { texte: "Lire", title: "Lire à voix haute", onclick: () => go("lire-voix", a.id) }),
+      h("button", { texte: "A−", onclick: () => changerLaTaille(-1) }), h("button", { texte: "A+", onclick: () => changerLaTaille(1) }),
+      ...(a.etiquettes || []).map((t) => h("span", { classe: "puce" }, "#" + t, h("b", { texte: "×", onclick: () => go("etiqueter", a.id, t, "0") }))),
+      etiquette);
+  }
+
+  function ouvrirLeLien(a) { if (a && a.lien) go("ouvrir-lien", a.lien); }
+  function texteDuCadre() { try { return $("cadre").contentDocument.body.innerText.trim(); } catch (_) { return ""; } }
+  function copierTexte(t) {
+    if (!t) return;
+    poster("copie", t).then(() => go("copier")).catch((e) => journal("copie : " + e.message));
+    window.rss.message("Copié.");
+  }
+  function basculerZen() {
+    zen = !zen;
+    $("corps").classList.toggle("zen", zen);
+    dessinerLEntete();
+  }
+  function changerLaTaille(delta) {
+    const r = { ...etat.reglages };
+    r.taille = Math.max(etat.tailleMin || 12, Math.min(etat.tailleMax || 28, (r.taille || 16) + delta * 2));
+    enregistrerLesReglages(r);
+  }
+
+  // Le texte complet : Rust télécharge la page, la lecture (Readability) se fait ICI, le résultat assaini retourne à Rust.
+  let completEnCours = "";
+  function texteComplet() {
+    if (!courant) return;
+    completEnCours = courant.id;
+    window.rss.message("Chargement du texte complet…");
+    go("texte-complet", courant.id);
+  }
+
+  // ───────────── ajout, OPML ─────────────
+  function basculerAjout() {
+    const z = $("zone-ajout");
+    z.classList.toggle("cache");
+    if (!z.classList.contains("cache")) { dessinerLesSuggestions(); if (filtre.portee === "dossier") $("ajout-dossier").value = filtre.cible; $("ajout-url").focus(); }
+  }
+  function ajouter(adresse, dossier) {
+    const url = (adresse || $("ajout-url").value).trim();
+    if (!url) return;
+    window.rss.message("Recherche du flux…");
+    go("ajouter", url, vide((dossier != null ? dossier : $("ajout-dossier").value).trim()));
+    $("ajout-url").value = "";
+    $("choix").textContent = "";
+  }
+  // Quelques flux publics pour démarrer (un clic = un abonnement, rangé dans le dossier indiqué).
+  const SUGGESTIONS = [
+    ["Technologie", "Hacker News", "https://hnrss.org/frontpage"],
+    ["Technologie", "LWN.net", "https://lwn.net/headlines/rss"],
+    ["Technologie", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index"],
+    ["Technologie", "Phoronix", "https://www.phoronix.com/rss.php"],
+    ["Technologie", "Korben", "https://korben.info/feed"],
+    ["Rust", "Blog Rust", "https://blog.rust-lang.org/feed.xml"],
+    ["Actualités", "Le Monde — À la une", "https://www.lemonde.fr/rss/une.xml"],
+    ["Actualités", "France Info", "https://www.francetvinfo.fr/titres.rss"],
+    ["Actualités", "BBC News", "https://feeds.bbci.co.uk/news/rss.xml"],
+    ["Science", "NASA", "https://www.nasa.gov/rss/dyn/breaking_news.rss"],
+    ["Moteurs d'inférence", "llama.cpp (versions)", "https://github.com/ggml-org/llama.cpp/releases.atom"],
+    ["Moteurs d'inférence", "Ollama (versions)", "https://github.com/ollama/ollama/releases.atom"],
+    ["Moteurs d'inférence", "SGLang (versions)", "https://github.com/sgl-project/sglang/releases.atom"],
+    ["Moteurs d'inférence", "vLLM (versions)", "https://github.com/vllm-project/vllm/releases.atom"],
+    ["Moteurs d'inférence", "ExLlamaV3 (versions)", "https://github.com/turboderp-org/exllamav3/releases.atom"],
+    ["Moteurs d'inférence", "TensorRT-LLM (versions)", "https://github.com/NVIDIA/TensorRT-LLM/releases.atom"],
+    ["Moteurs d'inférence", "LMDeploy (versions)", "https://github.com/InternLM/lmdeploy/releases.atom"],
+    ["Moteurs d'inférence", "MLC LLM (versions)", "https://github.com/mlc-ai/mlc-llm/releases.atom"],
+    ["Moteurs d'inférence", "Text Generation Inference (versions)", "https://github.com/huggingface/text-generation-inference/releases.atom"],
+    ["IA", "NVIDIA — blog technique", "https://developer.nvidia.com/blog/feed"],
+    ["IA", "Hugging Face", "https://huggingface.co/blog/feed.xml"],
+    ["IA", "Simon Willison", "https://simonwillison.net/atom/everything/"],
+    ["IA", "Latent Space", "https://www.latent.space/feed"],
+    ["IA", "Import AI", "https://importai.substack.com/feed"],
+    ["IA", "Ahead of AI (Raschka)", "https://magazine.sebastianraschka.com/feed"],
+    ["IA", "Lil'Log (Lilian Weng)", "https://lilianweng.github.io/index.xml"],
+    ["IA", "OpenAI", "https://openai.com/news/rss.xml"],
+    ["IA", "Google AI", "https://blog.google/technology/ai/rss/"],
+    ["IA", "arXiv cs.CL (recherche)", "https://rss.arxiv.org/rss/cs.CL"],
+    ["IA", "Hacker News — LLM inference", "https://hnrss.org/newest?q=LLM+inference&points=30"],
+    ["Podcasts IA", "Ai Experience [en français]", "https://feed.ausha.co/rjqQrfgxM1kd"],
+    ["Podcasts IA", "Génération IA", "https://media.rss.com/generation-ia/feed.xml"],
+    ["Podcasts IA", "Les Voix de l'IA", "https://3h33.com/podcast-voix-de-lia/flux.xml"],
+  ];
+  // Les abonnements en lot : un geste par 350 ms (deux navigations de suite dans la même image n'en feraient qu'une).
+  function ajouterPlusieurs(liste) {
+    liste.forEach(([dossier, , url], i) => setTimeout(() => go("ajouter", url, vide(dossier)), i * 350));
+    window.rss.message(liste.length + " abonnement(s) en cours d'ajout…");
+  }
+  function dessinerLesSuggestions() {
+    const z = $("suggestions");
+    if (z.childNodes.length) return;
+    const groupes = new Map();
+    for (const e of SUGGESTIONS) { if (!groupes.has(e[0])) groupes.set(e[0], []); groupes.get(e[0]).push(e); }
+    for (const [dossier, liste] of groupes) {
+      const ligne = h("div", { style: "margin:3px 0" }, h("b", { style: "font-size:11px;opacity:.8;margin-right:6px", texte: dossier + " :" }));
+      for (const [d, nom, url] of liste) ligne.append(h("button", { texte: nom, title: url, style: "margin:2px 4px 2px 0;padding:2px 7px;font-size:11px", onclick: () => ajouter(url, d) }));
+      ligne.append(h("button", { texte: "Tout ajouter", style: "padding:2px 7px;font-size:11px;background:rgb(var(--popup-accent-solid-rgb))", onclick: () => ajouterPlusieurs(liste) }));
+      z.append(ligne);
+    }
+  }
+  function importerOpml() { go("opml-importer"); }
+  $("ajout-url").addEventListener("keydown", (e) => { if (e.key === "Enter") ajouter(); e.stopPropagation(); });
+  $("ajout-dossier").addEventListener("keydown", (e) => { if (e.key === "Enter") ajouter(); e.stopPropagation(); });
+
+  // ───────────── réglages ─────────────
+  let minuterieReglages = 0;
+  function enregistrerLesReglages(r) {
+    etat.reglages = r;
+    clearTimeout(minuterieReglages);
+    minuterieReglages = setTimeout(async () => {
+      try { await poster("reglages", etat.reglages); go("reglages"); } catch (e) { journal("réglages : " + e.message); }
+    }, 300);
+    if (courant) montrerLeContenu(contenuCourant, courant.lien);
+    dessinerLesReglages();
+  }
+  function basculerReglages() {
+    const z = $("reglages");
+    z.classList.toggle("cache");
+    $("lecture").classList.toggle("cache", !z.classList.contains("cache"));
+    dessinerLesReglages();
+  }
+  function dessinerLesReglages() {
+    const z = $("reglages");
+    if (z.classList.contains("cache")) return;
+    const r = etat.reglages;
+    z.textContent = "";
+    const bascule = (cle, texte) => h("button", { classe: r[cle] ? "actif" : "", texte, onclick: () => enregistrerLesReglages({ ...r, [cle]: !r[cle] }) });
+    const choix = (cle, valeurs) => h("span", { classe: "groupe" }, valeurs.map(([v, t]) => h("button", { classe: r[cle] === v ? "actif" : "", texte: t, onclick: () => enregistrerLesReglages({ ...r, [cle]: v }) })));
+    const taille = h("input", { type: "range", min: etat.tailleMin || 12, max: etat.tailleMax || 28, step: 1, value: r.taille || 16 });
+    taille.addEventListener("input", () => enregistrerLesReglages({ ...r, taille: Number(taille.value) }));
+    z.append(
+      h("h3", { texte: "Réglages — Flux RSS", style: "margin:0 0 10px" }),
+      h("div", { classe: "l" }, h("label", { texte: "Taille du texte" }), taille, h("span", { texte: (r.taille || 16) + " px" })),
+      h("div", { classe: "l" }, h("label", { texte: "Largeur du texte" }), choix("largeur", [["lisible", "Colonne lisible"], ["pleine", "Pleine largeur"]])),
+      h("div", { classe: "l" }, h("label", { texte: "Police" }), choix("police", [["sans", "Sans empattement"], ["serif", "Avec empattement"]])),
+      h("div", { classe: "l" }, h("label", { texte: "Actualisation automatique" }),
+        h("span", { classe: "groupe" }, (etat.periodes || []).map((m) => h("button", { classe: r.actualisation === m ? "actif" : "", texte: m === 0 ? "Jamais" : m < 60 ? m + " min" : (m / 60) + " h", onclick: () => enregistrerLesReglages({ ...r, actualisation: m }) })))),
+      h("div", { classe: "l" }, h("label", { texte: "Options" }),
+        bascule("notifications", "Notifier les nouveaux articles"), bascule("images", "Images"), bascule("extraits", "Extraits dans la liste")),
+      h("div", { classe: "l" }, h("label", { texte: "" }),
+        bascule("luALOuverture", "Marquer lu à l'ouverture"), bascule("texteCompletAuto", "Texte complet automatique"), bascule("croissant", "Plus anciens d'abord")),
+      h("div", { classe: "l" }, h("label", { texte: "Abonnements" }),
+        h("button", { texte: "Importer OPML…", onclick: () => go("opml-importer") }), h("button", { texte: "Exporter OPML…", onclick: () => go("opml-exporter") })),
+      h("div", { classe: "l" }, h("button", { texte: "Fermer les réglages", onclick: () => basculerReglages() })));
+  }
+  function basculerBarre() { enregistrerLesReglages({ ...etat.reglages, barreLaterale: etat.reglages.barreLaterale === false }); }
+
+  // ───────────── clavier ─────────────
+  function touche(e) {
+    const c = e.target && e.target.tagName;
+    if (c === "INPUT" || c === "TEXTAREA" || e.ctrlKey || e.altKey || e.metaKey) return;
+    const i = articles.findIndex((a) => courant && a.id === courant.id);
+    const aller = (n) => { if (articles[n]) { ouvrir(articles[n].id); const l = document.querySelector('.art[data-id="' + articles[n].id + '"]'); if (l) l.scrollIntoView({ block: "nearest" }); } };
+    switch (e.key) {
+      case "j": case "ArrowDown": if (e.key === "j" || document.activeElement === document.body) { aller(i + 1); e.preventDefault(); } break;
+      case "k": case "ArrowUp": if (e.key === "k" || document.activeElement === document.body) { aller(Math.max(0, i - 1)); e.preventDefault(); } break;
+      case "o": case "Enter": ouvrirLeLien(courant); break;
+      case "m": if (courant) go("lu", courant.id, courant.lu ? "0" : "1"); break;
+      case "s": if (courant) go("favori", courant.id); break;
+      case "z": basculerZen(); break;
+      case "t": texteComplet(); break;
+      case "u": basculerFiltre("nonLus"); break;
+      case "r": go("actualiser"); break;
+      case "a": basculerAjout(); e.preventDefault(); break;
+      case "/": $("recherche").focus(); e.preventDefault(); break;
+      case "Escape": if (zen) basculerZen(); break;
+    }
+  }
+  document.addEventListener("keydown", touche);
+
+  // ───────────── ce que Rust appelle ─────────────
+  let contenuCourant = "";
+  let minuterieMessage = 0;
+  window.rss = {
+    message(texte) {
+      $("message").textContent = texte;
+      clearTimeout(minuterieMessage);
+      minuterieMessage = setTimeout(() => { $("message").textContent = ""; }, 7000);
+    },
+    liste(l) {
+      articles = l.articles || [];
+      totalListe = l.total || articles.length;
+      selection = new Set([...selection].filter((id) => articles.some((a) => a.id === id)));
+      if (courant) { const m = articles.find((a) => a.id === courant.id); if (m) courant = { ...courant, lu: m.lu, favori: m.favori }; }
+      dessinerLaListe();
+      dessinerLEntete();
+    },
+    article(a) {
+      courant = a;
+      contenuCourant = a.html || "";
+      montrerLeContenu(contenuCourant, a.lien);
+      dessinerLEntete();
+      document.querySelectorAll(".art.sel").forEach((n) => n.classList.remove("sel"));
+      const ligne = document.querySelector('.art[data-id="' + a.id + '"]');
+      if (ligne) ligne.classList.add("sel");
+      if (a.completAuto && !a.complet && a.lien) texteComplet();
+    },
+    choix(candidats, dossier) {
+      const z = $("choix");
+      z.textContent = "Cette page annonce plusieurs flux : ";
+      for (const c of candidats) z.append(h("button", { texte: c.titre || c.url, title: c.url, style: "margin:2px 4px 2px 0", onclick: () => ajouter(c.url, dossier) }));
+    },
+    pageComplete(p) {
+      if (!courant || p.id !== courant.id || p.id !== completEnCours) return;
+      completEnCours = "";
+      if (p.erreur || !p.html) { window.rss.message("Texte complet indisponible : " + (p.erreur || "page vide")); return; }
+      try {
+        const doc = new DOMParser().parseFromString(p.html, "text/html");
+        const base = doc.createElement("base"); base.href = p.base; doc.head.prepend(base);
+        const lu = new Readability(doc).parse();
+        if (!lu || !lu.content) { window.rss.message("Aucun texte principal n'a pu être extrait de cette page."); return; }
+        const propre = assainir(lu.content, p.base, true);
+        contenuCourant = propre;
+        montrerLeContenu(propre, p.base);
+        poster("texte", propre).then(() => go("texte-enregistre", p.id)).catch((e) => journal("texte : " + e.message));
+        window.rss.message("Texte complet chargé.");
+      } catch (e) { journal("lisibilité : " + e.message); window.rss.message("L'extraction du texte a échoué."); }
+    },
+  };
+
+  window.setState = function (e) {
+    document.documentElement.style.setProperty("--text-scale", e.contentScale || 1);
+    const avant = etat.reglages || {};
+    etat = { ...etat, ...e };
+    const r = etat.reglages || {};
+    $("corps").classList.toggle("sans-barre", r.barreLaterale === false);
+    const p = e.progression;
+    $("avancement").classList.toggle("cache", !p);
+    if (p) $("avancement").textContent = "Actualisation : " + p.faites + " / " + p.total;
+    if (filtre.portee === "flux" && !etat.abonnements.some((a) => a.id === filtre.cible)) filtre = { ...filtre, portee: "tout", cible: "" };
+    dessinerLaBarre();
+    dessinerLaGestion();
+    dessinerLesReglages();
+    if (!initialise) { initialise = true; envoyerLeFiltre(); }
+    else if (JSON.stringify(avant.images) !== JSON.stringify(r.images) || avant.extraits !== r.extraits) dessinerLaListe();
+  };
+
+  go("ready");
+</script>
+</body>
+</html>

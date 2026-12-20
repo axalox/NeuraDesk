@@ -112,6 +112,7 @@ macro_rules! pour_chaque_panneau {
             ftp_accent => "ftp",
             lecteur_accent => "lecteur",
             ascii_accent => "ascii",
+            rss_accent => "rss",
             terminal_accent => "terminal",
             dossier_accent => "dossier",
             visionneuse_accent => "visionneuse",
@@ -437,6 +438,8 @@ pub struct SettingsRefs<'a> {
     pub lecteur_accent: &'a mut color::WindowAccent,
     /// Applet « ASCII art » — voir `win32::cef_ascii`.
     pub ascii_accent: &'a mut color::WindowAccent,
+    /// Applet « Flux RSS » — voir `win32::cef_rss`.
+    pub rss_accent: &'a mut color::WindowAccent,
     pub terminal_accent: &'a mut color::WindowAccent,
     /// Dash dossier, visionneuse, sélecteur de couleurs, éditeur d'image
     /// (DEMANDE EXPLICITE, 2026-10-03) — voir `app::run`, `accent_du_dash`.
@@ -5476,6 +5479,7 @@ fn push_state(refs: &mut SettingsRefs) {
                 "ftp": refs.features.ftp,
                 "lecteur": refs.features.lecteur,
                 "ascii": refs.features.ascii,
+                "rss": refs.features.rss,
                 // ⚠️ **LE SÉLECTEUR DE COULEURS ÉTAIT ABSENT D'ICI (2026-10-08)** —
                 // présent dans `TOPBAR_FEATURES`, donc AVEC une case, mais sans état
                 // poussé : sa case s'affichait **décochée en permanence**, et se

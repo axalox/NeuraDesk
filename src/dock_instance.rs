@@ -1077,6 +1077,12 @@ impl DockInstance {
         if let Some(instance) = &ascii_instance {
             push_icon_batch(&mut batches, &textures.ascii, instance, clipped_for(ascii_icon_index));
         }
+        // APPLET « FLUX RSS » (voir `win32::cef_rss`) — même règle, `+ 1`, EN FIN.
+        let rss_icon_index = ascii_icon_index + 1;
+        let rss_instance = self.dock.external_glyph_instance(rss_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &rss_instance {
+            push_icon_batch(&mut batches, &textures.rss, instance, clipped_for(rss_icon_index));
+        }
 
         // Icône "réglages" : BUG RÉEL SIGNALÉ ("toutes les icones ne
         // s'affichent pas sur l'interface secondaire") — contrairement à
@@ -1744,6 +1750,7 @@ pub struct DockTextures {
     pub ftp: Texture,
     pub lecteur: Texture,
     pub ascii: Texture,
+    pub rss: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1775,7 +1782,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 58] = [
+    const APPLETS: [&str; 59] = [
         "alimentation",
         "terminal",
         "son",
@@ -1865,6 +1872,7 @@ mod tests {
         // LECTEUR DE LIVRES EN FIN.
         "lecteur",
         "ascii",
+        "rss",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -1997,6 +2005,7 @@ mod tests {
             ftp: true,
             lecteur: true,
             ascii: true,
+            rss: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

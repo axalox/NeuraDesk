@@ -190,6 +190,7 @@ macro_rules! jeu_couleur {
         pub const FTP: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ftp.png"));
         pub const LECTEUR: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecteur.png"));
         pub const ASCII: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ascii.png"));
+        pub const RSS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/rss.png"));
         }
     };
 }
@@ -384,10 +385,12 @@ const FTP: Icone = Icone { png: texture::FTP_ICON_PNG, fluent: '\u{E7B3}', fluen
 const LECTEUR: Icone = Icone { png: texture::LECTEUR_ICON_PNG, fluent: '\u{E736}', fluent_couleur: fluent_couleur::LECTEUR, fluent_3d: fluent_3d::LECTEUR, energy: energy::LECTEUR };
 /// **L'APPLET « ASCII ART »** (voir `win32::cef_ascii`). Glyphe Segoe Fluent `E91B` (une photo) — à confirmer par la sonde des glyphes.
 const ASCII: Icone = Icone { png: texture::ASCII_ICON_PNG, fluent: '\u{E91B}', fluent_couleur: fluent_couleur::ASCII, fluent_3d: fluent_3d::ASCII, energy: energy::ASCII };
+/// **L'APPLET « FLUX RSS »** (voir `win32::cef_rss`). Glyphe Segoe Fluent `E91B` (une photo) — à confirmer par la sonde des glyphes.
+const RSS: Icone = Icone { png: texture::RSS_ICON_PNG, fluent: '\u{E7BC}', fluent_couleur: fluent_couleur::RSS, fluent_3d: fluent_3d::RSS, energy: energy::RSS };
 
-/// Les soixante-deux icônes, pour les tests qui les parcourent toutes.
+/// Les soixante-trois icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 62] = [
+const TOUTES: [Icone; 63] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -450,6 +453,7 @@ const TOUTES: [Icone; 62] = [
     FTP,
     LECTEUR,
     ASCII,
+    RSS,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -518,6 +522,7 @@ pub struct JeuIcones {
     pub ftp: Texture,
     pub lecteur: Texture,
     pub ascii: Texture,
+    pub rss: Texture,
 }
 
 impl JeuIcones {
@@ -592,6 +597,7 @@ impl JeuIcones {
             ftp: charger(FTP)?,
             lecteur: charger(LECTEUR)?,
             ascii: charger(ASCII)?,
+            rss: charger(RSS)?,
         })
     }
 }

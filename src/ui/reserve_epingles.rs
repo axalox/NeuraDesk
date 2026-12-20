@@ -102,8 +102,8 @@ mod tests {
     /// ⚠️ **ET LA LECTURE À VOIX HAUTE** (2026-12-03, 58ᵉ applet) l'a fait passer à 94.
     /// ⚠️ **PUIS LE REMAPPAGE DE TOUCHES** (2026-12-04, 59ᵉ applet) l'a fait passer à 95,
     /// **ET LE CLIENT FTP** (2026-12-10, 60ᵉ applet) à 96, **ET LE LECTEUR DE LIVRES**
-    /// (2026-12-13, 61ᵉ applet) à 97, **ET L'APPLET ASCII ART** (2026-12-19, 62ᵉ applet) à 98.
-    const LIMITE: usize = 98;
+    /// (2026-12-13, 61ᵉ applet) à 97, **ET L'APPLET ASCII ART** (2026-12-19, 62ᵉ applet) à 98, **ET L'APPLET FLUX RSS** (2026-12-20, 63ᵉ applet) à 99.
+    const LIMITE: usize = 99;
 
     fn fin_des_applets(capacite: usize) -> usize {
         Dock::new([0.0; 4], capacite).icons.len()
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn le_premier_lancement_garnit_la_reserve() {
-        let r = decider(EPINGLES, None, fin_des_applets(EPINGLES), [24, 40, 56, 98, 141], PINNED_ICON_BASE + EPINGLES, Some(LIMITE));
+        let r = decider(EPINGLES, None, fin_des_applets(EPINGLES), [24, 40, 56, 99, 141], PINNED_ICON_BASE + EPINGLES, Some(LIMITE));
         assert_eq!(r, Reserve { capacite: EPINGLES + RESERVE, decalage: RESERVE, tout_decaler: false });
     }
 
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn une_reserve_pleine_se_regarnit() {
         let cap = EPINGLES + RESERVE;
-        let r = decider(cap, Some(cap), fin_des_applets(cap), [62 + RESERVE], PINNED_ICON_BASE + cap, Some(LIMITE));
+        let r = decider(cap, Some(cap), fin_des_applets(cap), [63 + RESERVE], PINNED_ICON_BASE + cap, Some(LIMITE));
         assert_eq!(r, Reserve { capacite: cap + RESERVE, decalage: RESERVE, tout_decaler: false });
     }
 

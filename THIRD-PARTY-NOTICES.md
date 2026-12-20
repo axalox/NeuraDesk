@@ -277,3 +277,9 @@ La liste complète (nom, version, licence) et les textes de licence collectés d
 crates eux-mêmes sont dans **[`THIRD-PARTY-CRATES.txt`](THIRD-PARTY-CRATES.txt)**,
 également joint à chaque archive. Ce fichier est **régénéré** par
 `python tools/generer_notices.py` ; il ne s'édite pas à la main.
+
+### Readability.js
+
+`assets/popups/Readability.js` (extraction du texte d'un article, applet **Flux RSS**) est
+**Readability.js** de Mozilla (<https://github.com/mozilla/readability>), sous licence
+**Apache-2.0**, livré sans modification.
