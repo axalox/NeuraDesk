@@ -373,15 +373,81 @@ pub(crate) fn encoder(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(octets)
 }
 
+/// Longueur maximale (en caractères) du détail d'erreur montré à la page.
+const DETAIL_MAX: usize = 300;
+
+/// Le détail de la dernière erreur d'`appliquer` (vide si tout a réussi).
+static DETAIL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Le détail de la dernière erreur, pour la page.
+pub fn dernier_detail() -> String {
+    DETAIL.lock().map(|d| d.clone()).unwrap_or_default()
+}
+
+/// Oublie le détail (une nouvelle demande part, ou une autre voie rend `echec`).
+pub fn effacer_detail() {
+    poser_detail(String::new());
+}
+
+fn poser_detail(texte: String) {
+    if let Ok(mut d) = DETAIL.lock() {
+        *d = texte;
+    }
+}
+
+/// Une phrase dans la langue de la session.
+fn tr(fr: String, en: String) -> String {
+    if crate::ui::langue::courante().code() == "en" { en } else { fr }
+}
+
+/// Le `powershell.exe` de Windows par son chemin complet (jamais par le
+/// `PATH`, qu'une machine peut avoir cassé) ; `None` s'il est absent.
+fn chemin_powershell() -> Option<std::path::PathBuf> {
+    let racine = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let chemin = std::path::PathBuf::from(racine).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    chemin.is_file().then_some(chemin)
+}
+
+/// Le script enveloppé pour qu'il écrive la dernière erreur PowerShell dans
+/// `journal` avant chaque `exit 1` (une session élevée ne rend pas son stderr).
+/// `journal` est NOTRE chemin ; les apostrophes y sont doublées.
+fn avec_journal_d_erreur(script: &str, journal: &std::path::Path) -> String {
+    let chemin = journal.to_string_lossy().replace('\'', "''");
+    let fonction = format!(
+        "function Noter-Erreur {{ try {{ $e = if ($Error.Count -gt 0) {{ ($Error[0] | Out-String).Trim() }} else {{ '' }}; \
+         [System.IO.File]::WriteAllText('{chemin}', $e) }} catch {{ }} }}; "
+    );
+    format!("{fonction}{}", script.replace("exit 1 }", "Noter-Erreur; exit 1 }"))
+}
+
+/// Relit (puis supprime) le journal d'erreur écrit par le PowerShell élevé.
+fn lire_journal(journal: &std::path::Path) -> String {
+    let texte = std::fs::read_to_string(journal).unwrap_or_default();
+    let _ = std::fs::remove_file(journal);
+    let compact = texte.trim_start_matches('\u{feff}').split_whitespace().collect::<Vec<_>>().join(" ");
+    compact.chars().take(DETAIL_MAX).collect()
+}
+
 /// **APPLIQUER** — BLOQUANT (attend l'invite UAC puis PowerShell) : à appeler
 /// depuis un fil de travail, jamais depuis la boucle d'images.
 pub fn appliquer(demande: &Demande) -> Issue {
+    poser_detail(String::new());
+    let Some(powershell) = chemin_powershell() else {
+        crate::diag!("[dns] powershell.exe introuvable");
+        poser_detail(tr(
+            "Windows PowerShell est introuvable sur cet ordinateur (System32\\WindowsPowerShell) : il est nécessaire pour appliquer les changements.".into(),
+            "Windows PowerShell was not found on this computer (System32\\WindowsPowerShell); it is required to apply changes.".into(),
+        ));
+        return Issue::Echec;
+    };
+    let journal = std::env::temp_dir().join(format!("neuradesk-reseau-erreur-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&journal);
     let parametres = format!(
         "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {}",
-        encoder(&script(demande))
+        encoder(&avec_journal_d_erreur(&script(demande), &journal))
     );
     let large = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (verbe, fichier, parametres) = (large("runas"), large("powershell.exe"), large(&parametres));
+    let (verbe, fichier, parametres) = (large("runas"), large(&powershell.to_string_lossy()), large(&parametres));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -393,26 +459,68 @@ pub fn appliquer(demande: &Demande) -> Issue {
     };
     if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
         // ERROR_CANCELLED (1223) : l'utilisateur a refusé l'invite UAC.
-        let annule = e.code().0 as u32 == 0x8007_04C7;
+        let hresult = e.code().0 as u32;
         crate::diag!("[dns] ShellExecuteExW : {e:?}");
-        return if annule { Issue::Annule } else { Issue::Echec };
-    }
-    if info.hProcess.is_invalid() {
+        if hresult == 0x8007_04C7 {
+            return Issue::Annule;
+        }
+        poser_detail(tr(
+            format!("Windows n'a pas pu lancer PowerShell en administrateur (code {hresult:#010X}). Un antivirus ou une stratégie de sécurité le bloque peut-être, ou le compte n'a pas le droit d'élever."),
+            format!("Windows could not start PowerShell as administrator (code {hresult:#010X}). Antivirus or a security policy may be blocking it, or the account may not be allowed to elevate."),
+        ));
         return Issue::Echec;
     }
-    let mut code = 1u32;
+    if info.hProcess.is_invalid() {
+        poser_detail(tr(
+            "Windows n'a pas démarré le processus PowerShell élevé.".into(),
+            "Windows did not start the elevated PowerShell process.".into(),
+        ));
+        return Issue::Echec;
+    }
+    let (mut code, mut termine) = (1u32, false);
     unsafe {
         if WaitForSingleObject(info.hProcess, ATTENTE_MAX_MS) == WAIT_OBJECT_0 {
+            termine = true;
             let _ = GetExitCodeProcess(info.hProcess, &mut code);
         }
         let _ = CloseHandle(info.hProcess);
     }
     crate::diag!("[dns] PowerShell élevé : code {code}");
-    match code {
-        0 => Issue::Reussi,
+    let issue = match code {
+        0 if termine => Issue::Reussi,
         crate::win32::reseau_mac::CODE_IGNOREE if matches!(demande, Demande::Mac(_)) => Issue::Ignoree,
         _ => Issue::Echec,
+    };
+    let erreur = lire_journal(&journal);
+    if issue == Issue::Echec {
+        crate::diag!("[dns] détail : {erreur}");
+        poser_detail(detail_d_echec(termine, code, &erreur));
     }
+    issue
+}
+
+/// La phrase d'un échec : l'erreur de PowerShell si on l'a, sinon la cause
+/// la plus probable d'après le code de sortie.
+fn detail_d_echec(termine: bool, code: u32, erreur: &str) -> String {
+    if !termine {
+        return tr(
+            format!("PowerShell n'a pas répondu en {} s.", ATTENTE_MAX_MS / 1000),
+            format!("PowerShell did not answer within {} s.", ATTENTE_MAX_MS / 1000),
+        );
+    }
+    if !erreur.is_empty() {
+        return tr(format!("PowerShell : {erreur}"), format!("PowerShell: {erreur}"));
+    }
+    if code == 1 {
+        return tr(
+            "PowerShell a refusé la commande sans message (carte introuvable ou module réseau indisponible).".into(),
+            "PowerShell rejected the command without a message (adapter not found or network module unavailable).".into(),
+        );
+    }
+    tr(
+        format!("PowerShell s'est arrêté avec le code {code:#X} avant de lancer la commande : un antivirus ou une stratégie (AppLocker, mode de langage restreint) l'a sans doute interrompu."),
+        format!("PowerShell stopped with code {code:#X} before running the command: antivirus or a policy (AppLocker, constrained language mode) probably interrupted it."),
+    )
 }
 
 #[cfg(test)]
@@ -503,6 +611,22 @@ mod tests {
         assert!(c.contains(&format!("{G12}\\DohInterfaceSettings\\Doh\\8.8.8.8')")));
         assert!(script(&Demande::Automatique(vec![cible(3, G7)])).contains("-InterfaceIndex 3 -ResetServerAddresses; [Microsoft.Win32.Registry]"));
         assert!(script(&Demande::ViderCache).contains("try { Clear-DnsClientCache; exit 0 }"));
+    }
+
+    #[test]
+    fn chaque_sortie_en_erreur_note_la_cause_dans_le_journal() {
+        let journal = std::path::Path::new(r"C:\Users\o'neil\Temp\e.txt");
+        let s = avec_journal_d_erreur("try { x; exit 0 } catch { exit 1 }", journal);
+        assert!(s.contains("catch { Noter-Erreur; exit 1 }"));
+        assert!(s.contains(r"C:\Users\o''neil\Temp\e.txt"), "apostrophe doublée : {s}");
+    }
+
+    #[test]
+    fn un_echec_sans_message_garde_une_cause_lisible() {
+        assert!(detail_d_echec(true, 1, "").contains("sans message"));
+        assert!(detail_d_echec(true, 0xC000_0022, "").contains("0xC0000022"));
+        assert!(detail_d_echec(true, 1, "Accès refusé").contains("Accès refusé"));
+        assert!(detail_d_echec(false, 1, "").contains("n'a pas répondu"));
     }
 
     #[test]

@@ -382,6 +382,8 @@ fn etat_json() -> String {
         "proxy": PROXY.with(|p| p.borrow().as_ref().map(reseau_proxy::Proxy::en_json)),
         "enCours": EN_COURS.load(Ordering::SeqCst),
         "message": MESSAGE.with(|m| m.borrow().clone()),
+        // Pourquoi le dernier changement a échoué (vide hors échec).
+        "detail": dns::dernier_detail(),
     })
     .to_string()
 }
@@ -456,6 +458,7 @@ fn lancer(demande: dns::Demande) {
         return;
     }
     crate::diag!("[dns] demande : {demande:?}");
+    dns::effacer_detail();
     MESSAGE.with(|m| m.borrow_mut().clear());
     push_state();
     let lance = std::thread::Builder::new().name("dns-appliquer".into()).spawn(move || {
@@ -655,6 +658,7 @@ pub fn dispatch_actions() {
                     Some(proxy) => {
                         // Vider d'abord : deux succes de suite donneraient le
                         // MEME etat, que `push_state` ne renverrait pas.
+                        dns::effacer_detail();
                         MESSAGE.with(|m| m.borrow_mut().clear());
                         push_state();
                         let reussi = reseau_proxy::appliquer(&proxy);

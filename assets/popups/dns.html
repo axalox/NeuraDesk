@@ -993,6 +993,7 @@
   function montrerMessage(texte, classe) {
     const m = $("message");
     m.textContent = texte;
+    m.removeAttribute("title");
     m.className = classe || "";
   }
   function dessinerPied() {
@@ -1003,7 +1004,17 @@
     switch (etat.message) {
       case "reussi": montrerMessage(REUSSITES[derniereAction] || REUSSITES.dns, "ok"); break;
       case "annule": montrerMessage("Annulé.", ""); break;
-      case "echec": montrerMessage("Échec du changement.", "ko"); break;
+      case "echec":
+        montrerMessage("Échec du changement.", "ko");
+        // Le détail vient de Rust, déjà dans la langue de la session : jamais traduit.
+        if (etat.detail) {
+          const d = document.createElement("span");
+          d.setAttribute("data-no-i18n", "");
+          d.textContent = " " + etat.detail;
+          $("message").appendChild(d);
+          $("message").title = etat.detail;
+        }
+        break;
       case "ignoree": montrerMessage("Le pilote de la carte a ignoré cette adresse MAC.", "ko"); break;
       case "invalide": montrerMessage("Demande refusée : valeur ou carte invalide.", "ko"); break;
       default: montrerMessage("", "");
