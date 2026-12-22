@@ -260,6 +260,9 @@ pub(crate) const ASCII_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/ascii
 /// L'applet « Flux RSS » : une image encadrée (`TopbarIcons/rss.png`, SVG Keyline `image`, voir `TopbarIcons/SOURCE.md`).
 pub(crate) const RSS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/rss.png");
 
+/// L'applet « Gestionnaire de tâches » : une liste à cocher (`TopbarIcons/taches.png`, SVG Keyline `list-checks`, voir `TopbarIcons/SOURCE.md`).
+pub(crate) const TACHES_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/taches.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

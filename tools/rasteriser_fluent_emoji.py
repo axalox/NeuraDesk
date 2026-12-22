@@ -101,6 +101,7 @@ EMOJI = [
     # L'applet « ASCII art » (2026-12-19) : l'image encadrée.
     ("ascii", "Input symbols"),
     ("rss", "Newspaper"),
+    ("taches", "Bar chart"),
 ]
 
 

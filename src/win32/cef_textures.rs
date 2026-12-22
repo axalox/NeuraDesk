@@ -145,6 +145,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_lecteur::hide_if_visible();
     crate::win32::cef_ascii::hide_if_visible();
     crate::win32::cef_rss::hide_if_visible();
+    crate::win32::cef_taches::hide_if_visible();
 }
 
 /// Ouvre ou referme le panneau. Appelée par le bras de clic de l'applet.

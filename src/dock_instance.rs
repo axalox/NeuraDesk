@@ -1083,6 +1083,11 @@ impl DockInstance {
         if let Some(instance) = &rss_instance {
             push_icon_batch(&mut batches, &textures.rss, instance, clipped_for(rss_icon_index));
         }
+        let taches_icon_index = rss_icon_index + 1;
+        let taches_instance = self.dock.external_glyph_instance(taches_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &taches_instance {
+            push_icon_batch(&mut batches, &textures.taches, instance, clipped_for(taches_icon_index));
+        }
 
         // Icône "réglages" : BUG RÉEL SIGNALÉ ("toutes les icones ne
         // s'affichent pas sur l'interface secondaire") — contrairement à
@@ -1751,6 +1756,7 @@ pub struct DockTextures {
     pub lecteur: Texture,
     pub ascii: Texture,
     pub rss: Texture,
+    pub taches: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1782,7 +1788,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 59] = [
+    const APPLETS: [&str; 60] = [
         "alimentation",
         "terminal",
         "son",
@@ -1873,6 +1879,7 @@ mod tests {
         "lecteur",
         "ascii",
         "rss",
+        "taches",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -2006,6 +2013,7 @@ mod tests {
             lecteur: true,
             ascii: true,
             rss: true,
+            taches: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

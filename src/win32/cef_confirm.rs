@@ -61,6 +61,11 @@ pub enum Confirmed {
     /// rendu. Le retrouver depuis le chemin demanderait de comparer des
     /// dossiers parents, ce que le module sait déjà mieux que ce fichier.
     SupprimerFichier { chemin: std::path::PathBuf, cote: crate::win32::sous_dock::Cote },
+    /// **Terminer un processus** (voir `win32::gestionnaire_taches`). ⛔ Destructif : les données
+    /// non enregistrées du programme sont perdues. `creation` est l'heure de création du processus
+    /// TEL QU'AFFICHÉ : Windows réutilise les numéros, et la réponse arrive des secondes plus tard —
+    /// `terminer` refuse si le numéro désigne maintenant un autre processus.
+    TerminerProcessus { pid: u32, creation: u64, nom: String },
 }
 
 thread_local! {
@@ -218,6 +223,11 @@ pub fn hide_if_focus_elsewhere() {
 
 pub fn hide_if_visible() {
     cef_popup::hide_if_visible(&SLOT);
+}
+
+/// Harnais : appuie sur « Confirmer » DANS LA PAGE (un `click()` JS, ni souris ni `SendInput`).
+pub fn debug_confirmer() {
+    cef_popup::execute_js(&SLOT, "document.getElementById('yes').click()");
 }
 
 /// Voir `win32::cef_popup::debug_click` — réservé au harnais de vérification.

@@ -191,6 +191,7 @@ macro_rules! jeu_couleur {
         pub const LECTEUR: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/lecteur.png"));
         pub const ASCII: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/ascii.png"));
         pub const RSS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/rss.png"));
+        pub const TACHES: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/taches.png"));
         }
     };
 }
@@ -387,10 +388,12 @@ const LECTEUR: Icone = Icone { png: texture::LECTEUR_ICON_PNG, fluent: '\u{E736}
 const ASCII: Icone = Icone { png: texture::ASCII_ICON_PNG, fluent: '\u{E91B}', fluent_couleur: fluent_couleur::ASCII, fluent_3d: fluent_3d::ASCII, energy: energy::ASCII };
 /// **L'APPLET « FLUX RSS »** (voir `win32::cef_rss`). Glyphe Segoe Fluent `E91B` (une photo) — à confirmer par la sonde des glyphes.
 const RSS: Icone = Icone { png: texture::RSS_ICON_PNG, fluent: '\u{E7BC}', fluent_couleur: fluent_couleur::RSS, fluent_3d: fluent_3d::RSS, energy: energy::RSS };
+/// **L'APPLET « GESTIONNAIRE DE TÂCHES »** (voir `win32::cef_taches`). Glyphe Segoe Fluent `E9D2` (un graphique) — à confirmer par la sonde des glyphes.
+const TACHES: Icone = Icone { png: texture::TACHES_ICON_PNG, fluent: '\u{E9D2}', fluent_couleur: fluent_couleur::TACHES, fluent_3d: fluent_3d::TACHES, energy: energy::TACHES };
 
-/// Les soixante-trois icônes, pour les tests qui les parcourent toutes.
+/// Les soixante-quatre icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 63] = [
+const TOUTES: [Icone; 64] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -454,6 +457,7 @@ const TOUTES: [Icone; 63] = [
     LECTEUR,
     ASCII,
     RSS,
+    TACHES,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -523,6 +527,7 @@ pub struct JeuIcones {
     pub lecteur: Texture,
     pub ascii: Texture,
     pub rss: Texture,
+    pub taches: Texture,
 }
 
 impl JeuIcones {
@@ -598,6 +603,7 @@ impl JeuIcones {
             lecteur: charger(LECTEUR)?,
             ascii: charger(ASCII)?,
             rss: charger(RSS)?,
+            taches: charger(TACHES)?,
         })
     }
 }

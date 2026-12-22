@@ -5040,3 +5040,13 @@ Le téléphone ne peut pas relever les flux lui-même : cet ordinateur envoie au
 Articles	Articles
 Envoyés au serveur.	Sent to the server.
 Désactivé.	Disabled.
+# == taches.html (et src/win32/cef_taches.rs)
+Gestionnaire de tâches	Task manager
+Filtrer par nom ou par numéro (PID)	Filter by name or number (PID)
+Terminer le processus choisi (Suppr)	End the chosen process (Del)
+Fils	Threads
+Lecture des processus…	Reading processes…
+Aucun processus ne correspond.	No process matches.
+Terminer le processus	End process
+Windows protège ce processus : chiffres indisponibles	Windows protects this process: figures unavailable
+Suppr : terminer	Del: end

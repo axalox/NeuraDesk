@@ -790,3 +790,14 @@ Applet « Flux RSS » (`win32::cef_rss`).
 - `fluent_couleur/` et `fluent_3d/` : 📰 « Newspaper » de Fluent Emoji (MIT, © Microsoft), rendu par
   `tools/rasteriser_fluent_emoji.py` (entrée `rss`).
 - Script des quatre : `C:/ndwork/scripts/rss_icones.py`.
+
+## taches.png — une liste à cocher, dans les quatre thèmes (2026-12-22)
+
+Applet « Gestionnaire de tâches » (`win32::cef_taches`).
+
+- `taches.png` : RASTÉRISÉ depuis le SVG Keyline `list-checks` (MIT, Iconify `keyline-icons/list-checks`, conservé octet pour octet dans
+  `svg/keyline-icons/list-checks.svg`) — encre blanche (`currentColor` → `white`), `resvg --width 128 --height 128`.
+- `energy/` : `list-checks` d'Energy Icons (MIT, © 2026 Sam Passmore), rendu par `tools/rasteriser_energy.py` (entrée `taches`).
+- `fluent_couleur/` et `fluent_3d/` : 📊 « Bar chart » de Fluent Emoji (MIT, © Microsoft), rendu par
+  `tools/rasteriser_fluent_emoji.py` (entrée `taches`).
+- Script des quatre : `C:/ndwork/scripts/taches_icones.py`. Glyphe Fluent `E9D2`, à confirmer par la sonde des glyphes.

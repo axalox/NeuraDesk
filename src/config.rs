@@ -3746,6 +3746,9 @@ pub const ASCII_INTEGRES: &str = "ascii_integres";
 /// **DRAPEAU DE MIGRATION DE L'APPLET « FLUX RSS »** (voir `win32::cef_rss`) : posé une fois dans la barre de DROITE,
 /// après le ASCII art (la dernière applet d'Intégrés). Le nom porte la ZONE.
 pub const RSS_INTEGRES: &str = "rss_integres";
+/// **DRAPEAU DE MIGRATION DE L'APPLET « GESTIONNAIRE DE TÂCHES »** (voir `win32::cef_taches`) : posé une fois dans la barre de
+/// DROITE, après le Flux RSS (la dernière applet d'Intégrés). Le nom porte la ZONE.
+pub const TACHES_INTEGRES: &str = "taches_integres";
 
 /// **DRAPEAU DE LA VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** (voir `ui::zones_defaut`) :
 /// posé quand un lancement a constaté des zones, ou après avoir rétabli les quatre zones par

@@ -80,6 +80,8 @@ windows = { version = "0.62", features = [
     # pour la session Windows (voir `win32::ssh_serveurs`).
     "Win32_Security_Cryptography",
     "Win32_System_Threading",
+    # `GetProcessMemoryInfo` : la mémoire de chaque processus du gestionnaire de tâches (`win32::gestionnaire_taches`).
+    "Win32_System_ProcessStatus",
     # `ProcessIdToSessionId` : Windows 10 range le bureau virtuel actif sous
     # `SessionInfo\<session>` (voir `win32::desktops::bureau_actif`).
     "Win32_System_RemoteDesktop",

@@ -532,6 +532,9 @@ pub(crate) struct Features {
     /// **L'APPLET « FLUX RSS »** (voir `win32::cef_rss`) — images et vidéos en caractères. Un PANNEAU comme le
     /// ASCII art, posé dans Intégrés après lui (voir `RSS_INTEGRES`), index EN FIN DE CHAÎNE.
     pub rss: bool,
+    /// **L'APPLET « GESTIONNAIRE DE TÂCHES »** (voir `win32::cef_taches`) — la liste des processus, avec CPU, mémoire et
+    /// « Terminer ». Un PANNEAU, posé dans Intégrés après le Flux RSS (voir `TACHES_INTEGRES`), index EN FIN DE CHAÎNE.
+    pub taches: bool,
 }
 
 impl Features {
@@ -620,6 +623,7 @@ impl Features {
         lecteur: config::load_feature_enabled("lecteur"),
         ascii: config::load_feature_enabled("ascii"),
         rss: config::load_feature_enabled("rss"),
+        taches: config::load_feature_enabled("taches"),
         }
     }
 }
@@ -743,6 +747,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "lecteur" => &mut features.lecteur,
         "ascii" => &mut features.ascii,
         "rss" => &mut features.rss,
+        "taches" => &mut features.taches,
         _ => return false,
     };
     *field = enabled;
@@ -827,6 +832,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "lecteur" => features.lecteur,
         "ascii" => features.ascii,
         "rss" => features.rss,
+        "taches" => features.taches,
         _ => return None,
     })
 }
@@ -963,6 +969,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     let lecteur_icon_index = ftp_icon_index + 1;
     let ascii_icon_index = lecteur_icon_index + 1;
     let rss_icon_index = ascii_icon_index + 1;
+    let taches_icon_index = rss_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -1030,6 +1037,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (lecteur_icon_index, "lecteur"),
         (ascii_icon_index, "ascii"),
         (rss_icon_index, "rss"),
+        (taches_icon_index, "taches"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1125,6 +1133,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, lecteur_icon_index, features.lecteur);
     set_icon_feature_enabled(dock, ascii_icon_index, features.ascii);
     set_icon_feature_enabled(dock, rss_icon_index, features.rss);
+    set_icon_feature_enabled(dock, taches_icon_index, features.taches);
     if features.recherche {
         // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
         crate::win32::raccourci_recherche::demarrer();
@@ -1169,7 +1178,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss", "taches"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2504,6 +2513,7 @@ fn tooltip_label_for_icon(
     lecteur_icon_index: usize,
     ascii_icon_index: usize,
     rss_icon_index: usize,
+    taches_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2538,6 +2548,7 @@ fn tooltip_label_for_icon(
         i if i == ftp_icon_index => "Client FTP".to_string(),
         i if i == lecteur_icon_index => "Lecteur".to_string(),
         i if i == ascii_icon_index => "ASCII art".to_string(),
+        i if i == taches_icon_index => "Gestionnaire de tâches".to_string(),
         i if i == rss_icon_index => match crate::win32::cef_rss::non_lus() {
             0 => "Flux RSS".to_string(),
             n => format!("Flux RSS ({n} non lus)"),
@@ -2675,6 +2686,7 @@ fn zone_row_for_icon(
     lecteur_icon_index: usize,
     ascii_icon_index: usize,
     rss_icon_index: usize,
+    taches_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2738,6 +2750,7 @@ fn zone_row_for_icon(
         lecteur_icon_index,
         ascii_icon_index,
         rss_icon_index,
+        taches_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2768,6 +2781,7 @@ fn zone_row_for_icon(
         i if i == lecteur_icon_index => Some("lecteur"),
         i if i == ascii_icon_index => Some("ascii"),
         i if i == rss_icon_index => Some("rss"),
+        i if i == taches_icon_index => Some("taches"),
         i if i == couleurs_icon_index => Some("couleurs"),
         i if i == optional_features_icon_index => Some("optional_features"),
         i if i == notifications_icon_index => Some("notifications"),
@@ -4065,6 +4079,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut lecteur_accent = accent_du_dash("lecteur");
     let mut ascii_accent = accent_du_dash("ascii");
     let mut rss_accent = accent_du_dash("rss");
+    let mut taches_accent = accent_du_dash("taches");
     // ⚠️ **LE FOND DU DASH DOSSIER ÉTAIT CELUI DES MENUS**, pas celui du Dash
     // (voir son appel à `cef_sous_dock::render_if_visible`). On le garde tant que
     // sa couleur reste celle de départ — la comparaison se fait à chaque frame,
@@ -4178,6 +4193,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut lecteur_screen: Option<String> = None;
     let mut ascii_screen: Option<String> = None;
     let mut rss_screen: Option<String> = None;
+    let mut taches_screen: Option<String> = None;
     // Le Terminal (voir `win32::cef_terminal`) : même rôle.
     let mut terminal_screen: Option<String> = None;
     let mut minuteur_sonnait = false;
@@ -4352,6 +4368,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let lecteur_icon_index = ftp_icon_index + 1;
     let ascii_icon_index = lecteur_icon_index + 1;
     let rss_icon_index = ascii_icon_index + 1;
+    let taches_icon_index = rss_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -6058,6 +6075,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::RSS_INTEGRES, true);
             }
+            if !config::load_bool_setting(config::TACHES_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], taches_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == rss_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, taches_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::TACHES_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6293,6 +6320,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::LECTEUR_INTEGRES,
                 config::ASCII_INTEGRES,
                 config::RSS_INTEGRES,
+                config::TACHES_INTEGRES,
             ] {
                 config::save_bool_setting(drapeau, true);
             }
@@ -6377,7 +6405,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ⛔ **LA PLACE SE DONNE PAR IDENTITÉ** : `icon_order.txt` range des index, qui peuvent
     // désigner une autre icône d'une version à l'autre (mesuré sur la même VM). Une applet
     // nouvelle qui a une place voulue s'ajoute ICI, à côté de sa pose par défaut.
-    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii")];
+    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii"), ("noyau:taches", "noyau:rss")];
     let applets_ajoutees = dock.ajouter_les_applets_absentes(&mut zones, PLACES_DES_APPLETS);
     if !applets_ajoutees.is_empty() {
         let ecrit = ecriture_permise && config::save_zones(&zones);
@@ -8050,6 +8078,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
                     );
                 }
+                Some("taches") => {
+                    crate::win32::cef_taches::toggle(
+                        dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                        &gfx,
+                        std::env::var("NEURADESK_DEBUG_ECHELLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0),
+                    );
+                }
                 Some("terminal") => crate::win32::cef_terminal::toggle(
                     dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                     &gfx,
@@ -8542,6 +8577,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if let Some(fichier) = std::env::var_os("NEURADESK_DEBUG_FICHIER") {
                 crate::win32::cef_rss::debug_ouvrir(std::path::PathBuf::from(fichier));
             }
+        }
+        // Harnais : demande la terminaison du processus `NEURADESK_DEBUG_TERMINER` (un `ping` lancé par le test),
+        // puis, si `NEURADESK_DEBUG_CONFIRMER` est posée, appuie sur « Confirmer ».
+        if debug_capture.open.as_deref() == Some("taches") && debug_frame == debug_capture.open_frame + 200 {
+            if let Some(pid) = std::env::var("NEURADESK_DEBUG_TERMINER").ok().and_then(|v| v.parse::<u32>().ok()) {
+                crate::win32::cef_taches::debug_demander_la_terminaison(pid);
+            }
+        }
+        if debug_capture.open.as_deref() == Some("taches")
+            && debug_frame == debug_capture.open_frame + 400
+            && std::env::var_os("NEURADESK_DEBUG_CONFIRMER").is_some()
+        {
+            crate::win32::cef_confirm::debug_confirmer();
         }
         if debug_capture.open.as_deref() == Some("lecteur") && debug_frame == debug_capture.open_frame + 300 {
             if let Some(livre) = std::env::var_os("NEURADESK_DEBUG_LIVRE") {
@@ -9933,6 +9981,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 rss_screen = target_device_name.clone();
                                 let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
                                 crate::win32::cef_rss::toggle(
+                                    dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
+                                    &gfx,
+                                    scale,
+                                );
+                            }
+                            _ if index == taches_icon_index => {
+                                taches_screen = target_device_name.clone();
+                                let scale = content_scale_pour(hwnd, None, &secondary_screen_scales, None);
+                                crate::win32::cef_taches::toggle(
                                     dash_rect_for_hwnd(hwnd_screen_origin(active_hwnd), active_layout, active_hwnd),
                                     &gfx,
                                     scale,
@@ -12402,6 +12459,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let ascii_popup_rect = dash_rect(ascii_origin, &ascii_layout);
             let (rss_origin, rss_layout) = origine_des_panneaux(rss_screen.as_deref());
             let rss_popup_rect = dash_rect(rss_origin, &rss_layout);
+            let (taches_origin, taches_layout) = origine_des_panneaux(taches_screen.as_deref());
+            let taches_popup_rect = dash_rect(taches_origin, &taches_layout);
             let (terminal_origin, terminal_layout) = origine_des_panneaux(terminal_screen.as_deref());
             let terminal_popup_rect = dash_rect(terminal_origin, &terminal_layout);
             let (notes_origin, notes_layout) = origine_des_panneaux(notes_screen.as_deref());
@@ -12519,6 +12578,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             let rss_tint_rgba = [rss_bg[0], rss_bg[1], rss_bg[2], dash_tint_for_render];
+            let taches_bg = color::soften_tint(
+                [taches_accent.background[0], taches_accent.background[1], taches_accent.background[2]],
+                dark_mode,
+            );
+            let taches_tint_rgba = [taches_bg[0], taches_bg[1], taches_bg[2], dash_tint_for_render];
             let terminal_bg = color::soften_tint(
                 [terminal_accent.background[0], terminal_accent.background[1], terminal_accent.background[2]],
                 dark_mode,
@@ -12748,6 +12812,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     lecteur_icon_index,
                     ascii_icon_index,
                     rss_icon_index,
+                    taches_icon_index,
                     &pinned_apps,
                 )
             };
@@ -12768,6 +12833,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 lecteur_accent: &mut lecteur_accent,
                 ascii_accent: &mut ascii_accent,
                 rss_accent: &mut rss_accent,
+                taches_accent: &mut taches_accent,
                 terminal_accent: &mut terminal_accent,
                 dossier_accent: &mut dossier_accent,
                 visionneuse_accent: &mut visionneuse_accent,
@@ -13512,6 +13578,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 None => {}
             }
 
+            // ⛔ **LE GESTIONNAIRE DE TÂCHES NE TERMINE RIEN LUI-MÊME** : il pose une demande, que l'on
+            // ouvre ici en CONFIRMATION (voir `cef_confirm::Confirmed::TerminerProcessus`, qui s'exécute
+            // plus bas, des frames après).
+            if let Some((pid, creation, nom)) = crate::win32::cef_taches::prendre_demande() {
+                crate::win32::cef_confirm::ask(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    1.0,
+                    &format!("Terminer « {nom} » (PID {pid}) ? Les données non enregistrées de ce programme seront perdues."),
+                    crate::win32::cef_confirm::Confirmed::TerminerProcessus { pid, creation, nom },
+                );
+            }
+
             if let Some((index, edit, target)) = crate::win32::cef_spacer_size::dispatch_actions() {                use crate::win32::cef_spacer_size::SpacerTarget;
                 // **LA CIBLE EST TYPÉE** (voir `SpacerTarget`) : elle dit à la
                 // fois la FAMILLE (un espace de dock ou un emplacement de la
@@ -13649,6 +13728,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // ⛔ **VERS LA CORBEILLE, JAMAIS DÉFINITIVEMENT** : c'est
                     // `actions_fichiers` qui porte `FOF_ALLOWUNDO`, et c'est la
                     // seule chose qui sépare ce geste d'une perte de données.
+                    // ⛔ **LA TERMINAISON A LIEU ICI, APRÈS LE « OUI »** — jamais au clic de la page. Le
+                    // processus est revérifié (heure de création, liste des interdits) à cet instant.
+                    crate::win32::cef_confirm::Confirmed::TerminerProcessus { pid, creation, nom } => {
+                        match crate::win32::gestionnaire_taches::terminer(pid, creation) {
+                            Ok(()) => crate::win32::cef_taches::signaler(&format!("« {nom} » a été terminé."), false),
+                            Err(raison) => crate::win32::cef_taches::signaler(&raison, true),
+                        }
+                    }
                     crate::win32::cef_confirm::Confirmed::SupprimerFichier { chemin, cote } => {
                         match crate::win32::actions_fichiers::supprimer_vers_la_corbeille(
                             window.hwnd,
@@ -14330,6 +14417,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             );
             crate::win32::cef_rss::dispatch_actions();
             crate::win32::cef_rss::refresh_if_visible();
+            crate::win32::cef_taches::render_if_visible(
+                taches_popup_rect,
+                taches_tint_rgba,
+                taches_accent.effective_palette(),
+                dark_mode,
+            );
+            crate::win32::cef_taches::dispatch_actions();
+            crate::win32::cef_taches::refresh_if_visible();
             crate::win32::cef_terminal::render_if_visible(
                 terminal_popup_rect,
                 terminal_tint_rgba,
@@ -15385,6 +15480,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             lecteur_icon_index,
                             ascii_icon_index,
                             rss_icon_index,
+                            taches_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -17353,6 +17449,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let lecteur_instance = dock.external_glyph_instance(lecteur_icon_index, &layout, effective_topbar_text_color);
             let ascii_instance = dock.external_glyph_instance(ascii_icon_index, &layout, effective_topbar_text_color);
             let rss_instance = dock.external_glyph_instance(rss_icon_index, &layout, effective_topbar_text_color);
+            let taches_instance = dock.external_glyph_instance(taches_icon_index, &layout, effective_topbar_text_color);
             let couleurs_instance = dock.external_glyph_instance(couleurs_icon_index, &layout, effective_topbar_text_color);
             let optional_features_instance = dock.external_glyph_instance(optional_features_icon_index, &layout, effective_topbar_text_color);
             let notifications_instance = dock.external_glyph_instance(notifications_icon_index, &layout, effective_topbar_text_color);
@@ -18238,6 +18335,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             if let Some(instance) = &rss_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, rss_icon_index, &icones.rss, instance, clipped_for(rss_icon_index));
+            }
+            if let Some(instance) = &taches_instance {
+                push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, taches_icon_index, &icones.taches, instance, clipped_for(taches_icon_index));
             }
             if let Some(instance) = &settings_render_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, SETTINGS_ICON_INDEX, &icones.settings, instance, clipped_for(SETTINGS_ICON_INDEX));
@@ -19318,6 +19418,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     lecteur: icones.lecteur.clone(),
                     ascii: icones.ascii.clone(),
                     rss: icones.rss.clone(),
+                    taches: icones.taches.clone(),
                 };
                 render_secondary_docks(
                     &gfx.device,
@@ -19401,6 +19502,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("lecteur") => Some(crate::win32::cef_lecteur::debug_dump_backbuffer),
                 Some("ascii") => Some(crate::win32::cef_ascii::debug_dump_backbuffer),
                 Some("rss") => Some(crate::win32::cef_rss::debug_dump_backbuffer),
+                Some("taches") => Some(crate::win32::cef_taches::debug_dump_backbuffer),
                 Some("fenetres") => Some(crate::win32::cef_fenetres::debug_dump_backbuffer),
                 Some("terminal") => Some(crate::win32::cef_terminal::debug_dump_backbuffer),
                 Some("editeur-image") => Some(crate::win32::cef_image_editor::debug_dump_backbuffer),
@@ -19856,6 +19958,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     ("lecteur", Some("lecteur.html")),
     ("ascii", Some("ascii.html")),
     ("rss", Some("rss.html")),
+    ("taches", Some("taches.html")),
     ("couleurs", Some("couleurs.html")),
     ("fonctionnalites_optionnelles", None),
     // Le centre de notifications de Windows.
@@ -24707,7 +24810,7 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // et le lecteur de livres est EN DERNIER (voir `lecteur_icon_index`, après `ftp_icon_index`). C'est ce
     // qui fait que les rangs ci-dessous ne bougent PAS : une applet insérée au
     // milieu aurait décalé tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -25215,6 +25318,7 @@ mod top_slot_tests {
             lecteur: false,
             ascii: false,
             rss: false,
+            taches: false,
         }
     }
 

@@ -200,6 +200,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_ftp::hide_if_visible();
     crate::win32::cef_lecteur::hide_if_visible();
     crate::win32::cef_ascii::hide_if_visible();
+    crate::win32::cef_taches::hide_if_visible();
 }
 
 pub fn toggle(rect: [i32; 4], gfx: &crate::gfx::device::GfxDevice, content_scale: f32) {

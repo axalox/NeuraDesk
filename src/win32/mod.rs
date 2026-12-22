@@ -299,6 +299,8 @@ pub mod ascii_rendu;
 pub mod ascii_video;
 pub mod cef_ascii;
 pub mod cef_rss;
+pub mod cef_taches;
+pub mod gestionnaire_taches;
 pub mod rss_base;
 pub mod rss_flux;
 pub mod rss_ia;

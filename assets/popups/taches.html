@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<!--
+  LE GESTIONNAIRE DE TÂCHES (voir `win32::cef_taches`, qui porte la liste des actions, et
+  `win32::gestionnaire_taches`, qui relève les processus).
+
+  ÉTAT REÇU (window.setState) : { contentScale }
+
+  APPELS DE RUST (window.taches.*) :
+    releve(r)   — { numero, processus: [[pid, nom, cpu, mémoire, fils, accès], …] } : TOUS les
+                  processus, renouvelés toutes les ~1,5 s tant que le panneau est ouvert.
+                  `cpu` : % de la machine entière ; `mémoire` : octets (mémoire de travail) ;
+                  `accès` faux : Windows refuse de lire les chiffres de ce processus (protégé).
+    message(m)  — { texte, erreur } : un refus ou un résultat, montré sous la barre.
+
+  ⛔ « Terminer » ne termine RIEN d'ici : la page envoie le `pid`, Rust demande une CONFIRMATION
+  (nom et heure de création pris dans SON dernier relevé, pas dans la page).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    zoom: var(--text-scale);
+    width: calc(100vw / var(--text-scale));
+    height: calc(100vh / var(--text-scale));
+    overflow: hidden;
+  }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 16px 8px; flex: 0 0 auto; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
+  button {
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    color: inherit; border: none; border-radius: var(--nd-rayon-controle);
+    padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button:disabled { opacity: .4; cursor: default; background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1))); }
+  .close-btn { background: none; font-size: 16px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); margin-left: auto; }
+  .close-btn:hover { background: none; opacity: 1; }
+  .cache { display: none !important; }
+
+  #filtre {
+    flex: 1 1 auto; min-width: 0;
+    font: inherit; font-size: 15px; color: inherit;
+    padding: 6px 12px; border-radius: var(--nd-rayon-controle);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.25 * var(--popup-fond-alpha, 1)));
+    outline: none;
+  }
+  #filtre:focus { border-color: rgba(var(--popup-accent-rgb), calc(.9 * var(--popup-fond-alpha, 1))); }
+  #filtre::placeholder { color: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.45 * var(--popup-alpha, 1))); }
+  #terminer { background: rgba(220, 70, 60, calc(0.55 * var(--popup-fond-alpha, 1))); }
+  #terminer:hover:not(:disabled) { background: rgba(220, 70, 60, calc(0.85 * var(--popup-fond-alpha, 1))); }
+  #terminer:disabled { background: rgba(220, 70, 60, calc(0.25 * var(--popup-fond-alpha, 1))); }
+
+  #message { padding: 4px 16px; font-size: 13px; opacity: calc(.85 * max(1, var(--popup-alpha, 1))); flex: 0 0 auto; }
+  #message.erreur { color: rgb(255, 130, 120); opacity: 1; }
+
+  .colonnes, .ligne {
+    display: grid; grid-template-columns: minmax(0, 1fr) 70px 76px 96px 52px; gap: 0 10px; align-items: center;
+    padding: 4px 16px;
+  }
+  .colonnes { flex: 0 0 auto; font-size: 12px; border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+  .colonnes button { background: none; padding: 2px 0; text-align: left; font-size: 12px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
+  .colonnes button:hover { opacity: 1; background: none; }
+  .colonnes button.actif { opacity: 1; font-weight: 600; }
+  .colonnes .num, .ligne .num { text-align: right; }
+  .colonnes .num { justify-self: end; }
+
+  #liste { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 4px; }
+  .ligne { padding: 3px 8px; border-radius: 4px; cursor: default; font-size: 13px; }
+  .ligne:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
+  .ligne.choisi { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  .ligne .nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ligne .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ligne .sans-acces { opacity: .45; }
+  .ligne .chaud { font-weight: 700; color: rgb(255, 190, 90); }
+  .ligne .brulant { font-weight: 700; color: rgb(255, 120, 100); }
+  .aide { padding: 16px; font-size: 13px; opacity: calc(.6 * max(1, var(--popup-alpha, 1))); }
+
+  #pied { flex: 0 0 auto; display: flex; gap: 16px; padding: 6px 16px 10px; font-size: 12px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+</style>
+</head>
+<body>
+<header class="zoome">
+  <h1>Gestionnaire de tâches</h1>
+  <input id="filtre" type="text" spellcheck="false" autocomplete="off" placeholder="Filtrer par nom ou par numéro (PID)">
+  <button id="terminer" disabled title="Terminer le processus choisi (Suppr)">Terminer</button>
+  <button class="close-btn" onclick="go('close')" title="Fermer (Échap)"><span class="ico ico-x"></span></button>
+</header>
+<div id="message" class="cache"></div>
+<div class="colonnes zoome" id="colonnes">
+  <button data-tri="nom">Nom</button>
+  <button data-tri="pid" class="num">PID</button>
+  <button data-tri="cpu" class="num">Processeur</button>
+  <button data-tri="memoire" class="num">Mémoire</button>
+  <button data-tri="fils" class="num">Fils</button>
+</div>
+<div id="liste"><div class="aide">Lecture des processus…</div></div>
+<div id="pied" class="zoome"><span id="total"></span><span id="cpu-total"></span><span id="memoire-total"></span></div>
+
+<script>
+  // `el` et `go` — MÊMES HELPERS que `recherche.html`.
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (key === "class") node.className = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value);
+    }
+    for (const child of children || []) {
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
+  function go(...segments) {
+    location.href = "neuradesk://taches/" + segments.map(encodeURIComponent).join("/");
+  }
+
+  const liste = document.getElementById("liste");
+  const filtre = document.getElementById("filtre");
+  const message = document.getElementById("message");
+  const boutonTerminer = document.getElementById("terminer");
+  // [pid, nom, cpu, mémoire, fils, accès]
+  const PID = 0, NOM = 1, CPU = 2, MEMOIRE = 3, FILS = 4, ACCES = 5;
+
+  let processus = [];
+  let tri = "cpu";
+  let decroissant = true;
+  try {
+    tri = localStorage.getItem("taches-tri") || "cpu";
+    decroissant = localStorage.getItem("taches-decroissant") !== "0";
+  } catch (_) {}
+  let choisi = null;          // le PID choisi (pas la ligne : la liste bouge à chaque relevé)
+  let minuterieMessage = null;
+
+  const UNITES = ["o", "Ko", "Mo", "Go", "To"];
+  function octets(n) {
+    let v = n, u = 0;
+    while (v >= 1024 && u < UNITES.length - 1) { v /= 1024; u++; }
+    return (u === 0 ? v : v.toFixed(v < 10 ? 1 : 0)).toString().replace(".", ",") + " " + UNITES[u];
+  }
+  const pourcent = (v) => (v < 0.05 ? "0" : v.toFixed(1).replace(".", ",")) + " %";
+
+  function dire(texte, erreur) {
+    clearTimeout(minuterieMessage);
+    message.textContent = texte;
+    message.classList.toggle("cache", !texte);
+    message.classList.toggle("erreur", !!erreur);
+    if (texte) minuterieMessage = setTimeout(() => dire(""), 8000);
+  }
+
+  function visibles() {
+    const q = filtre.value.trim().toLowerCase();
+    const garde = q ? processus.filter((p) => p[NOM].toLowerCase().includes(q) || String(p[PID]) === q) : processus.slice();
+    const sens = decroissant ? -1 : 1;
+    const cle = { nom: NOM, pid: PID, cpu: CPU, memoire: MEMOIRE, fils: FILS }[tri];
+    garde.sort((a, b) => {
+      const x = a[cle], y = b[cle];
+      const c = typeof x === "string" ? x.localeCompare(y) : x - y;
+      // À égalité : le nom puis le PID — la liste ne papillote pas d'un relevé à l'autre.
+      return (c * sens) || a[NOM].localeCompare(b[NOM]) || a[PID] - b[PID];
+    });
+    return garde;
+  }
+
+  function rendre() {
+    const defilement = liste.scrollTop;
+    const lignes = visibles();
+    if (!lignes.length) {
+      liste.replaceChildren(el("div", { class: "aide" }, [processus.length ? "Aucun processus ne correspond." : "Lecture des processus…"]));
+    } else {
+      liste.replaceChildren(...lignes.map((p) => {
+        const chaud = p[CPU] >= 50 ? "brulant" : p[CPU] >= 15 ? "chaud" : "";
+        const ligne = el("div", {
+          class: "ligne" + (p[PID] === choisi ? " choisi" : ""),
+          title: p[NOM] + " — PID " + p[PID] + (p[ACCES] ? "" : "\nWindows protège ce processus : chiffres indisponibles") + "\nSuppr : terminer",
+          onclick: () => choisir(p[PID]),
+        }, [
+          el("span", { class: "nom" }, [p[NOM]]),
+          el("span", { class: "num" }, [String(p[PID])]),
+          el("span", { class: "num " + (p[ACCES] ? chaud : "sans-acces") }, [p[ACCES] ? pourcent(p[CPU]) : "—"]),
+          el("span", { class: "num" + (p[ACCES] ? "" : " sans-acces") }, [p[ACCES] ? octets(p[MEMOIRE]) : "—"]),
+          el("span", { class: "num" }, [String(p[FILS])]),
+        ]);
+        ligne.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          choisir(p[PID]);
+          menuContextuel.ouvrir(e, [{ texte: "Terminer le processus", raccourci: "Suppr", action: () => terminer(p[PID]) }]);
+        });
+        return ligne;
+      }));
+    }
+    liste.scrollTop = defilement;
+    boutonTerminer.disabled = choisi === null || !processus.some((p) => p[PID] === choisi);
+    const cpu = processus.reduce((s, p) => s + p[CPU], 0);
+    const memoire = processus.reduce((s, p) => s + p[MEMOIRE], 0);
+    document.getElementById("total").textContent = processus.length + " processus" + (lignes.length !== processus.length ? " (" + lignes.length + " affichés)" : "");
+    document.getElementById("cpu-total").textContent = "Processeur : " + pourcent(cpu);
+    document.getElementById("memoire-total").textContent = "Mémoire des processus : " + octets(memoire);
+    for (const b of document.querySelectorAll("#colonnes button")) {
+      b.classList.toggle("actif", b.dataset.tri === tri);
+      b.textContent = b.textContent.replace(/ [▲▼]$/, "") + (b.dataset.tri === tri ? (decroissant ? " ▼" : " ▲") : "");
+    }
+  }
+
+  function choisir(pid) {
+    choisi = pid;
+    rendre();
+  }
+
+  // ⛔ Un verbe écrit en toutes lettres : c'est ce que lit le test qui compare la page au
+  // `dispatch_actions` de Rust. Rust demande CONFIRMATION ; rien n'est terminé d'ici.
+  function terminer(pid) {
+    if (pid === null) return;
+    go("terminer", String(pid));
+  }
+
+  boutonTerminer.addEventListener("click", () => terminer(choisi));
+  filtre.addEventListener("input", rendre);
+  filtre.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (filtre.value) { filtre.value = ""; rendre(); } else go("close");
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const lignes = visibles();
+      if (!lignes.length) return;
+      const i = lignes.findIndex((p) => p[PID] === choisi);
+      const suivant = Math.max(0, Math.min(lignes.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      choisir(lignes[suivant][PID]);
+      const cases = liste.querySelectorAll(".ligne");
+      if (cases[suivant]) cases[suivant].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Delete" && filtre.value === "") {
+      // Dans un champ vide, Suppr vise la ligne choisie ; avec du texte il édite le champ.
+      e.preventDefault();
+      terminer(choisi);
+    }
+  });
+  for (const b of document.querySelectorAll("#colonnes button")) {
+    b.addEventListener("click", () => {
+      if (tri === b.dataset.tri) decroissant = !decroissant;
+      else { tri = b.dataset.tri; decroissant = tri !== "nom"; }
+      try { localStorage.setItem("taches-tri", tri); localStorage.setItem("taches-decroissant", decroissant ? "1" : "0"); } catch (_) {}
+      rendre();
+    });
+  }
+
+  window.taches = {
+    releve(r) {
+      processus = r.processus || [];
+      rendre();
+    },
+    message(m) {
+      dire(m.texte, m.erreur);
+    },
+  };
+
+  let dernierJson = null;
+  window.setState = function (next) {
+    const json = JSON.stringify(next);
+    if (json === dernierJson) return;
+    dernierJson = json;
+    document.documentElement.style.setProperty("--text-scale", next.contentScale || 1);
+  };
+
+  rendre();
+  filtre.focus();
+  go("ready");
+</script>
+</body>
+</html>
