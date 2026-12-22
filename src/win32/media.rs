@@ -131,8 +131,8 @@ fn poll_now_playing() -> Option<NowPlaying> {
     let playback = session.GetPlaybackInfo().ok()?;
     let status = playback.PlaybackStatus().ok()?;
     Some(NowPlaying {
-        title: props.Title().map(|s| s.to_string()).unwrap_or_default(),
-        artist: props.Artist().map(|s| s.to_string()).unwrap_or_default(),
+        title: props.Title().map(|s| s.to_string_lossy()).unwrap_or_default(),
+        artist: props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default(),
         is_playing: status == PlaybackStatus::Playing,
     })
 }

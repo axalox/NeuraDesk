@@ -54,7 +54,7 @@ macro_rules! motif {
 
 /// `re.sub` avec une fonction : les erreurs d'exécution du motif arrêtent le remplacement (le reste
 /// du texte est gardé tel quel) au lieu de faire paniquer.
-fn sub(re: &Regex, s: &str, mut f: impl FnMut(&Captures) -> String) -> String {
+fn sub(re: &Regex, s: &str, mut f: impl FnMut(&Captures<str>) -> String) -> String {
     let (mut sortie, mut fin) = (String::with_capacity(s.len()), 0);
     for c in re.captures_iter(s) {
         let Ok(c) = c else { break };
@@ -71,7 +71,7 @@ fn sub_fixe(re: &Regex, s: &str, remplacement: &str) -> String {
     sub(re, s, |_| remplacement.to_string())
 }
 
-fn groupe<'a>(c: &'a Captures, n: usize) -> &'a str {
+fn groupe<'a>(c: &'a Captures<str>, n: usize) -> &'a str {
     c.get(n).map_or("", |m| m.as_str())
 }
 
@@ -129,7 +129,7 @@ fn dates(s: &str) -> String {
 }
 
 /// `_keep_final_dot` : le point final avalé par « pm. » revient s'il terminait la phrase.
-fn garder_le_point_final(s: &str, c: &Captures, sortie: String) -> String {
+fn garder_le_point_final(s: &str, c: &Captures<str>, sortie: String) -> String {
     let m = c.get(0).expect("groupe 0");
     if !m.as_str().ends_with('.') {
         return sortie;

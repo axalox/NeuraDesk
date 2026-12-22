@@ -53,7 +53,8 @@ pub fn execute(hwnd: HWND, action: PowerAction) {
                 let _ = LockWorkStation();
             }
             PowerAction::Suspend => {
-                let _ = SetSuspendState(false, false, false);
+                // `windows` 0.101 : des `BOOLEAN` (`u8`), plus des `bool` — 0 = veille, sans forcer.
+                let _ = SetSuspendState(0, 0, 0);
             }
             PowerAction::Restart => {
                 if enable_shutdown_privilege() {

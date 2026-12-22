@@ -31,8 +31,9 @@ path = "src/capteurs_cpu_service.rs"
 [dependencies]
 # DIAGNOSTIC SEUL (voir `valloc_trace`) : jamais dans le binaire livré.
 minhook = { version = "0.9", optional = true }
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_HiDpi",
     # La vraie cible d'un raccourci MSI « annoncé » (voir `win32::apps::cible_msi`).
     "Win32_System_ApplicationInstallationAndServicing",
@@ -251,7 +252,7 @@ toml = "1"
 # Décompression des avatars de profils Firefox, stockés dans son archive
 # `omni.ja` (voir `win32::firefox_profiles`) — déjà tirée par `png`. Sert
 # aussi aux tuiles zlib des fichiers de GIMP (`win32::format_xcf`).
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 # Fichiers Photoshop à calques de l'éditeur d'image (`win32::format_psd`).
 ag-psd = "0.3"
 # Dépendance directe requise par la macro `#[windows::core::interface(...)]`
@@ -259,16 +260,16 @@ ag-psd = "0.3"
 # crate `windows_core` littéralement, qui doit donc être résolvable même si
 # on n'utilise autrement que les réexports via `windows::core`. DOIT suivre
 # `windows` ci-dessus (même version exacte, voir sa doc).
-windows-core = "0.62"
+windows-core = "0.101"
 # `IAsyncOperation<T>`/`.join()` (voir `win32::media`/`win32::network`/
 # `win32::uwp_apps`) : depuis `windows` 0.6x, ce type WinRT vit dans SON
 # PROPRE crate `windows-future` plutôt que d'être ré-exporté sous
 # `windows::Foundation` — dépendance directe nécessaire pour l'importer,
 # même si `windows` (ci-dessus) le tire déjà en transitif.
-windows-future = "0.3"
+windows-future = "0.101"
 # `IIterable<HSTRING>` : la liste des propriétés demandées à `DeviceInformation`
 # (voir `win32::bluetooth_appareils`) — même raison que `windows-future`.
-windows-collections = "0.3"
+windows-collections = "0.101"
 # Batterie des périphériques sans fil (voir `win32::batterie_peripheriques`) :
 # HID++ 2.0 de Logitech via le récepteur USB. `windows-native` = Rust pur, sans
 # DLL ni compilation C (mesuré le 2026-12-03 sur la G502 X PLUS).
@@ -285,11 +286,11 @@ serde_json = "1"
 
 # L'empreinte du CONTENU d'un livre (applet « Lecteur », `win32::lecteur`) : son identité d'un PC à l'autre, pour la synchro —
 # le chemin change, le contenu non.
-sha2 = "0.10"
+sha2 = "0.11"
 # Kitten anglais (port de misaki) : normalisation NFKC/NFKD et le motif `subtokenize`
 # (anticipations que `regex` n'a pas).
 unicode-normalization = "0.1"
-fancy-regex = "0.14"
+fancy-regex = "0.22"
 regex = "1"
 # Flux RSS / Atom / RSS 1.0 et OPML de l'applet « Flux RSS » (`win32::rss_flux`) : analyseur XML pur Rust, sans dépendance.
 roxmltree = "0.21"
@@ -298,7 +299,7 @@ whatlang = "0.18"
 # Encodage MP3 du texte lu (LAME, LGPL, compile depuis les sources : aucune DLL a livrer).
 mp3lame-encoder = "0.3"
 # Les QR codes du Presse-papiers (voir `win32::qr`) : la sortie SVG seule.
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # `appcache/appinfo.vdf` de Steam (voir `win32::steam_apps::clienticon_path`)
 # — un format BINAIRE réel (magie `0x07564429`, table de chaînes partagée,
 # vérifié en pratique), contrairement au VDF texte de `libraryfolders.vdf`/
@@ -317,15 +318,22 @@ steam-vdf-parser = "0.1"
 # `--no-sandbox` à la place. Nécessite CMake + Ninja installés sur la
 # machine de build (compile la couche C++ `libcef_dll_wrapper` localement,
 # voir le plan).
-cef = { version = "151.8.0", default-features = false, features = ["resources"] }
+cef = { version = "158.1.1", default-features = false, features = ["resources"] }
 # Applet SSH / SFTP (voir `docs/plans/ssh-sftp.md`), modèle Submarine : client
 # `russh` + `russh-sftp` sur un runtime `tokio` à part, jamais sur le fil UI.
 # ⚠️ `russh` SANS ses fonctionnalités par défaut : la défaut `aws-lc-rs` exige
 # NASM pour compiler, absent de cette machine — `ring` n'en a pas besoin.
 # 0.65 minimum : six avis Dependabot sur 0.63 (deux touchent le CLIENT, voir
 # docs du test `russh_est_au_moins_en_0_65`).
-russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
-russh-sftp = "3.0"
+# 0.66 a SÉPARÉ en options ce que la 0.65 avait d'office : sans défaut, il faut les redemander (les clés
+# CHIFFRÉES, par exemple, répondaient « protégée » même avec la bonne phrase). Les options post-quantiques
+# (`kex-mlkem*`, `key-mldsa`) ne sont PAS reprises : nouvelles, elles tireraient des dépendances en plus.
+russh = { version = "0.66", default-features = false, features = [
+    "ring", "flate2", "rsa",
+    "key-encryption", "key-ecdsa", "kex-dh", "kex-ecdh",
+    "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1",
+] }
+russh-sftp = "4.0"
 # Applet FTP / FTPS (voir `docs/plans/ftp.md`) : client FTP pur Rust sur le
 # même runtime `tokio` à part que SSH. `default-features = false` pour ne PAS
 # tirer `native-tls` (Schannel) ; `tokio-rustls-ring` = TLS par rustls + ring,
@@ -353,7 +361,7 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 # L'import des shaders Shadertoy (voir `gfx::shadertoy`) : GLSL -> HLSL, par le
 # traducteur de wgpu. ⛔ `wgsl-in` n'est PAS utilisé, mais naga 30 ne compile pas
 # `glsl-in` sans lui (`apply_default_interpolation` est derrière `spv-in`/`wgsl-in`).
-naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in", "hlsl-out"] }
+naga = { version = "31.0", features = ["glsl-in", "wgsl-in", "hlsl-out"] }
 astro-float-num = { version = "0.3.7", default-features = false, features = ["std"] }
 
 # Compile `NeuraDeskIcon/NeuraDesk.rc` (voir `build.rs`) pour donner à

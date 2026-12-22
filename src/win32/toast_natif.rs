@@ -591,9 +591,9 @@ mod tests {
         let mut bouton = None;
         for i in 0..unsafe { liste.Length() }.unwrap_or(0) {
             let Ok(e) = (unsafe { liste.GetElement(i) }) else { continue };
-            let id = unsafe { e.CurrentAutomationId() }.map(|s| s.to_string()).unwrap_or_default();
-            let nom = unsafe { e.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
-            let classe = unsafe { e.CurrentClassName() }.map(|s| s.to_string()).unwrap_or_default();
+            let id = unsafe { e.CurrentAutomationId() }.map(|s| s.display().to_string()).unwrap_or_default();
+            let nom = unsafe { e.CurrentName() }.map(|s| s.display().to_string()).unwrap_or_default();
+            let classe = unsafe { e.CurrentClassName() }.map(|s| s.display().to_string()).unwrap_or_default();
             let genre = unsafe { e.CurrentControlType() }.map(|t| t.0).unwrap_or(0);
             println!("[sonde]   uia #{i} id={id:?} nom={nom:?} classe={classe:?} type={genre}");
             if id == "DismissButton" && bouton.is_none() {

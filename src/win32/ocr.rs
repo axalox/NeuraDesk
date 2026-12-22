@@ -438,14 +438,14 @@ fn reconnaitre_avec_windows(page: &Path) -> Result<String, String> {
     for i in 0..lignes.Size().unwrap_or(0) {
         if let Ok(ligne) = lignes.GetAt(i) {
             if let Ok(texte) = ligne.Text() {
-                morceaux.push(texte.to_string());
+                morceaux.push(texte.to_string_lossy());
             }
         }
     }
     if morceaux.is_empty() {
         // Repli : pas de lignes, mais peut-être un texte.
         let texte = resultat.Text().map_err(|e| format!("texte illisible : {e}"))?;
-        return Ok(texte.to_string().trim().to_string());
+        return Ok(texte.to_string_lossy().trim().to_string());
     }
     Ok(morceaux.join("\n").trim().to_string())
 }

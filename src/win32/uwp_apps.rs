@@ -66,12 +66,12 @@ pub fn enumerate() -> Vec<UwpApp> {
             let Ok(app_user_model_id) = entry.AppUserModelId() else { continue };
             let Ok(display_info) = entry.DisplayInfo() else { continue };
             let Ok(name) = display_info.DisplayName() else { continue };
-            let name = name.to_string();
+            let name = name.to_string_lossy();
             if name.trim().is_empty() {
                 continue;
             }
             let icon_rgba = logo_rgba(&display_info);
-            apps.push(UwpApp { name, app_user_model_id: app_user_model_id.to_string(), icon_rgba });
+            apps.push(UwpApp { name, app_user_model_id: app_user_model_id.to_string_lossy(), icon_rgba });
         }
     }
     apps

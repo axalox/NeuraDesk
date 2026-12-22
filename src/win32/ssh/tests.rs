@@ -8,7 +8,7 @@
 use super::*;
 use russh::server::{Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId};
-use russh_sftp::protocol::{Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version};
+use russh_sftp::protocol::{Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode, Version};
 use std::time::Instant;
 
 const CLE_HOTE: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
@@ -159,10 +159,10 @@ impl russh_sftp::server::Handler for ServeurSftp {
 
     async fn opendir(&mut self, id: u32, chemin: String) -> Result<Handle, Self::Error> {
         self.lu = false;
-        Ok(Handle { id, handle: chemin })
+        Ok(Handle { id, handle: chemin.into() })
     }
 
-    async fn readdir(&mut self, id: u32, _poignee: String) -> Result<Name, Self::Error> {
+    async fn readdir(&mut self, id: u32, _poignee: SftpHandle) -> Result<Name, Self::Error> {
         if std::mem::replace(&mut self.lu, true) {
             return Err(StatusCode::Eof);
         }
@@ -177,7 +177,7 @@ impl russh_sftp::server::Handler for ServeurSftp {
         })
     }
 
-    async fn close(&mut self, id: u32, _poignee: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, _poignee: SftpHandle) -> Result<Status, Self::Error> {
         Ok(Status { id, status_code: StatusCode::Ok, error_message: "Ok".into(), language_tag: "fr".into() })
     }
 }
@@ -186,7 +186,7 @@ impl russh_sftp::server::Handler for ServeurSftp {
 /// transferts, la création, le renommage et la suppression de bout en bout.
 struct ServeurDisque {
     racine: PathBuf,
-    ouverts: HashMap<String, Ouvert>,
+    ouverts: HashMap<SftpHandle, Ouvert>,
     suivant: u32,
     /// Windows ne garde pas les droits Unix : on retient ceux que `setstat` pose.
     droits: HashMap<String, u32>,
@@ -216,9 +216,10 @@ impl ServeurDisque {
         Ok(attributs)
     }
 
-    fn poignee(&mut self, ouvert: Ouvert) -> String {
+    fn poignee(&mut self, ouvert: Ouvert) -> SftpHandle {
         self.suivant += 1;
-        let poignee = self.suivant.to_string();
+        // `russh-sftp` 4.0 : une poignée est un tampon d'octets opaque (`SftpHandle`), plus une `String`.
+        let poignee = SftpHandle::from(self.suivant.to_string());
         self.ouverts.insert(poignee.clone(), ouvert);
         poignee
     }
@@ -270,7 +271,7 @@ impl russh_sftp::server::Handler for ServeurDisque {
         Ok(Handle { id, handle: self.poignee(Ouvert::Dossier(Some(entrees))) })
     }
 
-    async fn readdir(&mut self, id: u32, poignee: String) -> Result<Name, Self::Error> {
+    async fn readdir(&mut self, id: u32, poignee: SftpHandle) -> Result<Name, Self::Error> {
         match self.ouverts.get_mut(&poignee) {
             Some(Ouvert::Dossier(entrees)) => entrees.take().map(|files| Name { id, files }).ok_or(StatusCode::Eof),
             _ => Err(StatusCode::Failure),
@@ -282,7 +283,7 @@ impl russh_sftp::server::Handler for ServeurDisque {
         Ok(Handle { id, handle: self.poignee(Ouvert::Fichier(fichier)) })
     }
 
-    async fn read(&mut self, id: u32, poignee: String, decalage: u64, longueur: u32) -> Result<Data, Self::Error> {
+    async fn read(&mut self, id: u32, poignee: SftpHandle, decalage: u64, longueur: u32) -> Result<Data, Self::Error> {
         use std::io::{Read, Seek, SeekFrom};
         let Some(Ouvert::Fichier(fichier)) = self.ouverts.get_mut(&poignee) else { return Err(StatusCode::Failure) };
         fichier.seek(SeekFrom::Start(decalage)).map_err(statut)?;
@@ -295,7 +296,7 @@ impl russh_sftp::server::Handler for ServeurDisque {
         Ok(Data { id, data })
     }
 
-    async fn write(&mut self, id: u32, poignee: String, decalage: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
+    async fn write(&mut self, id: u32, poignee: SftpHandle, decalage: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
         use std::io::{Seek, SeekFrom, Write};
         let Some(Ouvert::Fichier(fichier)) = self.ouverts.get_mut(&poignee) else { return Err(StatusCode::Failure) };
         fichier.seek(SeekFrom::Start(decalage)).map_err(statut)?;
@@ -303,7 +304,7 @@ impl russh_sftp::server::Handler for ServeurDisque {
         Ok(ok(id))
     }
 
-    async fn close(&mut self, id: u32, poignee: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, poignee: SftpHandle) -> Result<Status, Self::Error> {
         self.ouverts.remove(&poignee);
         Ok(ok(id))
     }

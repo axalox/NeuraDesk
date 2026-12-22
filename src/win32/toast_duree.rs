@@ -301,7 +301,7 @@ fn fermer_la_pile(hwnd: HWND) -> usize {
         let mut fermes = 0;
         for rang in 0..unsafe { boutons.Length() }.unwrap_or(0) {
             let Ok(bouton) = (unsafe { boutons.GetElement(rang) }) else { continue };
-            if unsafe { bouton.CurrentAutomationId() }.map(|id| id.to_string()).as_deref() != Ok(BOUTON_FERMER) {
+            if unsafe { bouton.CurrentAutomationId() }.map(|id| id.display().to_string()).as_deref() != Ok(BOUTON_FERMER) {
                 continue;
             }
             let invoque = unsafe { bouton.GetCurrentPattern(UIA_InvokePatternId) }

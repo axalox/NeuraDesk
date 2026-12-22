@@ -288,14 +288,14 @@ fn prints_the_real_notification_area_hierarchy() {
     let mut named: Vec<(i32, String)> = Vec::new();
     for index in 0..count {
         let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-        let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         if name.is_empty() {
             continue;
         }
         let pid = unsafe { child.CurrentProcessId() }.unwrap_or(0);
         let control_type = unsafe { child.CurrentControlType() }.map(|t| t.0).unwrap_or(0);
         let rect = unsafe { child.CurrentBoundingRectangle() }.ok();
-        let class = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
+        let class = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
         let left = rect.map(|r| r.left).unwrap_or(0);
         named.push((
             left,
@@ -353,11 +353,11 @@ fn notification_elements(
     };
     for index in 0..unsafe { children.Length() }.unwrap_or(0) {
         let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-        let class = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
+        let class = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
         if !class.starts_with("SystemTray.") {
             continue;
         }
-        let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         let Ok(rect) = (unsafe { child.CurrentBoundingRectangle() }) else { continue };
         found.push((name, rect, class));
     }
@@ -599,8 +599,8 @@ fn prints_the_hidden_notification_icons() {
     println!("{total} descendant(s) :");
     for index in 0..total {
         let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-        let class = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
-        let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let class = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
+        let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         if name.is_empty() {
             continue;
         }
@@ -1120,17 +1120,17 @@ fn prints_the_extra_uia_properties_of_notification_icons() {
         println!("\n=== {label} ===");
         for index in 0..unsafe { children.Length() }.unwrap_or(0) {
             let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-            let class = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
+            let class = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
             if !class.starts_with("SystemTray.") {
                 continue;
             }
-            let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
-            let help = unsafe { child.CurrentHelpText() }.map(|n| n.to_string()).unwrap_or_default();
+            let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
+            let help = unsafe { child.CurrentHelpText() }.map(|n| n.display().to_string()).unwrap_or_default();
             let automation_id =
-                unsafe { child.CurrentAutomationId() }.map(|n| n.to_string()).unwrap_or_default();
-            let status = unsafe { child.CurrentItemStatus() }.map(|n| n.to_string()).unwrap_or_default();
+                unsafe { child.CurrentAutomationId() }.map(|n| n.display().to_string()).unwrap_or_default();
+            let status = unsafe { child.CurrentItemStatus() }.map(|n| n.display().to_string()).unwrap_or_default();
             let framework =
-                unsafe { child.CurrentFrameworkId() }.map(|n| n.to_string()).unwrap_or_default();
+                unsafe { child.CurrentFrameworkId() }.map(|n| n.display().to_string()).unwrap_or_default();
             print!(
                 "  {:<40} aide={help:?} id={automation_id:?} etat={status:?} cadre={framework:?}",
                 name.lines().next().unwrap_or("").trim()
@@ -1139,11 +1139,11 @@ fn prints_the_extra_uia_properties_of_notification_icons() {
             // ont perdu — c'est précisément ce qu'on cherche ici.
             if let Ok(pattern) = unsafe { child.GetCurrentPattern(UIA_LegacyIAccessiblePatternId) } {
                 if let Ok(legacy) = pattern.cast::<IUIAutomationLegacyIAccessiblePattern>() {
-                    let lname = unsafe { legacy.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+                    let lname = unsafe { legacy.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
                     let ldesc =
-                        unsafe { legacy.CurrentDescription() }.map(|n| n.to_string()).unwrap_or_default();
+                        unsafe { legacy.CurrentDescription() }.map(|n| n.display().to_string()).unwrap_or_default();
                     let lvalue =
-                        unsafe { legacy.CurrentValue() }.map(|n| n.to_string()).unwrap_or_default();
+                        unsafe { legacy.CurrentValue() }.map(|n| n.display().to_string()).unwrap_or_default();
                     print!(" hérité(nom={lname:?} desc={ldesc:?} valeur={lvalue:?})");
                 }
             }
@@ -1223,12 +1223,12 @@ fn une_icone_de_notification_est_elle_invocable() {
         let mut total = 0;
         for index in 0..unsafe { children.Length() }.unwrap_or(0) {
             let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-            let class = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
+            let class = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
             if !class.starts_with("SystemTray.") {
                 continue;
             }
             total += 1;
-            let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+            let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
             // Le motif lui-même : sa présence EST la réponse, et elle évite de
             // déballer un `VARIANT` (dont le booléen est un `VARIANT_BOOL`).
             let motif = unsafe { child.GetCurrentPattern(UIA_InvokePatternId) }
@@ -1243,7 +1243,7 @@ fn une_icone_de_notification_est_elle_invocable() {
                 .ok()
                 .and_then(|p| p.cast::<IUIAutomationLegacyIAccessiblePattern>().ok())
                 .and_then(|legacy| unsafe { legacy.CurrentDefaultAction() }.ok())
-                .map(|a| a.to_string())
+                .map(|a| a.display().to_string())
                 .unwrap_or_default();
             println!(
                 "  {:<44} {:<28} invoke={:<9} defaut={defaut:?}",
@@ -1352,13 +1352,13 @@ fn pourquoi_la_zone_visible_rend_zero() {
         let mut noms: Vec<String> = Vec::new();
         for index in 0..total {
             let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
-            let c = unsafe { child.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default();
+            let c = unsafe { child.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default();
             if c.starts_with("SystemTray.") {
                 sys += 1;
                 if noms.len() < 5 {
                     noms.push(
                         unsafe { child.CurrentName() }
-                            .map(|n| n.to_string())
+                            .map(|n| n.display().to_string())
                             .unwrap_or_default()
                             .lines()
                             .next()

@@ -45,7 +45,7 @@ fn lire() -> windows::core::Result<Vec<Appareil>> {
     .join()?;
     let mut appareils = Vec::new();
     for info in infos {
-        let nom = info.Name()?.to_string();
+        let nom = info.Name()?.to_string_lossy();
         if nom.trim().is_empty() {
             continue;
         }
@@ -55,7 +55,7 @@ fn lire() -> windows::core::Result<Vec<Appareil>> {
             .and_then(|valeur| valeur.cast::<IReference<bool>>())
             .and_then(|booleen| booleen.Value())
             .unwrap_or(false);
-        appareils.push(Appareil { id: info.Id()?.to_string(), nom, connecte });
+        appareils.push(Appareil { id: info.Id()?.to_string_lossy(), nom, connecte });
     }
     Ok(appareils)
 }

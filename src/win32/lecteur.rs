@@ -480,7 +480,8 @@ mod tests {
     #[test]
     fn l_empreinte_se_lit_par_morceaux_sans_changer_de_valeur() {
         let gros = vec![7u8; (1 << 16) * 3 + 5];
-        let direct = format!("{:x}", Sha256::digest(&gros));
+        // `sha2` 0.11 n'implémente plus `LowerHex` : hexadécimal octet par octet, comme `lecteur_sync`.
+        let direct: String = Sha256::digest(&gros).iter().map(|o| format!("{o:02x}")).collect();
         assert_eq!(empreinte_de(&gros[..]).unwrap(), direct);
     }
 

@@ -640,7 +640,7 @@ fn enumerate_zone(
     for index in 0..unsafe { children.Length() }.unwrap_or(0) {
         let Ok(child) = (unsafe { children.GetElement(index) }) else { continue };
         let Some(class) = classe_d_icone(&child, classique) else { continue };
-        let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         if !keep(&name, &class, apply_exclusions) {
             continue;
         }
@@ -648,7 +648,7 @@ fn enumerate_zone(
         // L'`AutomationId` — mesuré, et c'est le discriminant le plus fin que
         // Windows expose (voir `TrayIcon::from_shell`).
         let automation_id =
-            unsafe { child.CurrentAutomationId() }.map(|id| id.to_string()).unwrap_or_default();
+            unsafe { child.CurrentAutomationId() }.map(|id| id.display().to_string()).unwrap_or_default();
         found.push(TrayIcon {
             name,
             class,
@@ -669,7 +669,7 @@ fn enumerate_zone(
 }
 
 fn current_class(element: &IUIAutomationElement) -> String {
-    unsafe { element.CurrentClassName() }.map(|c| c.to_string()).unwrap_or_default()
+    unsafe { element.CurrentClassName() }.map(|c| c.display().to_string()).unwrap_or_default()
 }
 
 /// **L'ARTWORK DU SYSTÈME, PRIS À WINDOWS LUI-MÊME.**
@@ -2388,7 +2388,7 @@ fn ouvrir_le_panneau_masque() -> Result<(), String> {
         if !current_class(&child).starts_with(TRAY_CLASS_PREFIX) {
             continue;
         }
-        let nom = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let nom = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         if !nom.starts_with(nom_bouton) {
             vu.push(nom.lines().next().unwrap_or("").trim().to_string());
             continue;
@@ -2911,7 +2911,7 @@ fn element_de_l_icone(icon: &TrayIcon) -> Result<(IUIAutomationElement, i32, REC
         if classe_d_icone(&child, classique).is_none() {
             continue;
         }
-        let name = unsafe { child.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
+        let name = unsafe { child.CurrentName() }.map(|n| n.display().to_string()).unwrap_or_default();
         let Ok(rect) = (unsafe { child.CurrentBoundingRectangle() }) else { continue };
         observed.push((name, rect));
         indices.push(index);
