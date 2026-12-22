@@ -151,6 +151,20 @@ essayé par l'utilisateur avant le suivant.
 
 ---
 
+### Lot 3 — Capture défilante (source « Défilante » de l'applet Capture d'écran)
+
+- **Principe** : on choisit une zone (le sélecteur de l'enregistreur, réutilisé), puis on fait défiler la page **à la main** ;
+  un fil photographie la zone toutes les ~100 ms et recolle (`win32::capture_defilante`, recollage pur dans
+  `win32::defilement_assemblage`, 11 tests au pixel près). **Aucune entrée simulée** : le défilement automatique serait un lot à part.
+- **Recollage** : empreinte (FNV) par ligne, décalage `dy` qui explique le plus de lignes *non uniformes* (un fond uni ne vote pas),
+  en-tête et pied fixes (`sticky`) écartés du vote, gardés une seule fois ; défilement dans les deux sens ; photo sans raccord sûr = « perdue », ignorée.
+- **Barre de contrôle** : petite fenêtre GDI sans focus (`WS_EX_NOACTIVATE`), *Terminer* / *Annuler*, posée hors de la zone si possible,
+  **toujours** `WDA_EXCLUDEFROMCAPTURE` — jamais dans l'image.
+- **Limites dites** : 40 Mpx et 32 000 lignes max (toile Chromium) ; au plafond la capture se termine seule et livre ce qu'elle a.
+  Au-delà de 6 Mo l'image part à l'éditeur comme fichier publié (`cef_data::publier`) et non en `data:` URI.
+- **Vérification sans entrée** : `NEURADESK_DEBUG_DEFILANTE=<png>` ouvre une fenêtre à nous qui se repeint avec un décalage croissant, lance la vraie
+  capture dessus, la termine, écrit le PNG recollé.
+
 ## Risques et pièges connus
 - **Le canal (lot 0)** : tout le reste en dépend — d'où son rang.
 - **Clavier dans une fenêtre CEF hors écran** : le relais existe (`dispatch_input`, correctif AltGr),

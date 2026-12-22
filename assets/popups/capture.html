@@ -410,6 +410,7 @@
   const SOURCES = [
     ["ecran", "Écran", "monitor"],
     ["zone", "Zone", "selection"],
+    ["defilante", "Défilante", "selection"],
     ["webcam", "Webcam", "webcam"],
   ];
 
@@ -448,6 +449,9 @@
       s.appendChild(el("p", "note", state.garderInterface
         ? "Le sélecteur s'ouvre sur l'écran figé, interface comprise : glissez le rectangle à garder."
         : "Le sélecteur s'ouvre sur l'écran figé : glissez le rectangle à garder."));
+    }
+    if (c.source === "defilante") {
+      s.appendChild(el("p", "note", "Choisissez la zone, puis faites défiler la page À LA MAIN : NeuraDesk recolle les images en une seule, longue. Cliquez sur « Terminer » dans la petite barre."));
     }
     return s;
   }

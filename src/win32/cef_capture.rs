@@ -153,16 +153,19 @@ const REGLAGE_EPINGLE: &str = "capture_applet_premier_plan";
 pub enum Source {
     Ecran,
     Zone,
+    /// **LA CAPTURE DÉFILANTE** (`win32::capture_defilante`) : une zone, puis on fait défiler la page à la main.
+    Defilante,
     Webcam,
 }
 
 impl Source {
-    const TOUTES: [Source; 3] = [Source::Ecran, Source::Zone, Source::Webcam];
+    const TOUTES: [Source; 4] = [Source::Ecran, Source::Zone, Source::Defilante, Source::Webcam];
 
     pub fn nom(self) -> &'static str {
         match self {
             Source::Ecran => "ecran",
             Source::Zone => "zone",
+            Source::Defilante => "defilante",
             Source::Webcam => "webcam",
         }
     }
@@ -303,6 +306,8 @@ pub enum Demande {
     /// « bureau virtuel entier » implicite.
     Ecran([i32; 4]),
     Zone,
+    /// Une zone choisie, puis recollée pendant que la page défile (`win32::capture_defilante`).
+    Defilante,
 }
 
 // ---------------------------------------------------------------------------
@@ -834,6 +839,9 @@ fn capturer() {
         Source::Zone => {
             DEMANDES.with(|d| d.borrow_mut().push(Demande::Zone));
         }
+        Source::Defilante => {
+            DEMANDES.with(|d| d.borrow_mut().push(Demande::Defilante));
+        }
         Source::Webcam => {
             if !GST.with(Cell::get) {
                 poser_l_erreur(Some("GStreamer n'est pas installé : la webcam en dépend.".to_string()));
@@ -1246,7 +1254,7 @@ mod tests {
         // ⭐ La demande PORTE le rectangle : plus de « bureau virtuel entier ».
         match Demande::Ecran([-1920, 0, 1920, 1080]) {
             Demande::Ecran([x, y, l, h]) => assert_eq!((x, y, l, h), (-1920, 0, 1920, 1080)),
-            Demande::Zone => panic!("mauvaise demande"),
+            Demande::Zone | Demande::Defilante => panic!("mauvaise demande"),
         }
         assert!(PAGE.contains("detailEcran") && PAGE.contains("state.ecrans"), "la page ne propose aucun écran");
         assert!(PAGE.contains("choisir(\"ecran\""), "aucune ligne n'envoie le choix d'écran");

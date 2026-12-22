@@ -670,6 +670,123 @@ pub(crate) fn copier_ecran(surface: &Surface, x: i32, y: i32, largeur: i32, haut
     }
 }
 
+// ---------------------------------------------------------------------------
+// LA FENÊTRE QUE L'UTILISATEUR VOIT AU-DESSUS, AVANT LA CAPTURE
+// ---------------------------------------------------------------------------
+//
+// ⛔ **DÉFAUT SIGNALÉ (2026-12-22)** : « au clic gauche, la fenêtre de Claude Code repasse devant mon navigateur ».
+// Cause : le panneau de l'applet prend le premier plan ; au clic gauche on le CACHE avant le gel, et Windows
+// réactive alors la dernière fenêtre ACTIVE (là où l'utilisateur tapait), qui monte au-dessus de ce qu'il regardait.
+//
+// ⛔ **PREMIÈRE CORRECTION FAUSSE** : retenir la dernière fenêtre active remettait justement Claude Code devant.
+// On retient la fenêtre la plus HAUTE DANS L'ORDRE Z (ce qui se voit), relevée juste avant le masquage, et on la
+// remet devant après.
+
+thread_local! {
+    static FENETRE_VISIBLE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    /// Une relève a déjà été faite pour CETTE capture : les suivantes ne doivent pas l'écraser.
+    static RELEVE_FAITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Vrai pour une fenêtre à ne jamais rétablir : les nôtres, le bureau, la barre des tâches, les fenêtres sans titre
+/// ou d'outil, masquées (bureaux virtuels) ou possédées.
+fn fenetre_a_ignorer(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE,
+        GW_OWNER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
+            return true;
+        }
+        if GetWindow(hwnd, GW_OWNER).is_ok_and(|p| !p.0.is_null()) {
+            return true;
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
+            return true;
+        }
+        let mut masquee = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut masquee as *mut u32 as *mut c_void, 4);
+        if masquee != 0 {
+            return true;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return true;
+        }
+        let mut nom = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut nom) as usize;
+        let classe = String::from_utf16_lossy(&nom[..n.min(64)]);
+        classe.starts_with("Shell_") || classe == "Progman" || classe == "WorkerW" || classe.starts_with("NeuraDesk")
+    }
+}
+
+/// À appeler JUSTE AVANT de masquer nos panneaux : retient la fenêtre la plus haute dans l'ordre Z qui n'est pas à nous.
+pub fn retenir_la_fenetre_visible() {
+    use windows::Win32::UI::WindowsAndMessaging::{GetTopWindow, GetWindow, GW_HWNDNEXT};
+    let mut courante = unsafe { GetTopWindow(None) }.unwrap_or_default();
+    let mut gardee = 0isize;
+    for _ in 0..2000 {
+        if courante.0.is_null() {
+            break;
+        }
+        if !fenetre_a_ignorer(courante) {
+            gardee = courante.0 as isize;
+            break;
+        }
+        courante = unsafe { GetWindow(courante, GW_HWNDNEXT) }.unwrap_or_default();
+    }
+    crate::diag!("[capture] fenetre visible retenue : {gardee:#x}");
+    FENETRE_VISIBLE.with(|d| d.set(gardee));
+    RELEVE_FAITE.with(|r| r.set(true));
+}
+
+/// Relève la fenêtre visible SEULEMENT si la demande n'a pas déjà eu sa relève (prise AVANT que l'applet ne se cache).
+pub fn retenir_si_besoin() {
+    if !RELEVE_FAITE.with(|r| r.get()) {
+        retenir_la_fenetre_visible();
+    }
+}
+
+/// La capture est lancée : la prochaine demande refera sa propre relève.
+pub fn oublier_la_releve() {
+    RELEVE_FAITE.with(|r| r.set(false));
+}
+
+/// Remet devant la fenêtre retenue, si elle existe encore, est visible, non réduite, et n'est pas déjà active.
+pub fn rendre_le_premier_plan() {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow};
+    let retenue = HWND(FENETRE_VISIBLE.with(|d| d.get()) as *mut c_void);
+    if retenue.0.is_null() {
+        return;
+    }
+    unsafe {
+        if !IsWindow(Some(retenue)).as_bool() || !IsWindowVisible(retenue).as_bool() || IsIconic(retenue).as_bool() {
+            return;
+        }
+        if GetForegroundWindow() == retenue {
+            return;
+        }
+        let ok = SetForegroundWindow(retenue).as_bool();
+        crate::diag!("[capture] premier plan rendu a la fenetre {:?} : {ok}", retenue.0);
+    }
+}
+
+/// La même copie que `copier_ecran`, SANS la sonde de diagnostic : la capture défilante la
+/// répète dix fois par seconde (`win32::capture_defilante`), le journal en serait noyé.
+/// `DwmFlush` reste : sans lui on lirait la composition PRÉCÉDENTE, donc un défilement en retard d'une image.
+pub(crate) fn copier_ecran_silencieux(surface: &Surface, x: i32, y: i32, largeur: i32, hauteur: i32) -> bool {
+    unsafe {
+        let _ = DwmFlush();
+        let ecran = GetDC(None);
+        let copie = BitBlt(surface.dc, 0, 0, largeur, hauteur, Some(ecran), x, y, SRCCOPY | CAPTUREBLT);
+        ReleaseDC(None, ecran);
+        copie.is_ok()
+    }
+}
+
 fn assombrir(clair: &[u8], sombre: &mut [u8]) {
     for (s, c) in sombre.iter_mut().zip(clair) {
         *s = ((*c as u32 * ASSOMBRISSEMENT + 127) / 255) as u8;

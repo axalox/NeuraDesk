@@ -5066,3 +5066,5 @@ Autocollant : modèle de détourage	Sticker: cut-out model
 Précis (170 Mo)	Precise (170 MB)
 Rapide (5 Mo)	Fast (5 MB)
 Précis (IS-Net) garde les détails fins — feuilles, poils, fils — mais pèse 170 Mo, téléchargés au premier usage. Rapide (U²-Net-p) ne pèse que 5 Mo et coupe plus. Le moteur d'exécution (onnxruntime, 69 Mo) est commun.	Precise (IS-Net) keeps fine details — leaves, fur, threads — but weighs 170 MB, downloaded on first use. Fast (U²-Net-p) is only 5 MB and cuts more. The runtime (onnxruntime, 69 MB) is shared.
+Défilante	Scrolling
+Choisissez la zone, puis faites défiler la page À LA MAIN : NeuraDesk recolle les images en une seule, longue. Cliquez sur « Terminer » dans la petite barre.	Pick the area, then scroll the page BY HAND: NeuraDesk stitches the shots into one long image. Click “Finish” in the small bar when done.

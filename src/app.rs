@@ -12044,7 +12044,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 // ⚠️ **UN PANNEAU ÉPINGLÉ RESTE DANS L'IMAGE, ET C'EST DÉCIDÉ** :
                 // `cef_popup::hide_if_visible` sort immédiatement quand la punaise
                 // est posée. Aucun des deux gestes ne défait un épinglage.
+                // ⛔ AVANT le masquage : après, Windows a déjà réactivé la mauvaise fenêtre.
+                crate::win32::capture_ecran::retenir_si_besoin();
                 hide_overlay_windows();
+                // ⛔ APRÈS le masquage : c'est lui qui laisse Windows réactiver une autre fenêtre que celle qu'on regardait.
+                crate::win32::capture_ecran::rendre_le_premier_plan();
                 phase_capture = Some(PhaseCapture::Attente {
                     debut: Instant::now(),
                     // Le fondu des surfaces qu'on vient d'éteindre est le PLANCHER
@@ -14137,6 +14141,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // elle (les barres s'effacent d'abord, voir `PhaseCapture`). La fenêtre
             // revient quand la sélection est finie — validée OU annulée.
             if crate::win32::cef_enregistrer::prendre_la_demande_de_zone() && phase_capture.is_none() {
+                crate::win32::capture_defilante::oublier_l_attente();
                 crate::win32::capture_ecran::demander_une_zone_a_filmer();
                 // Ouverte au clic DROIT : la phase du clic droit de la capture
                 // d'écran, qui ne masque rien avant le gel.
@@ -14206,14 +14211,26 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // MODES** : c'est l'outil, pas l'interface — la figer dans la
                     // photo (surtout au clic droit, qui garde le reste) serait une
                     // tache au centre de l'image.
+                    // ⛔ **LA RELÈVE AVANT LE MASQUAGE** : dès que l'applet se cache, Windows réactive la dernière fenêtre
+                    // ACTIVE (Claude Code, un terminal) qui monte au sommet de l'ordre Z — la relever après, c'est la
+                    // retenir, elle, au lieu de la page qu'on regardait.
+                    crate::win32::capture_ecran::retenir_la_fenetre_visible();
                     crate::win32::cef_capture::hide_if_visible();
+                    crate::win32::capture_ecran::rendre_le_premier_plan();
                     // Écran et Zone passent par la MÊME phase que le clic de
                     // l'applet avant ce panneau : les barres et les panneaux
                     // s'effacent d'abord, l'écran gèle ensuite. Seule la fin
                     // diffère — `demander_un_ecran` fait ranger l'écran choisi
                     // sans ouvrir de sélecteur.
-                    if let crate::win32::cef_capture::Demande::Ecran(zone) = demande {
-                        crate::win32::capture_ecran::demander_un_ecran(zone);
+                    crate::win32::capture_defilante::oublier_l_attente();
+                    match demande {
+                        crate::win32::cef_capture::Demande::Ecran(zone) => crate::win32::capture_ecran::demander_un_ecran(zone),
+                        // Le sélecteur de zone de l'enregistreur, mais le résultat part à la capture défilante.
+                        crate::win32::cef_capture::Demande::Defilante => {
+                            crate::win32::capture_ecran::demander_une_zone_a_filmer();
+                            crate::win32::capture_defilante::attendre_une_zone();
+                        }
+                        crate::win32::cef_capture::Demande::Zone => {}
                     }
                     // ⚠️ **LE MODE DE LA FENÊTRE DÉCIDE DE L'ATTENTE** : ouverte
                     // au clic droit, elle garde l'interface (voir
@@ -14521,9 +14538,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     crate::win32::texte_capture::lancer(&png);
                 }
                 // La zone choisie pour l'applet « Enregistrer » : x, y, largeur, hauteur.
+                Some(crate::win32::capture_ecran::Resultat::Zone { zone }) if crate::win32::capture_defilante::prendre_l_attente() => {
+                    crate::win32::capture_defilante::demarrer(zone);
+                }
                 Some(crate::win32::capture_ecran::Resultat::Zone { zone }) => {
                     crate::win32::cef_enregistrer::poser_la_zone([zone.left, zone.top, zone.right - zone.left, zone.bottom - zone.top]);
                 }
+                None => {}
+            }
+            // La capture défilante : la barre se rafraîchit, et l'image finie arrive comme toute capture.
+            crate::win32::capture_defilante::essai_pas();
+            match crate::win32::capture_defilante::avancer() {
+                Some(Ok((png, zone))) => {
+                    // Levier de test : le PNG recollé est aussi écrit sur disque (jamais en usage normal).
+                    if let Some(chemin) = crate::win32::capture_defilante::chemin_de_l_essai() {
+                        let _ = std::fs::write(&chemin, &png);
+                    }
+                    livrer_la_capture(png, zone, editeur_popup_rect, &gfx)
+                }
+                Some(Err(message)) => crate::diag!("[defilante] echec : {message}"),
                 None => {}
             }
             if let Some(png) = crate::win32::cef_capture::prendre_resultat_a_annoter() {
@@ -24371,7 +24404,12 @@ fn geler_et_ouvrir_la_selection(
     barres_a_reposer: bool,
     masquer_apres_gel: bool,
 ) {
+    if !masquer_apres_gel {
+        // Les barres qu'on vient de cacher ont pu, elles aussi, rendre l'activation à une autre fenêtre.
+        crate::win32::capture_ecran::rendre_le_premier_plan();
+    }
     crate::win32::capture_ecran::lancer();
+    crate::win32::capture_ecran::oublier_la_releve();
     if masquer_apres_gel {
         hide_overlay_windows();
     }

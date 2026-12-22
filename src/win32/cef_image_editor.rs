@@ -282,8 +282,46 @@ fn script_service() -> String {
 
 /// Pousse une image encodée (`mime`) dans la page — en NOUVEAU CALQUE si
 /// `comme_calque` et qu'une image est déjà ouverte, sinon à la place de l'image.
+/// Au-delà, l'image ne voyage plus en `data:` URI (une chaîne de 40 Mo dans un `ExecuteJavaScript`) : elle est publiée
+/// comme FICHIER (`cef_data::publier`), que la page lit par `fetch(url)` — comme la visionneuse et l'ASCII art.
+/// Une capture défilante (`win32::capture_defilante`) dépasse facilement ce seuil.
+const SEUIL_DATA_URI: usize = 6 * 1024 * 1024;
+
+thread_local! {
+    /// Le dernier fichier publié par `charger_octets` : retiré à la charge suivante.
+    static GRANDE_IMAGE: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
+}
+
+/// L'adresse que la page peut lire : un `data:` URI pour une image modeste, un fichier publié sinon.
+fn adresse_de_l_image(octets: &[u8], mime: &str) -> String {
+    if octets.len() > SEUIL_DATA_URI {
+        static NUMERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NUMERO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let chemin = std::env::temp_dir().join(format!("neuradesk_editeur_{}_{n}.img", std::process::id()));
+        if std::fs::write(&chemin, octets).is_ok() {
+            let mime: &'static str = match mime {
+                "image/png" => "image/png",
+                "image/jpeg" => "image/jpeg",
+                "image/webp" => "image/webp",
+                "image/bmp" => "image/bmp",
+                "image/gif" => "image/gif",
+                _ => "application/octet-stream",
+            };
+            let url = crate::win32::cef_data::publier(&chemin, mime);
+            GRANDE_IMAGE.with(|g| {
+                if let Some(ancien) = g.borrow_mut().replace(chemin) {
+                    let _ = std::fs::remove_file(ancien);
+                }
+            });
+            return url;
+        }
+        crate::diag!("[editeur] fichier temporaire impossible : repli sur data: URI ({} octets)", octets.len());
+    }
+    format!("data:{mime};base64,{}", BASE64.encode(octets))
+}
+
 fn charger_octets(octets: &[u8], mime: &str, nom: &str, comme_calque: bool) {
-    let uri = format!("data:{mime};base64,{}", BASE64.encode(octets));
+    let uri = adresse_de_l_image(octets, mime);
     executer_quand_prete(format!("window.editeurCharger({}, {}, {comme_calque})", json!(uri), json!(nom)));
 }
 
