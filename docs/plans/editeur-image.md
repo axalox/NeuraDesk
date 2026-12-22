@@ -120,6 +120,25 @@ Chaque lot est livrable seul, testé, et essayé par l'utilisateur avant le suiv
 
 ---
 
+## Idées d'OddSnap (2026-12-22) — masquage, autocollants, capture défilante
+
+Dépôt de référence : `jasperdevs/odd-snap` (GPL-3.0, C#) — rien n'en est copié. Trois lots, chacun
+essayé par l'utilisateur avant le suivant.
+
+### Lot 1 — Masquage automatique des informations privées (bouton « Masquer »)
+- `win32::ocr_mots` : OCR de Windows **avec la boîte de chaque mot** ; l'image est découpée en tuiles qui
+  se recouvrent de 400 px (`OcrEngine::MaxImageDimension()` = 2600 px par côté, une capture 4K dépasse).
+- `win32::donnees_privees` (pur, testé) : détection **par ligne recollée** — e-mail, téléphone (FR et
+  international), IBAN (mod 97), carte (Luhn), n° de sécurité sociale, clés (`sk-`, `ghp_`, `AKIA`, `xox…`,
+  `AIza…`, JWT) et mots de l'utilisateur (Réglages › Captures d'écran et éditeur, `masquage_mots.txt`).
+- La page pose les zones en **rectangles pleins noirs** (une seule entrée d'historique, annulables) sur le
+  calque actif ; ⚠️ les autres calques gardent leurs pixels (le message le dit).
+- Vérification sans clic : `NEURADESK_DEBUG_EDITEUR_MASQUER=1` (avec `_FICHIER` et `_ENREGISTRER`),
+  script `C:\ndwork\scripts\test_masquage.ps1`.
+- ⛔ L'OCR se trompe : un « 0 » lu « O » échappe au repérage. L'outil aide, il ne garantit pas.
+
+---
+
 ## Risques et pièges connus
 - **Le canal (lot 0)** : tout le reste en dépend — d'où son rang.
 - **Clavier dans une fenêtre CEF hors écran** : le relais existe (`dispatch_input`, correctif AltGr),

@@ -262,7 +262,9 @@ pub mod narrateur;
 pub mod loupe_windows;
 /// Le clavier visuel de Windows (applet « Clavier visuel »).
 pub mod clavier_visuel;
+pub mod donnees_privees;
 pub mod ocr;
+pub mod ocr_mots;
 pub mod texte_capture;
 pub mod outils_applets;
 pub mod portables;

@@ -380,23 +380,18 @@ fn lancer_windows(page: &Path) -> Result<Travail, String> {
     Ok(Travail::Windows { canal })
 }
 
-/// La chaîne WinRT complète. **Elle s'écrit comme du Rust synchrone parce qu'on
-/// est sur un fil MTA** — les `.join()` y sont légitimes (voir `lancer_windows`).
-fn reconnaitre_avec_windows(page: &Path) -> Result<String, String> {
-    use windows::Globalization::Language;
+/// Décode des octets d'image (PNG, JPEG…) en bitmap WinRT — **sur un fil MTA**
+/// (voir `lancer_windows`). Partagé avec `ocr_mots`.
+pub(crate) fn bitmap_depuis_octets(octets: &[u8]) -> Result<windows::Graphics::Imaging::SoftwareBitmap, String> {
     use windows::Graphics::Imaging::BitmapDecoder;
-    use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
-    use windows::core::HSTRING;
-
-    let octets = std::fs::read(page).map_err(|erreur| format!("{} est illisible : {erreur}", page.display()))?;
 
     // ⚠️ **ON PASSE PAR UN FLUX EN MÉMOIRE, PAS PAR UN FICHIER** : la page est
     // déjà lue, et `BitmapDecoder` sait lire un flux aussi bien qu'un fichier —
     // sans avoir à ouvrir un `StorageFile`, donc sans permission supplémentaire.
     let flux = InMemoryRandomAccessStream::new().map_err(|e| format!("flux en mémoire impossible : {e}"))?;
     let ecrivain = DataWriter::CreateDataWriter(&flux).map_err(|e| format!("écrivain impossible : {e}"))?;
-    ecrivain.WriteBytes(&octets).map_err(|e| format!("écriture impossible : {e}"))?;
+    ecrivain.WriteBytes(octets).map_err(|e| format!("écriture impossible : {e}"))?;
     ecrivain.StoreAsync().and_then(|op| op.join()).map_err(|e| format!("écriture impossible : {e}"))?;
     ecrivain.FlushAsync().and_then(|op| op.join()).map_err(|e| format!("écriture impossible : {e}"))?;
     let _ = ecrivain.DetachStream();
@@ -405,23 +400,37 @@ fn reconnaitre_avec_windows(page: &Path) -> Result<String, String> {
     let decodeur = BitmapDecoder::CreateAsync(&flux)
         .and_then(|op| op.join())
         .map_err(|e| format!("image non décodable : {e}"))?;
-    let bitmap = decodeur
+    decodeur
         .GetSoftwareBitmapAsync()
         .and_then(|op| op.join())
-        .map_err(|e| format!("bitmap non lisible : {e}"))?;
+        .map_err(|e| format!("bitmap non lisible : {e}"))
+}
 
-    // ⭐ **LA LANGUE, ET LE REPLI.** `fr-FR` est le paquet mesuré sur cette
-    // machine ; s'il manque (autre machine), on retombe sur la langue de
-    // l'utilisateur — et si ça échoue AUSSI, on le DIT, avec quoi faire.
+/// Le moteur OCR de Windows. ⭐ **LA LANGUE, ET LE REPLI.** `fr-FR` est le paquet
+/// mesuré sur cette machine ; s'il manque (autre machine), on retombe sur la
+/// langue de l'utilisateur — et si ça échoue AUSSI, on le DIT, avec quoi faire.
+pub(crate) fn moteur_windows() -> Result<windows::Media::Ocr::OcrEngine, String> {
+    use windows::Globalization::Language;
+    use windows::Media::Ocr::OcrEngine;
+    use windows::core::HSTRING;
+
     let langue = Language::CreateLanguage(&HSTRING::from(LANGUE_WINDOWS)).ok();
-    let moteur = langue
+    langue
         .and_then(|langue| OcrEngine::TryCreateFromLanguage(&langue).ok())
         .or_else(|| OcrEngine::TryCreateFromUserProfileLanguages().ok())
         .ok_or_else(|| {
             format!(
                 "Aucun moteur OCR n'est disponible pour « {LANGUE_WINDOWS} ». Ajoutez la langue dans Paramètres › Heure et langue › Langue et région."
             )
-        })?;
+        })
+}
+
+/// La chaîne WinRT complète. **Elle s'écrit comme du Rust synchrone parce qu'on
+/// est sur un fil MTA** — les `.join()` y sont légitimes (voir `lancer_windows`).
+fn reconnaitre_avec_windows(page: &Path) -> Result<String, String> {
+    let octets = std::fs::read(page).map_err(|erreur| format!("{} est illisible : {erreur}", page.display()))?;
+    let bitmap = bitmap_depuis_octets(&octets)?;
+    let moteur = moteur_windows()?;
 
     let resultat = moteur
         .RecognizeAsync(&bitmap)

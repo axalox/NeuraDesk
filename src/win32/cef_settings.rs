@@ -1357,6 +1357,9 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::ui::debit::set_affiche(*v == "1");
                 config::save_debit_affiche(*v == "1");
             }
+            // Les mots que le masquage automatique de l'éditeur d'image noircit en plus (voir `config::masquage_mots`).
+            ["masquage-auto", v] => config::save_masquage_auto(*v == "1"),
+            ["masquage-mots", encoded] => config::save_masquage_mots(&crate::win32::cef_app::percent_decode(encoded)),
             ["widgets-scripts", v] => {
                 crate::win32::widgets_scripts::set_actif(*v == "1");
                 config::save_widgets_scripts(*v == "1");
@@ -5992,6 +5995,8 @@ fn push_state(refs: &mut SettingsRefs) {
         // clé de plus ne compile pas (« recursion limit reached »).
         // Les widgets scriptés (voir `win32::widgets_scripts`) — ⛔ ajoutée ICI : le `json!` plus haut est à la limite.
         objet.insert("widgetsScripts".into(), json!(crate::win32::widgets_scripts::actif()));
+        objet.insert("masquageMots".into(), json!(config::load_masquage_mots()));
+        objet.insert("masquageAuto".into(), json!(config::load_masquage_auto()));
         objet.insert("hoverSwayPercent".into(), json!((crate::ui::dock::hover_sway() * 100.0).round() as i32));
         // Les réglages de l'applet Batterie : seuil, période, et la liste des appareils (calculée
         // à chaque envoi — voir `batterie_reglages::etat_json`).

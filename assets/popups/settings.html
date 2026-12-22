@@ -5033,6 +5033,22 @@
             "Par zone : la molette passe d'une zone à l'autre (Pivoter, Taille, Recadrage, Couleurs et effets) — le panneau s'arrête aussi sur une zone au glissement de la barre. Normalement : défilement libre.",
           ]),
         );
+        checkboxRow(box, state.masquageAuto === true, "Masquer automatiquement les informations privées à l'ouverture d'une capture dans l'éditeur", (checked) => go("masquage-auto", checked ? "1" : "0"));
+        // LE MASQUAGE AUTOMATIQUE (bouton « Masquer » de l'éditeur) : e-mails, téléphones, IBAN, cartes, clés… sont
+        // repérés d'office ; ces mots-ci s'y ajoutent (voir `win32::donnees_privees`).
+        box.appendChild(el("div", { class: "label" }, ["Mots à masquer en plus (séparés par des virgules)"]));
+        const motsAMasquer = el("input", { type: "text", class: "zone-name", autocomplete: "off", spellcheck: "false", placeholder: "Dupont, rue des Lilas, Projet Atlas" });
+        motsAMasquer.value = state.masquageMots || "";
+        motsAMasquer.style.maxWidth = "none";
+        motsAMasquer.style.width = "100%";
+        motsAMasquer.style.boxSizing = "border-box";
+        motsAMasquer.addEventListener("change", () => go("masquage-mots", motsAMasquer.value.trim()));
+        box.appendChild(motsAMasquer);
+        box.appendChild(
+          el("p", { class: "hint" }, [
+            "Le bouton « Masquer » de l'éditeur noircit d'office les adresses e-mail, numéros de téléphone, IBAN, cartes bancaires, numéros de sécurité sociale et clés d'accès, plus les mots ci-dessus. La lecture du texte n'est pas infaillible : vérifiez l'image avant de la partager.",
+          ]),
+        );
         const envoi = state.envoi;
         if (!envoi) return;
         box.appendChild(

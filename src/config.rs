@@ -2690,6 +2690,40 @@ pub fn save_widgets_scripts(actif: bool) {
     write_config("widgets_scripts.txt", u8::from(actif).to_string());
 }
 
+/// Les mots que l'éditeur d'image noircit en plus des informations repérées d'office (voir
+/// `win32::donnees_privees`) : un nom, une adresse, un projet. Saisis séparés par des virgules ou des
+/// retours à la ligne ; rendus tels quels pour la page, découpés par `masquage_mots`.
+pub fn load_masquage_mots() -> String {
+    // ⚠️ Un fichier édité à la main peut porter une BOM UTF-8 : elle resterait collée au premier mot.
+    let texte = config_path("masquage_mots.txt").and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+    texte.trim_start_matches('\u{feff}').trim().to_string()
+}
+
+/// Masquer d'office les informations privées dès qu'une CAPTURE s'ouvre dans l'éditeur (voir
+/// `cef_image_editor::ouvrir_capture`) — désactivé par défaut : l'OCR prend quelques secondes.
+pub fn load_masquage_auto() -> bool {
+    read_config_floats("masquage_auto.txt").and_then(|v| v.first().copied()).is_some_and(|v| v == 1.0)
+}
+
+pub fn save_masquage_auto(actif: bool) {
+    write_config("masquage_auto.txt", u8::from(actif).to_string());
+}
+
+pub fn save_masquage_mots(texte: &str) {
+    write_config("masquage_mots.txt", texte.trim().to_string());
+}
+
+/// La liste découpée de `load_masquage_mots`, sans doublons de casse.
+pub fn masquage_mots() -> Vec<String> {
+    let mut mots: Vec<String> = Vec::new();
+    for mot in load_masquage_mots().split([',', ';', '\n']).map(str::trim).filter(|m| !m.is_empty()) {
+        if !mots.iter().any(|m| m.eq_ignore_ascii_case(mot)) {
+            mots.push(mot.to_string());
+        }
+    }
+    mots
+}
+
 pub fn save_verrous(r: crate::ui::verrous::Reglages) {
     let [[a, b, c], [d, e, f]] = r.couleurs;
     write_config("verrous.txt", format!("{},{a},{b},{c},{d},{e},{f}", u8::from(r.affiche)));

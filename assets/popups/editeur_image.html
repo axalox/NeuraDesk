@@ -300,6 +300,9 @@
         <button id="b-texte-copilot" title="Reconnaître le texte avec Copilot (le moteur de Windows)" disabled>Avec Copilot</button>
       </div>
     </span>
+    <!-- ⭐ MASQUER (idée d'OddSnap) : l'OCR de Windows repère e-mails, téléphones, IBAN, cartes, clés et les mots des
+         Réglages ; chaque zone devient un rectangle noir PLEIN, modifiable et annulable (voir editeurMasquer). -->
+    <button id="b-masquer" title="Noircir automatiquement les informations privées (e-mails, téléphones, IBAN, cartes, clés, et les mots des Réglages)" disabled>Masquer</button>
     <span class="deroulant">
       <button class="ouvre-menu" title="Enregistrer l'image dans un fichier" disabled>Enregistrer ▾</button>
       <div class="menu" hidden>
@@ -1622,6 +1625,28 @@
   $("b-coller").addEventListener("click", () => go("coller"));
   $("b-copier").addEventListener("click", copier);
   // Le nom envoyé est celui de `ocr::Moteur::nom` — jamais le libellé.
+  $("b-masquer").addEventListener("click", () => envoyer("png", "masquer"));
+  // Les zones repérées par Rust : UNE SEULE entrée d'historique, en rectangles pleins noirs sur le calque actif.
+  // ⚠️ Les autres calques gardent leurs pixels — un fichier à calques (XCF/PSD) les contient toujours.
+  window.editeurMasquer = (zones, auto = false, essais = 0) => {
+    // En automatique l'image peut ne pas être encore décodée : on réessaie un peu.
+    if (!chargee) {
+      if (essais < 20) setTimeout(() => window.editeurMasquer(zones, auto, essais + 1), 250);
+      return;
+    }
+    if (!zones.length) {
+      if (auto) { window.editeurMessage(""); return; }
+      window.editeurMessage("Aucune information privée repérée — vérifiez quand même l'image");
+      return;
+    }
+    const noirs = zones.map(([x, y, l, h]) => ({
+      type: "pave", points: [{ x, y }, { x: x + l, y: y + h }], couleur: "#000000", niveau: 0,
+    }));
+    changer([...objets(), ...noirs]);
+    go("annote", objets().length);
+    const reste = calques.length > 1 ? " Les autres calques gardent le texte : aplatissez avant d'enregistrer en XCF/PSD." : "";
+    window.editeurMessage(zones.length + " zone(s) masquée(s) — vérifiez avant de partager." + reste, 6000);
+  };
   $("b-texte-naps2").addEventListener("click", () => envoyer("png", "texte", "tesseract"));
   $("b-texte-copilot").addEventListener("click", () => envoyer("png", "texte", "windows"));
   $("b-png").addEventListener("click", () => window.editeurEnregistrer("png"));
@@ -1873,6 +1898,9 @@
   // fichier enregistré doit être identique au pixel près. Mode 2 : la même
   // suite puis un quart de tour, un recadrage et une réduction, pour voir les
   // annotations suivre. UNE seule navigation à la fin (deux se télescopent).
+  // `NEURADESK_DEBUG_EDITEUR_MASQUER` : le geste du bouton « Masquer », sans clic.
+  window.editeurDebugMasquer = () => envoyer("png", "masquer");
+
   window.editeurDebugGeometrie = (mode) => {
     const L = largeur, H = hauteur;
     const etapes = [];

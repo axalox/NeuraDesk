@@ -42,6 +42,7 @@ use crate::win32::document_image;
 use crate::win32::envoi_image;
 use crate::win32::epingle;
 use crate::win32::file_dialog;
+use crate::win32::ocr_mots;
 
 thread_local! {
     static SLOT: PopupSlot = const { PopupSlot::new() };
@@ -70,6 +71,12 @@ thread_local! {
     /// cache du réglage, relu du disque à la première demande (voir
     /// `defilement_par_section`).
     static DEFILEMENT: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Le repérage des informations privées en cours (voir `handle_masquer`) — UN à la fois.
+    static MASQUAGE: RefCell<Option<ocr_mots::Reperage>> = const { RefCell::new(None) };
+    /// **LEVIER DE VÉRIFICATION** (`NEURADESK_DEBUG_EDITEUR_MASQUER`) : enregistrer dès que le masquage a posé ses zones.
+    /// Le repérage en cours vient du réglage automatique (et non du bouton) : pas de message s'il ne trouve rien.
+    static MASQUAGE_AUTO: Cell<bool> = const { Cell::new(false) };
+    static MASQUER_PUIS_ENREGISTRER: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Un lien copié reste affiché plus longtemps qu'une confirmation : il se lit.
@@ -161,6 +168,14 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice) {
 /// qui REMPLACE l'image ouverte. Voir `win32::capture_ecran`.
 pub fn ouvrir_capture(rect: [i32; 4], gfx: &GfxDevice, png: &[u8]) {
     ouvrir_image(rect, gfx, png, "Capture");
+    // Réglage « masquer automatiquement » : le repérage part tout de suite, sur les octets qu'on a déjà.
+    if crate::config::load_masquage_auto() && MASQUAGE.with(|m| m.borrow().is_none()) {
+        // ⛔ Pas de `message(..)` ici : `executer_quand_prete` n'a qu'UN emplacement, il écraserait le chargement de
+        // l'image à la toute première ouverture.
+        let reperage = ocr_mots::Reperage::lancer(png.to_vec(), crate::config::masquage_mots());
+        MASQUAGE.with(|m| *m.borrow_mut() = Some(reperage));
+        MASQUAGE_AUTO.with(|c| c.set(true));
+    }
 }
 
 /// Ouvre le panneau sur une image (PNG) ; `prefixe` nomme le fichier proposé à l'enregistrement (`Capture`, `Presse-papiers`).
@@ -372,6 +387,51 @@ fn handle_texte(moteur: &str) {
         return;
     };
     crate::win32::texte_capture::lancer_choisi(moteur, &png);
+}
+
+/// **MASQUER LES INFORMATIONS PRIVÉES** (idée d'OddSnap) — la page a déposé son PNG composé comme pour « texte » ;
+/// l'OCR de Windows le lit sur un fil à part (`ocr_mots::Reperage`), `sonder_masquage` en relève les rectangles et
+/// les rend à la page, qui les pose comme des rectangles pleins — visibles, annulables, modifiables.
+fn handle_masquer() {
+    let Some(png) = cef_data::prendre(ROUTE_IMAGE) else {
+        crate::diag!("[editeur] masquer : AUCUNE image reçue du canal");
+        return;
+    };
+    if MASQUAGE.with(|m| m.borrow().is_some()) {
+        message("Une recherche est déjà en cours");
+        return;
+    }
+    message("Recherche des informations privées…");
+    let reperage = ocr_mots::Reperage::lancer(png, crate::config::masquage_mots());
+    MASQUAGE.with(|m| *m.borrow_mut() = Some(reperage));
+}
+
+/// Relève le repérage en cours, s'il a fini : les rectangles partent dans la page.
+fn sonder_masquage() {
+    let fini = MASQUAGE.with(|m| {
+        let mut m = m.borrow_mut();
+        let resultat = m.as_ref()?.relever()?;
+        *m = None;
+        Some(resultat)
+    });
+    match fini {
+        Some(Ok(rects)) => {
+            crate::diag!("[editeur] masquage : {} zone(s) repérée(s)", rects.len());
+            let liste: Vec<[f32; 4]> = rects.iter().map(|r| [r.x, r.y, r.l, r.h]).collect();
+            let auto = MASQUAGE_AUTO.with(|c| c.replace(false));
+            // `executer_quand_prete` : en automatique, le résultat peut arriver avant que la page soit prête.
+            executer_quand_prete(format!("window.editeurMasquer && window.editeurMasquer({}, {auto})", json!(liste)));
+            if MASQUER_PUIS_ENREGISTRER.with(|c| c.replace(false)) {
+                cef_popup::execute_js(&SLOT, "window.editeurEnregistrer && window.editeurEnregistrer('png')");
+            }
+        }
+        Some(Err(erreur)) => {
+            MASQUAGE_AUTO.with(|c| c.set(false));
+            crate::diag!("[editeur] masquage IMPOSSIBLE : {erreur}");
+            message_pendant(&format!("Masquage impossible : {erreur}"), DUREE_MESSAGE_LIEN_MS);
+        }
+        None => {}
+    }
 }
 
 /// **ENVOYER EN LIGNE** (l'outil « imgupload » de Flameshot) — la page a déjà
@@ -649,6 +709,7 @@ pub fn dispatch_actions() {
     }
     sonder_envoi();
     sonder_decodage();
+    sonder_masquage();
     for action in cef_popup::drain_actions(&SLOT) {
         let Some(reste) = action.strip_prefix("editeur/") else {
             crate::diag!("[editeur] action inconnue : {action:?}");
@@ -678,6 +739,7 @@ pub fn dispatch_actions() {
             // ⭐ LA RECONNAISSANCE DE TEXTE de l'image affichée, MOTEUR CHOISI
             // (demande 2026-11-04, voir `win32::texte_capture`).
             ["texte", moteur] => handle_texte(moteur),
+            ["masquer"] => handle_masquer(),
             ["fermer"] => cef_popup::hide_if_visible(&SLOT),
             ["enregistrer", format] => handle_enregistrer(format),
             ["charge", largeur, hauteur] => crate::diag!("[editeur] image affichée : {largeur}×{hauteur}"),
@@ -734,6 +796,13 @@ pub fn debug_leviers(frame: u32, frame_enregistrer: u32) {
             return;
         };
         ENREGISTREMENT_DEBUG.with(|d| *d.borrow_mut() = Some((PathBuf::from(dest), PathBuf::from(original))));
+        // `NEURADESK_DEBUG_EDITEUR_MASQUER=1` : le masquage est ASYNCHRONE (OCR) — on le demande ici, et
+        // `sonder_masquage` enregistrera quand les rectangles seront posés.
+        if std::env::var_os("NEURADESK_DEBUG_EDITEUR_MASQUER").is_some() {
+            MASQUER_PUIS_ENREGISTRER.with(|c| c.set(true));
+            cef_popup::execute_js(&SLOT, "window.editeurDebugMasquer && window.editeurDebugMasquer()");
+            return;
+        }
         let format = match std::env::var("NEURADESK_DEBUG_EDITEUR_FORMAT").as_deref() {
             Ok("psd") => "psd",
             Ok("xcf") => "xcf",
