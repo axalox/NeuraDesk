@@ -42,6 +42,10 @@ pub fn installer() {
         let fil = std::thread::current();
         let pile = std::backtrace::Backtrace::force_capture();
         noter(&format!("PANIQUE dans le fil « {} » : {info}\n{pile}", fil.name().unwrap_or("sans nom")));
+        // ⭐ **UNE PANIQUE TUE L'APPLICATION** (`panic = "abort"`) **SANS PASSER PAR LE FILTRE NATIF** : l'abandon
+        // est un « fast fail » (0xC0000409) que `SetUnhandledExceptionFilter` ne voit pas. Sans cette ligne,
+        // seul le plantage natif était relancé — la panique, la cause la plus probable, jamais.
+        relancer_si_permis("panique");
         precedent(info);
     }));
     noter(&format!("démarrage (pid {}, {})", std::process::id(), env!("CARGO_PKG_VERSION")));
@@ -205,6 +209,13 @@ pub fn installer_le_filtre_natif() {
 /// le seul moyen de voir le filtre travailler sans attendre que le pilote de la
 /// VM plante.
 fn levier_de_plantage() {
+    // `NEURADESK_DEBUG_PANIQUE=<secondes>` : une PANIQUE Rust (donc un abandon) sur un fil à part.
+    if let Some(secondes) = std::env::var("NEURADESK_DEBUG_PANIQUE").ok().and_then(|s| s.trim().parse::<u64>().ok()) {
+        let _ = std::thread::Builder::new().name("levier-panique".into()).spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(secondes));
+            panic!("panique provoquée par NEURADESK_DEBUG_PANIQUE");
+        });
+    }
     let Some(secondes) =
         std::env::var("NEURADESK_DEBUG_PLANTAGE_NATIF").ok().and_then(|s| s.trim().parse::<u64>().ok())
     else {
@@ -241,12 +252,7 @@ unsafe extern "system" fn filtre(info: *const windows::Win32::System::Diagnostic
     };
     let (module, base) = module_de(adresse);
     noter(&format!("PLANTAGE NATIF 0x{code:08X} dans {module} (+0x{:x})", adresse.wrapping_sub(base)));
-    if relance_autorisee() {
-        noter("plantage natif : relance de l'application");
-        relancer_apres_moi();
-    } else {
-        noter("plantage natif : trop de relances récentes, abandon");
-    }
+    relancer_si_permis("plantage natif");
     // WER poursuit : rapport, puis fin du processus.
     EXCEPTION_CONTINUE_SEARCH
 }
@@ -278,8 +284,32 @@ fn module_de(adresse: usize) -> (String, usize) {
     (fichier, module.0 as usize)
 }
 
+/// UNE relève au plus par processus : une panique sur un fil pendant que le filtre natif tourne sur un
+/// autre ne doit pas en lancer deux (elles se disputeraient le cache CEF).
+static RELEVE_LANCEE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Doit-on relancer ? Pas pendant une capture du harnais (la relève hériterait de ses variables), pas sans
+/// l'accord du plafond [`relance_autorisee`] ; jamais deux fois.
+pub(crate) fn relancer_si_permis(cause: &str) -> bool {
+    use std::sync::atomic::Ordering;
+    if std::env::var_os("NEURADESK_CAPTURE").is_some() || std::env::var_os("NEURADESK_SANS_RELANCE").is_some() {
+        noter(&format!("{cause} : relance désactivée (harnais ou NEURADESK_SANS_RELANCE)"));
+        return false;
+    }
+    if RELEVE_LANCEE.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    if relance_autorisee() {
+        noter(&format!("{cause} : relance de l'application"));
+        relancer_apres_moi()
+    } else {
+        noter(&format!("{cause} : trop de relances récentes, abandon"));
+        false
+    }
+}
+
 /// Lance l'instance de relève, qui attendra la mort de celle-ci.
-fn relancer_apres_moi() {
+fn relancer_apres_moi() -> bool {
     use std::os::windows::process::CommandExt;
     // Hors du job de l'application, qui tue ses enfants avec elle (voir
     // `app::spawn_replacement_process`).
@@ -289,12 +319,15 @@ fn relancer_apres_moi() {
             .env(ATTENDRE_PID, std::process::id().to_string())
             // Le levier ne se transmet pas : la relève planterait à son tour.
             .env_remove("NEURADESK_DEBUG_PLANTAGE_NATIF")
+            .env_remove("NEURADESK_DEBUG_PANIQUE")
+            .env_remove("NEURADESK_DEBUG_BLOCAGE")
             .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
             .spawn()
     });
-    if let Err(e) = lance {
-        noter(&format!("plantage natif : la relève n'a pas pu être lancée : {e}"));
+    if let Err(e) = &lance {
+        noter(&format!("la relève n'a pas pu être lancée : {e}"));
     }
+    lance.is_ok()
 }
 
 /// Dans une instance de RELÈVE (voir `relancer_apres_moi`) : attend que

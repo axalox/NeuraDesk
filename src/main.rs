@@ -23,6 +23,7 @@ mod app;
 mod config;
 mod config_initiale;
 mod diag;
+mod blocage;
 mod plantages;
 mod rythme_images;
 mod dock_instance;
@@ -165,6 +166,8 @@ fn main() {
     win32::cef_app::init(&cef_args, &mut cef_app);
     // APRÈS CEF, qui peut installer le sien (voir `plantages`, PLANTAGE NATIF).
     plantages::installer_le_filtre_natif();
+    // Un blocage de plus de 90 s relance l'application (voir `blocage`, doc de module).
+    blocage::installer();
 
     // L'ÉCRAN D'ACCUEIL (voir `win32::ecran_accueil`) — APRÈS `cef_app::init`,
     // qui fait sortir une seconde instance : elle ne doit pas montrer le logo.
