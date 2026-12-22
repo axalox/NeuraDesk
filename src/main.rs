@@ -49,6 +49,11 @@ fn main() {
     // sans le contredire — il ne lit que la ligne de commande, aucun appel CEF.
     win32::decodeur_document::executer_si_demande();
 
+    // LA RECHERCHE DANS LE CONTENU DES FICHIERS et son filtre PDF (voir
+    // `win32::recherche_contenu`, `win32::recherche_filtre`) : même discipline.
+    win32::recherche_contenu::executer_si_demande();
+    win32::recherche_filtre::executer_si_demande();
+
     // L'ENREGISTREUR (voir `win32::gst`) : enregistre et SORT — même discipline.
     win32::gst::executer_si_demande();
 

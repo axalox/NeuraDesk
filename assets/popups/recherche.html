@@ -14,6 +14,10 @@
                     calcul, les applis, les réglages, les commandes — AU-DESSUS des
                     fichiers, qui arrivent à part (Everything met un peu plus de temps).
                     ⛔ `arg` est renvoyé TEL QUEL : un nom, un identifiant, le résultat.
+    abandonnee()  — la recherche de contenu a été abandonnée (panneau caché) ;
+    contenu(p)    — { numero, fini, evenements: [{ t: "p", lus } | { t: "h", chemin, ligne,
+                    extrait } | { t: "f", lus, trouves, tronque } | { t: "e", message }] } :
+                    la recherche DANS LES FICHIERS (onglet « Contenu »), par morceaux.
     icones(p)     — [[clé, data-URI | null]] : les icônes, chacune UNE fois.
                     Gardées ici (`ICONES`) : un résultat d'une recherche
                     suivante qui a la même clé les reprend sans rien redemander.
@@ -70,9 +74,18 @@
   #champ:focus { border-color: rgba(var(--popup-accent-rgb), calc(.9 * var(--popup-fond-alpha, 1))); }
   #champ::placeholder { color: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.45 * var(--popup-alpha, 1))); }
 
-  #barre { display: flex; align-items: center; gap: 4px; padding: 0 16px 8px; flex: 0 0 auto; font-size: 12px; }
-  #barre .libelle { opacity: calc(.65 * max(1, var(--popup-alpha, 1))); margin-right: 4px; }
-  #compte { margin-left: auto; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); }
+  #barre, #modes, #barre-contenu { display: flex; align-items: center; gap: 4px; padding: 0 16px 8px; flex: 0 0 auto; font-size: 12px; }
+  #barre .libelle, #barre-contenu .libelle { opacity: calc(.65 * max(1, var(--popup-alpha, 1))); margin-right: 4px; }
+  #barre-contenu input {
+    font: inherit; font-size: 12px; color: inherit; padding: 3px 8px; min-width: 0;
+    border-radius: var(--nd-rayon-controle);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.25 * var(--popup-fond-alpha, 1)));
+    outline: none;
+  }
+  #dossier-contenu { flex: 1 1 auto; }
+  #extensions-contenu { width: 110px; }
+  #compte, #compte-contenu { margin-left: auto; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); }
   #message { padding: 4px 16px; font-size: 13px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); flex: 0 0 auto; }
   #message.erreur { color: rgb(255, 130, 120); opacity: 1; }
 
@@ -109,6 +122,18 @@
          placeholder="Applis, fichiers, réglages, commandes ou un calcul — (*.pdf, ext:mp4… pour les fichiers)">
   <button class="close-btn" onclick="go('close')" title="Fermer (Échap)"><span class="ico ico-x"></span></button>
 </header>
+<div id="modes" class="zoome">
+  <button data-mode="tout">Tout</button>
+  <button data-mode="contenu" title="Cherche DANS les fichiers : texte, Word, Excel, PowerPoint, PDF">Contenu des fichiers</button>
+</div>
+<div id="barre-contenu" class="zoome cache">
+  <span class="libelle">Dossier</span>
+  <input id="dossier-contenu" type="text" spellcheck="false" placeholder="Votre dossier personnel (vide) ou C:\Projets">
+  <span class="libelle">Types</span>
+  <input id="extensions-contenu" type="text" spellcheck="false" placeholder="rs, pdf, docx…">
+  <button id="arreter-contenu" class="cache">Arrêter</button>
+  <span id="compte-contenu"></span>
+</div>
 <div id="barre" class="zoome">
   <span class="libelle">Fichiers triés par</span>
   <button data-tri="nom">Nom</button>
@@ -165,6 +190,12 @@
   let locaux = [];        // calcul, applis, réglages, commandes (de la recherche courante)
   let fichiers = null;    // la dernière réponse d'Everything (ou son erreur), de la recherche courante
   let choisi = -1;
+  // L'onglet : « tout » (Everything, applis, calcul…) ou « contenu » (dans les fichiers).
+  let mode = "tout";
+  try { mode = localStorage.getItem("recherche-mode") === "contenu" ? "contenu" : "tout"; } catch (_) {}
+  let trouvailles = [];   // l'onglet contenu : { chemin, ligne, extrait }
+  let enCours = false;    // l'onglet contenu : une recherche tourne
+  let dernierContenu = null; // l'onglet contenu : le texte de la dernière recherche LANCÉE
   const EMOJI = { calcul: "🧮", appli: "🚀", reglage: "⚙️", commande: "⏻" };
   // clé d'icône → data-URI (ou null : le shell n'en a pas, l'emoji reste).
   const ICONES = new Map();
@@ -190,6 +221,7 @@
   function lancer() {
     clearTimeout(minuterie);
     minuterie = null;
+    if (mode === "contenu") { lancerContenu(); return; }
     const texte = champ.value.trim();
     if (!texte) {
       numero++;
@@ -210,6 +242,8 @@
   }
 
   function planifier() {
+    // L'onglet contenu lit des fichiers pendant des secondes : il part sur Entrée, pas à la frappe.
+    if (mode === "contenu") return;
     clearTimeout(minuterie);
     minuterie = setTimeout(lancer, PAUSE_MS);
   }
@@ -309,6 +343,128 @@
     liste.scrollTop = garde >= 0 ? defilement : 0;
   }
 
+  const dossierContenu = document.getElementById("dossier-contenu");
+  const extensionsContenu = document.getElementById("extensions-contenu");
+  const arreterContenu = document.getElementById("arreter-contenu");
+  const compteContenu = document.getElementById("compte-contenu");
+
+  function nomDe(chemin) { return chemin.slice(Math.max(chemin.lastIndexOf("\\"), chemin.lastIndexOf("/")) + 1); }
+  function dossierDe(chemin) { return chemin.slice(0, Math.max(chemin.lastIndexOf("\\"), chemin.lastIndexOf("/"))); }
+
+  function arreter() {
+    if (!enCours) return;
+    enCours = false;
+    numero++;   // ce qui arriverait encore est ignoré
+    go("contenu-arreter");
+    arreterContenu.classList.add("cache");
+    compteContenu.textContent = `${trouvailles.length} trouvaille${trouvailles.length > 1 ? "s" : ""} — arrêtée`;
+  }
+
+  function lancerContenu() {
+    const texte = champ.value.trim();
+    dernierContenu = texte;
+    numero++;
+    trouvailles = [];
+    choisi = -1;
+    if (!texte) {
+      enCours = false;
+      go("contenu-arreter");
+      arreterContenu.classList.add("cache");
+      compteContenu.textContent = "";
+      dire("");
+      liste.replaceChildren(aide);
+      return;
+    }
+    enCours = true;
+    dire("");
+    arreterContenu.classList.remove("cache");
+    compteContenu.textContent = "Lecture des fichiers…";
+    liste.replaceChildren();
+    go("contenu", String(numero), dossierContenu.value.trim(), extensionsContenu.value.trim(), texte);
+  }
+
+  function rendreContenu() {
+    if (!trouvailles.length) {
+      liste.replaceChildren(enCours ? el("div", { class: "aide" }, ["Aucune trouvaille pour l'instant…"])
+                                    : el("div", { class: "aide" }, ["Aucun fichier ne contient ce texte."]));
+      resultats = [];
+      choisi = -1;
+      return;
+    }
+    resultats = trouvailles.map((t) => ({ locale: false, nom: nomDe(t.chemin), dossier: dossierDe(t.chemin), chemin: t.chemin,
+                                          estDossier: false, icone: "ext:" + (nomDe(t.chemin).split(".").pop() || "").toLowerCase() }));
+    const garde = choisi;
+    const defilement = liste.scrollTop;
+    liste.replaceChildren(...trouvailles.map((t, i) => {
+      const x = resultats[i];
+      const type = el("span", { class: "type", "data-icone": x.icone }, ["📄"]);
+      poserIcone(type, x.icone);
+      const ligne = el("div", {
+        class: "resultat",
+        title: t.chemin + "\nLigne " + t.ligne + "\nEntrée / double-clic : ouvrir · Ctrl+Entrée : emplacement",
+        onclick: () => choisir(i, false),
+        ondblclick: () => ouvrir(x),
+      }, [
+        type,
+        el("span", { class: "nom" }, [x.nom]),
+        el("span", { class: "taille" }, ["ligne " + t.ligne]),
+        el("span", { class: "date" }, [""]),
+        el("span", { class: "dossier" }, [t.extrait + "   —   " + x.dossier]),
+      ]);
+      ligne.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        choisir(i, false);
+        menuContextuel.ouvrir(e, [
+          { texte: "Ouvrir", raccourci: "Entrée", action: () => ouvrir(x) },
+          { texte: "Ouvrir l'emplacement", raccourci: "Ctrl+Entrée", action: () => emplacement(x) },
+          { texte: "Copier le chemin", action: () => go("copier", x.chemin) },
+        ]);
+      });
+      return ligne;
+    }));
+    choisir(garde >= 0 ? garde : 0, false);
+    liste.scrollTop = defilement;
+  }
+
+  // Les icônes de type sont demandées à Rust par la même voie que l'onglet « Tout » : les
+  // extensions d'une recherche de contenu n'ont pas de clé, on reste donc sur l'emoji tant que
+  // l'icône n'est pas connue (voir `ICONES`).
+
+  function rendreModes() {
+    for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("actif", b.dataset.mode === mode);
+    const contenu = mode === "contenu";
+    document.getElementById("barre").classList.toggle("cache", contenu);
+    document.getElementById("barre-contenu").classList.toggle("cache", !contenu);
+    champ.placeholder = contenu
+      ? "Texte à trouver DANS les fichiers (Entrée pour chercher)"
+      : "Applis, fichiers, réglages, commandes ou un calcul — (*.pdf, ext:mp4… pour les fichiers)";
+  }
+
+  function changerDeMode(suivant) {
+    if (suivant === mode) return;
+    if (enCours) arreter();
+    mode = suivant;
+    try { localStorage.setItem("recherche-mode", mode); } catch (_) {}
+    rendreModes();
+    numero++;
+    resultats = []; locaux = []; fichiers = null; trouvailles = []; choisi = -1;
+    liste.replaceChildren(aide);
+    compte.textContent = "";
+    compteContenu.textContent = "";
+    dire("");
+    dernierContenu = null;
+    if (mode === "tout" && champ.value.trim()) lancer();
+    champ.focus();
+  }
+
+  for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => changerDeMode(b.dataset.mode));
+  arreterContenu.addEventListener("click", arreter);
+  for (const champContenu of [dossierContenu, extensionsContenu]) {
+    champContenu.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lancerContenu(); } });
+    try { champContenu.value = localStorage.getItem("recherche-" + champContenu.id) || ""; } catch (_) {}
+    champContenu.addEventListener("change", () => { try { localStorage.setItem("recherche-" + champContenu.id, champContenu.value); } catch (_) {} });
+  }
+
   champ.addEventListener("input", planifier);
   champ.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); choisir(choisi + 1); }
@@ -317,6 +473,8 @@
     else if (e.key === "PageUp") { e.preventDefault(); choisir(choisi - 10); }
     else if (e.key === "Enter") {
       e.preventDefault();
+      // Onglet contenu : Entrée LANCE la recherche si le texte a changé, sinon ouvre la ligne choisie.
+      if (mode === "contenu" && champ.value.trim() !== dernierContenu) { lancerContenu(); return; }
       // Entrée avant la fin de la pause : la recherche part tout de suite, et
       // l'ouverture attendra le prochain Entrée (le résultat affiché pourrait
       // être celui d'une saisie plus ancienne).
@@ -351,6 +509,27 @@
       dire(r.erreur || "", !!r.erreur);
       rendre();
     },
+    // Rust a ABANDONNÉ la recherche (le panneau s'est caché) : rien n'arrivera plus.
+    abandonnee() {
+      if (!enCours) return;
+      enCours = false;
+      arreterContenu.classList.add("cache");
+      compteContenu.textContent = `${trouvailles.length} trouvaille${trouvailles.length > 1 ? "s" : ""} — interrompue (le panneau s'est fermé)`;
+    },
+    contenu(p) {
+      if (p.numero !== numero || mode !== "contenu") return;
+      let fini = !!p.fini;
+      for (const ev of p.evenements || []) {
+        if (ev.t === "h") trouvailles.push({ chemin: ev.chemin, ligne: ev.ligne, extrait: ev.extrait });
+        else if (ev.t === "p") compteContenu.textContent = `${ev.lus.toLocaleString("fr-FR")} fichiers lus — ${trouvailles.length} trouvaille${trouvailles.length > 1 ? "s" : ""}`;
+        else if (ev.t === "f") {
+          compteContenu.textContent = `${ev.lus.toLocaleString("fr-FR")} fichiers lus — ${trouvailles.length} trouvaille${trouvailles.length > 1 ? "s" : ""}` + (ev.tronque ? " (limite atteinte)" : "");
+        }
+        else if (ev.t === "e") { dire(ev.message, true); compteContenu.textContent = ""; }
+      }
+      if (fini) { enCours = false; arreterContenu.classList.add("cache"); }
+      rendreContenu();
+    },
     locales(p) {
       if (p.numero !== numero) return;
       locaux = p.elements || [];
@@ -374,6 +553,7 @@
   };
 
   rendreTri();
+  rendreModes();
   go("ready");
 </script>
 </body>

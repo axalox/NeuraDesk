@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::everything::{self, Tri};
+use crate::win32::recherche_contenu::{self, Demande};
 use crate::win32::recherche_unique;
 
 thread_local! {
@@ -54,6 +55,9 @@ thread_local! {
     /// Les applications du menu Démarrer (le cache `apps_cache.toml`) — relues à chaque
     /// OUVERTURE du panneau (`toggle`), jamais à chaque frappe.
     static APPLIS: RefCell<Option<Vec<crate::win32::apps::AppEntry>>> = const { RefCell::new(None) };
+    /// La recherche dans le CONTENU en cours, avec son numéro (voir `recherche_contenu`). La
+    /// laisser tomber tue son sous-processus.
+    static CONTENU: RefCell<Option<(u32, recherche_contenu::EnCours)>> = const { RefCell::new(None) };
 }
 
 /// Le côté des icônes envoyées, en pixels — de quoi rester net au zoom ×3 des
@@ -192,6 +196,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_lecteur::hide_if_visible();
     crate::win32::cef_ascii::hide_if_visible();
     crate::win32::cef_rss::hide_if_visible();
+    crate::win32::cef_taches::hide_if_visible();
 }
 
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
@@ -255,6 +260,64 @@ fn verser_les_reponses() {
             Err((numero, message)) => json!({ "numero": numero, "erreur": message }),
         };
         cef_popup::execute_js(&SLOT, &format!("window.recherche && window.recherche.reponse({charge})"));
+    }
+}
+
+/// Lance une recherche dans le contenu ; la précédente est TUÉE (le `Drop` de `EnCours`). Une
+/// erreur de lancement est rendue à la page comme une fin avec message.
+fn chercher_dans_le_contenu(numero: u32, dossier: &str, extensions: &str, phrase: &str) {
+    let dossier = if dossier.trim().is_empty() {
+        std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default()
+    } else {
+        std::path::PathBuf::from(dossier.trim())
+    };
+    let demande = Demande {
+        dossier,
+        extensions: recherche_contenu::analyser_les_extensions(extensions),
+        phrase: phrase.to_string(),
+    };
+    CONTENU.with(|c| *c.borrow_mut() = None);
+    match recherche_contenu::lancer(&demande) {
+        Ok(en_cours) => CONTENU.with(|c| *c.borrow_mut() = Some((numero, en_cours))),
+        Err(message) => {
+            let charge = json!({ "numero": numero, "evenements": [{ "t": "e", "message": message }], "fini": true });
+            cef_popup::execute_js(&SLOT, &format!("window.recherche && window.recherche.contenu({charge})"));
+        }
+    }
+}
+
+/// Verse dans la page ce que la recherche de contenu a trouvé depuis la frame d'avant. Panneau
+/// fermé, la recherche est ABANDONNÉE : personne n'attend plus ses résultats.
+fn verser_le_contenu() {
+    if !cef_popup::is_visible(&SLOT) {
+        // Abandonnée : la page, elle, garde sa recherche « en cours ». Elle est prévenue (le
+        // numéro n'a plus d'importance : `abandonnee()` ne regarde pas le numéro), et reprendra
+        // l'affichage à la réouverture.
+        if CONTENU.with(|c| c.borrow_mut().take().is_some()) {
+            cef_popup::execute_js(&SLOT, "window.recherche && window.recherche.abandonnee()");
+        }
+        return;
+    }
+    let charge = CONTENU.with(|c| {
+        let mut c = c.borrow_mut();
+        let (numero, en_cours) = c.as_mut()?;
+        let (evenements, fini) = en_cours.relever();
+        // Les icônes de TYPE des fichiers trouvés partent comme celles de l'onglet « Tout ».
+        let cles: Vec<String> = evenements
+            .iter()
+            .filter(|e| e["t"] == "h")
+            .filter_map(|e| e["chemin"].as_str())
+            .map(|chemin| format!("ext:{}", Path::new(chemin).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default()))
+            .collect();
+        mettre_en_file(&cles);
+        let charge = (!evenements.is_empty() || fini).then(|| json!({ "numero": *numero, "evenements": evenements, "fini": fini }));
+        if fini {
+            *c = None;
+        }
+        charge
+    });
+    if let Some(charge) = charge {
+        cef_popup::execute_js(&SLOT, &format!("window.recherche && window.recherche.contenu({charge})"));
     }
 }
 
@@ -358,6 +421,7 @@ fn ouvrir(chemin: &str) {
 
 pub fn dispatch_actions() {
     verser_les_reponses();
+    verser_le_contenu();
     envoyer_des_icones();
     for action in cef_popup::drain_actions(&SLOT) {
         let Some(reste) = action.strip_prefix("recherche/") else {
@@ -385,6 +449,13 @@ pub fn dispatch_actions() {
                     _ => crate::diag!("[recherche] recherche illisible : {action:?}"),
                 }
             }
+            // `contenu/<numéro>/<dossier>/<extensions>/<phrase>` : dossier et extensions peuvent
+            // être vides (le profil de l'utilisateur ; tous les types connus).
+            ["contenu", numero, dossier, extensions, morceaux @ ..] if !morceaux.is_empty() => match numero.parse::<u32>() {
+                Ok(numero) => chercher_dans_le_contenu(numero, dossier, extensions, &morceaux.join("/")),
+                Err(_) => crate::diag!("[recherche] recherche de contenu illisible : {action:?}"),
+            },
+            ["contenu-arreter"] => CONTENU.with(|c| *c.borrow_mut() = None),
             ["ouvrir", morceaux @ ..] if !morceaux.is_empty() => ouvrir(&morceaux.join("/")),
             ["appli", morceaux @ ..] if !morceaux.is_empty() => lancer_une_appli(&morceaux.join("/")),
             ["reglage", id] => ouvrir_un_reglage(id),
@@ -476,7 +547,7 @@ mod tests {
     /// résultats se perdraient EN SILENCE.
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
-        for fonction in ["reponse(", "montre(", "icones(", "locales(", "window.setState"] {
+        for fonction in ["reponse(", "montre(", "icones(", "locales(", "contenu(", "abandonnee(", "window.setState"] {
             assert!(PAGE.contains(fonction), "{fonction} absente de recherche.html");
         }
     }

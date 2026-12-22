@@ -146,6 +146,8 @@ pub mod batterie_reglages;
 /// Alt + Espace ouvre la recherche (raccourci global).
 pub mod raccourci_recherche;
 /// La recherche unique : calcul, applis, réglages et commandes au-dessus des fichiers.
+pub mod recherche_contenu;
+pub mod recherche_filtre;
 pub mod recherche_unique;
 /// Le DNS chiffré (DNS over HTTPS) d'une carte : onglet DNS (voir `dns`).
 pub mod dns_doh;

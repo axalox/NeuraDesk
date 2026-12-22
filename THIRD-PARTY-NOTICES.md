@@ -294,3 +294,10 @@ crates eux-mêmes sont dans **[`THIRD-PARTY-CRATES.txt`](THIRD-PARTY-CRATES.txt)
 
 Les deux sont enregistrés dans `%LOCALAPPDATA%\NeuraDesk\rss_ia\`, vérifiés par SHA-256, et lancés comme un programme séparé
 écoutant uniquement `127.0.0.1`.
+
+### WinRust (recherche dans le contenu des fichiers)
+
+La lecture du texte des PDF et des anciens fichiers Office par les filtres de Windows (`src/win32/recherche_filtre.rs`,
+identifiants COM du filtre PDF et déroulement de l'interface `IFilter`) est **adaptée** de `common/src/extract.rs` de
+**WinRust**, <https://github.com/HuhDept/WinRust>, licence **Apache-2.0**. Le code a été réécrit pour NeuraDesk ; aucun fichier
+n'est repris tel quel.
