@@ -766,6 +766,25 @@ impl Client {
         }
     }
 
+    /// Comme `ouvrir_avec_delai`, mais **JAMAIS de redirection suivie** : une réponse 3xx rend son statut, sans corps.
+    ///
+    /// ⛔ **POUR LES SCRIPTS** (`win32::widgets_scripts`) : leur permission nomme un HÔTE, et WinHTTP suit les
+    /// redirections par défaut — un hôte autorisé qui répond « 302 → autre-site » ferait sortir la requête de
+    /// la liste. La politique se pose sur la SESSION ; les requêtes en héritent.
+    pub(crate) fn ouvrir_sans_redirection(usage: &str, delai_ms: i32) -> Result<Client, String> {
+        let client = Client::ouvrir_avec_delai(usage, delai_ms)?;
+        // SAFETY : la session appartient à `client` ; la valeur est un `u32` natif, comme l'option IPv6 ci-dessus.
+        unsafe {
+            WinHttpSetOption(
+                Some(client.session.0 as *const _),
+                windows::Win32::Networking::WinHttp::WINHTTP_OPTION_REDIRECT_POLICY,
+                Some(&windows::Win32::Networking::WinHttp::WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()),
+            )
+            .map_err(|e| format!("politique de redirection : {e}"))?;
+        }
+        Ok(client)
+    }
+
     /// **UN `GET` QUI LIT LE CORPS** — le statut et les octets, tels quels.
     /// Bloquant : appelé depuis un fil réseau seulement.
     pub(crate) fn get(&self, url: &str, accept: &str) -> Result<(u32, Vec<u8>), String> {

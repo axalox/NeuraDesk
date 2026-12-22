@@ -6800,6 +6800,11 @@
         checkboxRow(box, state.debitAffiche, "Afficher les vitesses d'envoi et de réception dans la barre du haut", (checked) => go("debit-affiche", checked ? "1" : "0"));
         box.appendChild(el("p", { class: "hint" }, ["À gauche de l'icône réseau : ↑ l'envoi, ↓ la réception, mis à jour chaque seconde. Seules les cartes réseau réelles comptent."]));
       });
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Widgets scriptés"]));
+        checkboxRow(box, state.widgetsScripts, "Afficher dans la barre du haut les widgets des scripts du dossier mods", (checked) => go("widgets-scripts", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Chaque fichier .rhai du dossier « mods » de la configuration (%APPDATA%\\NeuraDesk\\mods) écrit le texte d'un widget, à gauche de Verr. num. Un exemple, _exemple.rhai, y est déposé : retirez le « _ » pour l'activer. Un script ne peut ni lancer de programme ni lire de fichier ; le réseau lui est fermé sauf pour les hôtes qu'il déclare."]));
+      });
 
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Verr. num et Verr. maj"]));

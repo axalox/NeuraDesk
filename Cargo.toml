@@ -342,6 +342,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "
 # L'export et l'import de la configuration (voir `sauvegarde_config`) — une
 # archive .zip, que l'Explorateur ouvre sans rien installer. Deflate par
 # `flate2` SEUL, déjà tiré par `png` : le `deflate` par défaut ajouterait zopfli.
+# Le langage des widgets scriptés de la barre du haut (voir `win32::widgets_scripts`) — MIT / Apache-2.0.
+# `no_module` : AUCUN `import` (un script ne charge jamais un autre fichier). Pas de `sync` : le moteur vit sur UN fil.
+rhai = { version = "1.27", features = ["no_module"] }
 zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2"] }
 # Kitten TTS 2 (voir `kitten_moteur`) : onnxruntime CHARGÉ À LA DEMANDE depuis
 # `<tts>\moteur\onnxruntime.dll` (`load-dynamic`) — `neuradesk.exe` ne dépend

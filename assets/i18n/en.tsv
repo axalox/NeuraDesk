@@ -5050,3 +5050,7 @@ Aucun processus ne correspond.	No process matches.
 Terminer le processus	End process
 Windows protège ce processus : chiffres indisponibles	Windows protects this process: figures unavailable
 Suppr : terminer	Del: end
+# == widgets scriptés (win32/widgets_scripts.rs)
+Widgets scriptés	Scripted widgets
+Afficher dans la barre du haut les widgets des scripts du dossier mods	Show in the top bar the widgets of the scripts in the mods folder
+Chaque fichier .rhai du dossier « mods » de la configuration (%APPDATA%\NeuraDesk\mods) écrit le texte d'un widget, à gauche de Verr. num. Un exemple, _exemple.rhai, y est déposé : retirez le « _ » pour l'activer. Un script ne peut ni lancer de programme ni lire de fichier ; le réseau lui est fermé sauf pour les hôtes qu'il déclare.	Each .rhai file in the « mods » folder of the configuration (%APPDATA%\NeuraDesk\mods) writes the text of a widget, to the left of Num Lock. An example, _exemple.rhai, is placed there: remove the « _ » to enable it. A script can neither start a program nor read a file; the network is closed to it except for the hosts it declares.

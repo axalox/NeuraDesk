@@ -1357,6 +1357,10 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::ui::debit::set_affiche(*v == "1");
                 config::save_debit_affiche(*v == "1");
             }
+            ["widgets-scripts", v] => {
+                crate::win32::widgets_scripts::set_actif(*v == "1");
+                config::save_widgets_scripts(*v == "1");
+            }
             ["verrous-affiche", v] => {
                 let r = crate::ui::verrous::Reglages { affiche: *v == "1", ..crate::ui::verrous::reglages() };
                 crate::ui::verrous::set_reglages(r);
@@ -5986,6 +5990,8 @@ fn push_state(refs: &mut SettingsRefs) {
         // ⛔ AJOUTÉE APRÈS COUP, comme les clés voisines : le `json!` de
         // `push_state` est à la limite de récursion de la macro, et y glisser une
         // clé de plus ne compile pas (« recursion limit reached »).
+        // Les widgets scriptés (voir `win32::widgets_scripts`) — ⛔ ajoutée ICI : le `json!` plus haut est à la limite.
+        objet.insert("widgetsScripts".into(), json!(crate::win32::widgets_scripts::actif()));
         objet.insert("hoverSwayPercent".into(), json!((crate::ui::dock::hover_sway() * 100.0).round() as i32));
         // Les réglages de l'applet Batterie : seuil, période, et la liste des appareils (calculée
         // à chaque envoi — voir `batterie_reglages::etat_json`).

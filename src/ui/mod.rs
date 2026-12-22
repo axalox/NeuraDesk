@@ -14,6 +14,7 @@ pub mod vignettes_dossiers;
 pub mod style;
 pub mod topbar;
 pub mod verrous;
+pub mod widgets_scripts;
 pub mod zones;
 pub mod zones_defaut;
 

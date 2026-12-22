@@ -2680,6 +2680,16 @@ pub fn save_debit_affiche(affiche: bool) {
     write_config("debit_reseau.txt", u8::from(affiche).to_string());
 }
 
+/// Les widgets scriptés de la barre du haut (voir `win32::widgets_scripts`) — actifs par défaut ; le dossier
+/// `mods\` est vide tant que l'utilisateur n'y dépose rien.
+pub fn load_widgets_scripts() -> bool {
+    read_config_floats("widgets_scripts.txt").and_then(|v| v.first().copied()).is_none_or(|v| v == 1.0)
+}
+
+pub fn save_widgets_scripts(actif: bool) {
+    write_config("widgets_scripts.txt", u8::from(actif).to_string());
+}
+
 pub fn save_verrous(r: crate::ui::verrous::Reglages) {
     let [[a, b, c], [d, e, f]] = r.couleurs;
     write_config("verrous.txt", format!("{},{a},{b},{c},{d},{e},{f}", u8::from(r.affiche)));

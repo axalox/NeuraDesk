@@ -3896,6 +3896,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut verrous_textes = crate::ui::verrous::Textes::new();
     // Le débit réseau (voir `ui::debit`, `win32::debit_reseau`).
     let mut debit_textes = crate::ui::debit::Textes::new();
+    // Les widgets scriptés (voir `ui::widgets_scripts`, `win32::widgets_scripts`) — barre PRIMAIRE seulement.
+    let mut widgets_scripts_textes = crate::ui::widgets_scripts::Textes::new();
     // Micro et caméra en cours d'utilisation (voir `ui::capteurs`,
     // `win32::capteurs_medias`) — les deux glyphes de la barre PRIMAIRE ; chaque
     // barre secondaire a les siens (`DockInstance`).
@@ -4594,6 +4596,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     dock.set_running_dot_color(config::load_running_dot_color());
     crate::ui::verrous::set_reglages(config::load_verrous());
     crate::ui::debit::set_affiche(config::load_debit_affiche());
+    crate::win32::widgets_scripts::set_actif(config::load_widgets_scripts());
     if let Some((degrade, reglages)) = config::load_indicateur_reglages() {
         dock::set_indicateur_degrade(degrade);
         for (quel, v) in reglages.into_iter().enumerate() {
@@ -15728,6 +15731,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 crate::ui::debit::publier(crate::win32::debit_reseau::texte(debits));
             }
             if let (Some(cpu), Some(ram)) = (cpu_sampler.sample(), sysinfo::ram_usage_percent()) {
+                // Les scripts lisent CE relevé (un second échantillonneur fausserait les deux).
+                crate::win32::widgets_scripts::publier_systeme(cpu, ram);
                 let text = format!("CPU {cpu:.0}% · RAM {ram:.0}%");
                 let now_font_px = topbar::sys_monitor_font_px(&layout, dock.topbar_text_size());
                 if text != sys_monitor_text || now_font_px != sys_monitor_font_px {
@@ -17827,7 +17832,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // fréquence d'affichage, MÊME chaînage : on ne s'ancre que sur ce qui
             // est réellement affiché.
             verrous_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
-            let verrous_instances = {
+            let ancre_verrous = {
                 let ancre_frequence = sys_monitor_texture.as_ref().filter(|_| features.sys_monitor).map_or_else(
                     || bord_droit,
                     |(_, sw, sh)| topbar::sys_monitor_left_edge(bord_droit, &layout, *sw, *sh),
@@ -17836,8 +17841,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .as_ref()
                     .filter(|_| features.refresh_rate)
                     .map_or(ancre_frequence, |(_, w, h)| topbar::refresh_rate_rect(ancre_frequence, &layout, *w, *h)[0]);
-                verrous_textes.instances(ancre, &layout, effective_topbar_text_color)
+                ancre
             };
+            let verrous_instances = verrous_textes.instances(ancre_verrous, &layout, effective_topbar_text_color);
+            // ⭐ LES WIDGETS SCRIPTÉS : à gauche de Verr. num / maj (ou de ce qui s'affiche le plus à gauche).
+            widgets_scripts_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
+            let widgets_scripts_instances = widgets_scripts_textes.instances(
+                verrous_textes.bord_gauche(ancre_verrous, &layout),
+                crate::ui::widgets_scripts::limite_gauche(&layout, clock_texture.as_ref().map(|(_, w, h)| (*w, *h))),
+                &layout,
+                effective_topbar_text_color,
+            );
 
             // Masqués entièrement tant qu'aucune application ne rapporte de
             // session multimédia active (voir `win32::media::now_playing`)
@@ -18356,6 +18370,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
             }
             if let Some((texture, instance)) = &debit_instance {
+                batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
+            }
+            for (texture, instance) in &widgets_scripts_instances {
                 batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
             }
             if let Some(paires) = &verrous_instances {

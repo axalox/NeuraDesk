@@ -301,3 +301,8 @@ La lecture du texte des PDF et des anciens fichiers Office par les filtres de Wi
 identifiants COM du filtre PDF et déroulement de l'interface `IFilter`) est **adaptée** de `common/src/extract.rs` de
 **WinRust**, <https://github.com/HuhDept/WinRust>, licence **Apache-2.0**. Le code a été réécrit pour NeuraDesk ; aucun fichier
 n'est repris tel quel.
+
+### Rhai (widgets scriptés de la barre du haut)
+Les scripts du dossier `mods\` (`src/win32/widgets_scripts.rs`) sont exécutés par **Rhai**, <https://rhai.rs>, licence **MIT OU Apache-2.0**
+(fonctionnalité `no_module` : aucun `import`). L'idée vient des mods de **WinRust**, <https://github.com/HuhDept/WinRust>, **Apache-2.0** ;
+aucun code n'en est repris, le format est du Rhai ordinaire (en-tête de commentaires + fonction `widget()`).

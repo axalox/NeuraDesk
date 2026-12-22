@@ -129,6 +129,16 @@ impl Textes {
         self.textes.get(i)?.texture().map(|(t, _, _)| t)
     }
 
+    /// Le bord GAUCHE de ce que le widget occupe — celui sur lequel un voisin de gauche peut s'ancrer. Sans
+    /// widget affiché (masqué, ou textes pas encore rendus), `next_left_edge` lui-même.
+    pub fn bord_gauche(&self, next_left_edge: f32, layout: &DockLayout) -> f32 {
+        if !reglages().affiche {
+            return next_left_edge;
+        }
+        let (Some(a), Some(b)) = (self.textes[0].texture(), self.textes[1].texture()) else { return next_left_edge };
+        rectangles(next_left_edge, layout, [(a.1, a.2), (b.1, b.2)])[0][0]
+    }
+
     /// `[(fond, texte); 2]`, ou `None` si le widget est masqué ou que ses textes
     /// n'existent pas encore.
     pub fn instances(&self, next_left_edge: f32, layout: &DockLayout, couleur_texte: [f32; 3]) -> Option<[(QuadInstance, QuadInstance); 2]> {

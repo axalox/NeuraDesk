@@ -300,6 +300,7 @@ pub mod ascii_video;
 pub mod cef_ascii;
 pub mod cef_rss;
 pub mod cef_taches;
+pub mod widgets_scripts;
 pub mod gestionnaire_taches;
 pub mod rss_base;
 pub mod rss_flux;
