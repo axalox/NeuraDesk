@@ -41,6 +41,7 @@ use crate::win32::decodeur_document;
 use crate::win32::document_image;
 use crate::win32::envoi_image;
 use crate::win32::epingle;
+use crate::win32::autocollants;
 use crate::win32::file_dialog;
 use crate::win32::ocr_mots;
 
@@ -75,6 +76,15 @@ thread_local! {
     static MASQUAGE: RefCell<Option<ocr_mots::Reperage>> = const { RefCell::new(None) };
     /// **LEVIER DE VÉRIFICATION** (`NEURADESK_DEBUG_EDITEUR_MASQUER`) : enregistrer dès que le masquage a posé ses zones.
     /// Le repérage en cours vient du réglage automatique (et non du bouton) : pas de message s'il ne trouve rien.
+    /// « Autocollant » : le premier clic (moteur absent) arme la confirmation du téléchargement.
+    static AUTOCOLLANT_ARME: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// Le téléchargement du moteur en cours, avec l'image à détourer ensuite.
+    static INSTALLATION: RefCell<Option<(autocollants::Installation, Vec<u8>)>> = const { RefCell::new(None) };
+    /// Le détourage en cours (sous-processus).
+    static DETOURAGE: RefCell<Option<autocollants::Detourage>> = const { RefCell::new(None) };
+    static POURCENTAGE_AFFICHE: Cell<u64> = const { Cell::new(0) };
+    /// **LEVIER DE VÉRIFICATION** (`NEURADESK_DEBUG_EDITEUR_AUTOCOLLANT`) : enregistrer dès que l'autocollant est posé.
+    static AUTOCOLLANT_PUIS_ENREGISTRER: Cell<bool> = const { Cell::new(false) };
     static MASQUAGE_AUTO: Cell<bool> = const { Cell::new(false) };
     static MASQUER_PUIS_ENREGISTRER: Cell<bool> = const { Cell::new(false) };
 }
@@ -406,6 +416,108 @@ fn handle_masquer() {
     MASQUAGE.with(|m| *m.borrow_mut() = Some(reperage));
 }
 
+/// Le délai pendant lequel le second clic confirme le téléchargement.
+const DELAI_CONFIRMATION: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// **AUTOCOLLANT** (idée d'OddSnap) : détourer le sujet de l'image affichée, avec contour et ombre, en NOUVEAU
+/// CALQUE. Moteur absent : le premier clic demande confirmation (≈ 77 Mo), le second télécharge (voir
+/// `win32::autocollants`).
+fn handle_autocollant() {
+    let Some(png) = cef_data::prendre(ROUTE_IMAGE) else {
+        crate::diag!("[editeur] autocollant : AUCUNE image reçue du canal");
+        return;
+    };
+    if INSTALLATION.with(|i| i.borrow().is_some()) || DETOURAGE.with(|d| d.borrow().is_some()) {
+        message("Un autocollant est déjà en cours");
+        return;
+    }
+    let modele = crate::config::load_autocollant_modele();
+    if autocollants::installe(modele).is_some() {
+        demarrer_detourage(&png);
+        return;
+    }
+    let confirme = AUTOCOLLANT_ARME.with(|a| a.take()).is_some_and(|t| t.elapsed() < DELAI_CONFIRMATION);
+    if !confirme {
+        AUTOCOLLANT_ARME.with(|a| a.set(Some(std::time::Instant::now())));
+        let mo = autocollants::octets_a_telecharger(modele) / (1024 * 1024);
+        message_pendant(
+            &format!("Le détourage a besoin d'un moteur à télécharger (≈ {mo} Mo, depuis GitHub : onnxruntime de Microsoft et/ou le modèle de détourage). Cliquez à nouveau dans les 8 secondes pour le télécharger."),
+            8000,
+        );
+        return;
+    }
+    match autocollants::Installation::lancer(modele) {
+        Ok(installation) => {
+            POURCENTAGE_AFFICHE.with(|p| p.set(0));
+            message("Téléchargement du moteur de détourage… 0 %");
+            INSTALLATION.with(|i| *i.borrow_mut() = Some((installation, png)));
+        }
+        Err(erreur) => message_pendant(&format!("Téléchargement impossible : {erreur}"), DUREE_MESSAGE_LIEN_MS),
+    }
+}
+
+fn demarrer_detourage(png: &[u8]) {
+    let (contour, ombre) = crate::config::load_autocollant_effets();
+    match autocollants::lancer(png, contour, ombre, crate::config::load_autocollant_modele()) {
+        Ok(detourage) => {
+            message("Détourage en cours…");
+            DETOURAGE.with(|d| *d.borrow_mut() = Some(detourage));
+        }
+        Err(erreur) => message_pendant(&format!("Autocollant impossible : {erreur}"), DUREE_MESSAGE_LIEN_MS),
+    }
+}
+
+/// Relève le téléchargement puis le détourage, s'ils ont fini.
+fn sonder_autocollant() {
+    let installee = INSTALLATION.with(|i| {
+        let mut i = i.borrow_mut();
+        let Some((installation, _)) = i.as_ref() else { return None };
+        match installation.relever() {
+            Some(resultat) => i.take().map(|(_, png)| (resultat, png)),
+            None => {
+                let pct = installation.pourcentage();
+                // Un message par palier de 5 % : `message` passe par la page, pas à chaque image.
+                if pct >= POURCENTAGE_AFFICHE.with(Cell::get) + 5 {
+                    POURCENTAGE_AFFICHE.with(|p| p.set(pct));
+                    message(&format!("Téléchargement du moteur de détourage… {pct} %"));
+                }
+                None
+            }
+        }
+    });
+    match installee {
+        Some((Ok(()), png)) => {
+            crate::diag!("[editeur] moteur de détourage installé");
+            demarrer_detourage(&png);
+        }
+        Some((Err(erreur), _)) => {
+            crate::diag!("[editeur] installation du détoureur ÉCHOUÉE : {erreur}");
+            message_pendant(&format!("Téléchargement impossible : {erreur}"), DUREE_MESSAGE_LIEN_MS);
+        }
+        None => {}
+    }
+    let fini = DETOURAGE.with(|d| {
+        let mut d = d.borrow_mut();
+        let resultat = d.as_mut()?.relever()?;
+        *d = None;
+        Some(resultat)
+    });
+    match fini {
+        Some(Ok(png)) => {
+            crate::diag!("[editeur] autocollant : {} octets", png.len());
+            let uri = format!("data:image/png;base64,{}", BASE64.encode(&png));
+            // Le levier de vérification enregistre APRÈS la pose (la page décode l'image en asynchrone).
+            let suite = if AUTOCOLLANT_PUIS_ENREGISTRER.with(|c| c.replace(false)) { ".then(() => window.editeurEnregistrer('png'))" } else { "" };
+            executer_quand_prete(format!("window.editeurAutocollant && window.editeurAutocollant({}){suite}", json!(uri)));
+        }
+        Some(Err(erreur)) => {
+            crate::diag!("[editeur] autocollant IMPOSSIBLE : {erreur}");
+            message_pendant(&format!("Autocollant impossible : {erreur}"), DUREE_MESSAGE_LIEN_MS);
+        }
+        None => {}
+    }
+}
+
 /// Relève le repérage en cours, s'il a fini : les rectangles partent dans la page.
 fn sonder_masquage() {
     let fini = MASQUAGE.with(|m| {
@@ -710,6 +822,7 @@ pub fn dispatch_actions() {
     sonder_envoi();
     sonder_decodage();
     sonder_masquage();
+    sonder_autocollant();
     for action in cef_popup::drain_actions(&SLOT) {
         let Some(reste) = action.strip_prefix("editeur/") else {
             crate::diag!("[editeur] action inconnue : {action:?}");
@@ -740,6 +853,7 @@ pub fn dispatch_actions() {
             // (demande 2026-11-04, voir `win32::texte_capture`).
             ["texte", moteur] => handle_texte(moteur),
             ["masquer"] => handle_masquer(),
+            ["autocollant"] => handle_autocollant(),
             ["fermer"] => cef_popup::hide_if_visible(&SLOT),
             ["enregistrer", format] => handle_enregistrer(format),
             ["charge", largeur, hauteur] => crate::diag!("[editeur] image affichée : {largeur}×{hauteur}"),
@@ -798,6 +912,11 @@ pub fn debug_leviers(frame: u32, frame_enregistrer: u32) {
         ENREGISTREMENT_DEBUG.with(|d| *d.borrow_mut() = Some((PathBuf::from(dest), PathBuf::from(original))));
         // `NEURADESK_DEBUG_EDITEUR_MASQUER=1` : le masquage est ASYNCHRONE (OCR) — on le demande ici, et
         // `sonder_masquage` enregistrera quand les rectangles seront posés.
+        if std::env::var_os("NEURADESK_DEBUG_EDITEUR_AUTOCOLLANT").is_some() {
+            AUTOCOLLANT_PUIS_ENREGISTRER.with(|c| c.set(true));
+            cef_popup::execute_js(&SLOT, "window.editeurDebugAutocollant && window.editeurDebugAutocollant()");
+            return;
+        }
         if std::env::var_os("NEURADESK_DEBUG_EDITEUR_MASQUER").is_some() {
             MASQUER_PUIS_ENREGISTRER.with(|c| c.set(true));
             cef_popup::execute_js(&SLOT, "window.editeurDebugMasquer && window.editeurDebugMasquer()");

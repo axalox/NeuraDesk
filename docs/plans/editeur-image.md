@@ -137,6 +137,18 @@ essayé par l'utilisateur avant le suivant.
   script `C:\ndwork\scripts\test_masquage.ps1`.
 - ⛔ L'OCR se trompe : un « 0 » lu « O » échappe au repérage. L'outil aide, il ne garantit pas.
 
+### Lot 2 — Autocollants (bouton « Autocollant »)
+- Modèle au choix (Réglages, `autocollant_modele.txt`) : **IS-Net** « Précis » (Apache-2.0, 170 Mo, 1024 px, défaut) ou **U²-Net-p** « Rapide »
+  (Apache-2.0, 4,6 Mo, 320 px) + **onnxruntime 1.22.0** (MIT) ; chaque modèle n'est téléchargé que s'il est choisi, `win32::autocollants` ; chaîne pure de `rembg` dans
+  `win32::decoupage` (préparation NCHW, masque min-max agrandi, alpha, liseré par dilatation en disque, ombre floue décalée).
+- ⛔ **Rien n'est livré** : au premier usage, un second clic confirme le téléchargement (≈ 77 Mo, SHA-256 épinglés) dans
+  `%LOCALAPPDATA%\NeuraDesk\autocollants`. L'inférence tourne dans un **sous-processus** (`--decoupeur`, `panic = "abort"`).
+- Résultat : un NOUVEAU calque centré, les calques d'origine sont masqués (pas supprimés), une seule entrée d'historique.
+  Réglages : contour blanc et ombre (`autocollant_effets.txt`).
+- Vérification sans clic : `NEURADESK_DEBUG_EDITEUR_AUTOCOLLANT=1`, script `C:\ndwork\scripts\test_autocollant.ps1` (`-Telecharger` = vrai téléchargement).
+- Pas encore : pinceau/gomme pour retoucher le détourage. ⚠️ « Précis » n'est pas meilleur partout : sur un dessin à faible contraste
+  (feuille verte sur fond vert) il l'a jugée fond, là où « Rapide » l'a gardée — il a gardé la feuille de la pomme et les fines moustaches.
+
 ---
 
 ## Risques et pièges connus

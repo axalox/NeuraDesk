@@ -1358,6 +1358,15 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 config::save_debit_affiche(*v == "1");
             }
             // Les mots que le masquage automatique de l'éditeur d'image noircit en plus (voir `config::masquage_mots`).
+            ["autocollant-modele", v] => config::save_autocollant_modele(crate::win32::autocollants::Modele::depuis(v)),
+            ["autocollant-contour", v] => {
+                let (_, ombre) = config::load_autocollant_effets();
+                config::save_autocollant_effets(*v == "1", ombre);
+            }
+            ["autocollant-ombre", v] => {
+                let (contour, _) = config::load_autocollant_effets();
+                config::save_autocollant_effets(contour, *v == "1");
+            }
             ["masquage-auto", v] => config::save_masquage_auto(*v == "1"),
             ["masquage-mots", encoded] => config::save_masquage_mots(&crate::win32::cef_app::percent_decode(encoded)),
             ["widgets-scripts", v] => {
@@ -5997,6 +6006,10 @@ fn push_state(refs: &mut SettingsRefs) {
         objet.insert("widgetsScripts".into(), json!(crate::win32::widgets_scripts::actif()));
         objet.insert("masquageMots".into(), json!(config::load_masquage_mots()));
         objet.insert("masquageAuto".into(), json!(config::load_masquage_auto()));
+        let (autocollant_contour, autocollant_ombre) = config::load_autocollant_effets();
+        objet.insert("autocollantModele".into(), json!(config::load_autocollant_modele().cle()));
+        objet.insert("autocollantContour".into(), json!(autocollant_contour));
+        objet.insert("autocollantOmbre".into(), json!(autocollant_ombre));
         objet.insert("hoverSwayPercent".into(), json!((crate::ui::dock::hover_sway() * 100.0).round() as i32));
         // Les réglages de l'applet Batterie : seuil, période, et la liste des appareils (calculée
         // à chaque envoi — voir `batterie_reglages::etat_json`).
@@ -6482,7 +6495,7 @@ mod tests {
                 "la rangée « {cle} » n'est jamais rafraîchie par `updateSegmented`"
             );
         }
-        assert_eq!(vues, 21, "nombre de rangées de boutons dans la page (l'ÉCRAN des mascottes, le 2026-11-28 ; le MODE de défilement de l'éditeur, puis celui des barres gauche et droite, le 2026-11-25 ; le STYLE des super-héros, puis leur ANIMATION, le 2026-11-23 ; la LANGUE, le 2026-11-15 ; la texture de l'interface, puis celle des terminaux, le 2026-10-15 ; la couleur des ombres, le 2026-10-19 ; les coins du centre de la barre du haut, le 2026-10-31 ; les quatre formes des effets de fenêtres RETIRÉES le 2026-11-22 ; le PROFIL de performances, le 2026-11-11 ; la CARTE GRAPHIQUE, le 2026-11-14)");
+        assert_eq!(vues, 22, "nombre de rangées de boutons dans la page (le MODÈLE d'autocollant, le 2026-12-22 ; l'ÉCRAN des mascottes, le 2026-11-28 ; le MODE de défilement de l'éditeur, puis celui des barres gauche et droite, le 2026-11-25 ; le STYLE des super-héros, puis leur ANIMATION, le 2026-11-23 ; la LANGUE, le 2026-11-15 ; la texture de l'interface, puis celle des terminaux, le 2026-10-15 ; la couleur des ombres, le 2026-10-19 ; les coins du centre de la barre du haut, le 2026-10-31 ; les quatre formes des effets de fenêtres RETIRÉES le 2026-11-22 ; le PROFIL de performances, le 2026-11-11 ; la CARTE GRAPHIQUE, le 2026-11-14)");
     }
 
     /// ⭐ **UN CHAMP NUMÉRIQUE À CÔTÉ DE CHAQUE CURSEUR** (DEMANDE EXPLICITE 2026-11-28 : « entrer des valeurs directement à côté des curseurs de

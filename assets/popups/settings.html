@@ -5034,6 +5034,24 @@
           ]),
         );
         checkboxRow(box, state.masquageAuto === true, "Masquer automatiquement les informations privées à l'ouverture d'une capture dans l'éditeur", (checked) => go("masquage-auto", checked ? "1" : "0"));
+        // LES AUTOCOLLANTS (bouton « Autocollant » de l'éditeur, voir `win32::autocollants`) : le liseré et l'ombre.
+        segmented(box, {
+          label: "Autocollant : modèle de détourage",
+          options: [
+            { value: "precis", label: "Précis (170 Mo)" },
+            { value: "rapide", label: "Rapide (5 Mo)" },
+          ],
+          value: state.autocollantModele === "rapide" ? "rapide" : "precis",
+          dataKey: "autocollant-modele",
+          onSelect: (v) => go("autocollant-modele", v),
+        });
+        box.appendChild(
+          el("p", { class: "hint" }, [
+            "Précis (IS-Net) garde les détails fins — feuilles, poils, fils — mais pèse 170 Mo, téléchargés au premier usage. Rapide (U²-Net-p) ne pèse que 5 Mo et coupe plus. Le moteur d'exécution (onnxruntime, 69 Mo) est commun.",
+          ]),
+        );
+        checkboxRow(box, state.autocollantContour !== false, "Autocollant : ajouter un contour blanc", (checked) => go("autocollant-contour", checked ? "1" : "0"));
+        checkboxRow(box, state.autocollantOmbre !== false, "Autocollant : ajouter une ombre portée", (checked) => go("autocollant-ombre", checked ? "1" : "0"));
         // LE MASQUAGE AUTOMATIQUE (bouton « Masquer » de l'éditeur) : e-mails, téléphones, IBAN, cartes, clés… sont
         // repérés d'office ; ces mots-ci s'y ajoutent (voir `win32::donnees_privees`).
         box.appendChild(el("div", { class: "label" }, ["Mots à masquer en plus (séparés par des virgules)"]));
@@ -7645,6 +7663,7 @@
       // Le choix « Par section / Continu » du défilement de l'éditeur : sans
       // cette ligne, la voie rapide laisserait l'ancien bouton allumé.
       updateSegmented("editeur-defilement", state.editeurDefilementSection === false ? "0" : "1");
+      updateSegmented("autocollant-modele", state.autocollantModele === "rapide" ? "rapide" : "precis");
       updateSegmented("langue", state.langue || "auto");
       updateSegmented("ombre-couleur-affichee", state.ombreCouleurAffichee ? "affichee" : "reglee");
       if (state.ombreCentreHaut) {

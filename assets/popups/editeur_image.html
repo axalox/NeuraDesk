@@ -303,6 +303,9 @@
     <!-- ⭐ MASQUER (idée d'OddSnap) : l'OCR de Windows repère e-mails, téléphones, IBAN, cartes, clés et les mots des
          Réglages ; chaque zone devient un rectangle noir PLEIN, modifiable et annulable (voir editeurMasquer). -->
     <button id="b-masquer" title="Noircir automatiquement les informations privées (e-mails, téléphones, IBAN, cartes, clés, et les mots des Réglages)" disabled>Masquer</button>
+    <!-- ⭐ AUTOCOLLANT (idée d'OddSnap) : détoure le sujet (modèle U²-Net-p, en local), liseré et ombre selon les
+         Réglages ; le résultat est un NOUVEAU CALQUE, l'original est masqué. Premier usage : téléchargement du moteur. -->
+    <button id="b-autocollant" title="Détourer le sujet de l'image en autocollant (contour blanc et ombre, modèle local)" disabled>Autocollant</button>
     <span class="deroulant">
       <button class="ouvre-menu" title="Enregistrer l'image dans un fichier" disabled>Enregistrer ▾</button>
       <div class="menu" hidden>
@@ -1647,6 +1650,30 @@
     const reste = calques.length > 1 ? " Les autres calques gardent le texte : aplatissez avant d'enregistrer en XCF/PSD." : "";
     window.editeurMessage(zones.length + " zone(s) masquée(s) — vérifiez avant de partager." + reste, 6000);
   };
+  $("b-autocollant").addEventListener("click", () => envoyer("png", "autocollant"));
+  // L'autocollant reçu de Rust : un NOUVEAU calque centré (une seule entrée d'historique) ; les calques
+  // d'origine sont MASQUÉS, pas supprimés — l'œil du panneau des calques les rend.
+  window.editeurAutocollant = async (uri) => {
+    if (!chargee) return;
+    try {
+      const blob = await (await fetch(uri)).blob();
+      const image = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+      const neuf = nouvelleToile(image.width, image.height);
+      neuf.getContext("2d", { colorSpace: "srgb" }).drawImage(image, 0, 0);
+      image.close();
+      validerTexte();
+      historique.noter(etat());
+      const x = Math.round((largeur - neuf.width) / 2), y = Math.round((hauteur - neuf.height) / 2);
+      calques = [...calques.map((k) => ({ ...k, visible: false })), nouveauCalque("Autocollant", neuf, x, y)];
+      actif = calques.length - 1;
+      choisi = -1;
+      rendre();
+      window.editeurMessage("Autocollant posé sur un nouveau calque — l'image d'origine est masquée", 5000);
+    } catch (e) {
+      window.editeurMessage("Autocollant illisible");
+      go("erreur", String(e));
+    }
+  };
   $("b-texte-naps2").addEventListener("click", () => envoyer("png", "texte", "tesseract"));
   $("b-texte-copilot").addEventListener("click", () => envoyer("png", "texte", "windows"));
   $("b-png").addEventListener("click", () => window.editeurEnregistrer("png"));
@@ -1900,6 +1927,11 @@
   // annotations suivre. UNE seule navigation à la fin (deux se télescopent).
   // `NEURADESK_DEBUG_EDITEUR_MASQUER` : le geste du bouton « Masquer », sans clic.
   window.editeurDebugMasquer = () => envoyer("png", "masquer");
+  // `NEURADESK_DEBUG_EDITEUR_AUTOCOLLANT` : deux « clics » à 600 ms (le premier ne fait qu'armer si le moteur manque).
+  window.editeurDebugAutocollant = async () => {
+    await envoyer("png", "autocollant");
+    setTimeout(() => envoyer("png", "autocollant"), 600);
+  };
 
   window.editeurDebugGeometrie = (mode) => {
     const L = largeur, H = hauteur;

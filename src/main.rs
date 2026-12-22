@@ -49,6 +49,8 @@ fn main() {
     // `win32::decodeur_document`) : décode et SORT. Avant `dispatch_subprocess`
     // sans le contredire — il ne lit que la ligne de commande, aucun appel CEF.
     win32::decodeur_document::executer_si_demande();
+    // LE DÉTOUREUR des autocollants (voir `win32::autocollants`) : détoure et SORT — sous-processus, pour qu'un plantage d'onnxruntime ne tue pas les barres.
+    win32::autocollants::executer_si_demande();
 
     // LA RECHERCHE DANS LE CONTENU DES FICHIERS et son filtre PDF (voir
     // `win32::recherche_contenu`, `win32::recherche_filtre`) : même discipline.

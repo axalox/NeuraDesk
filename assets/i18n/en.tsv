@@ -5058,3 +5058,11 @@ Noircir automatiquement les informations privées (e-mails, téléphones, IBAN, 
 Mots à masquer en plus (séparés par des virgules)	Extra words to hide (comma-separated)
 Le bouton « Masquer » de l'éditeur noircit d'office les adresses e-mail, numéros de téléphone, IBAN, cartes bancaires, numéros de sécurité sociale et clés d'accès, plus les mots ci-dessus. La lecture du texte n'est pas infaillible : vérifiez l'image avant de la partager.	The editor's “Hide” button blacks out e-mail addresses, phone numbers, IBANs, bank cards, social security numbers and access keys on its own, plus the words above. Text recognition is not infallible: check the image before sharing it.
 Masquer automatiquement les informations privées à l'ouverture d'une capture dans l'éditeur	Automatically hide private information when a capture opens in the editor
+Autocollant	Sticker
+Détourer le sujet de l'image en autocollant (contour blanc et ombre, modèle local)	Cut out the image's subject as a sticker (white outline and shadow, local model)
+Autocollant : ajouter un contour blanc	Sticker: add a white outline
+Autocollant : ajouter une ombre portée	Sticker: add a drop shadow
+Autocollant : modèle de détourage	Sticker: cut-out model
+Précis (170 Mo)	Precise (170 MB)
+Rapide (5 Mo)	Fast (5 MB)
+Précis (IS-Net) garde les détails fins — feuilles, poils, fils — mais pèse 170 Mo, téléchargés au premier usage. Rapide (U²-Net-p) ne pèse que 5 Mo et coupe plus. Le moteur d'exécution (onnxruntime, 69 Mo) est commun.	Precise (IS-Net) keeps fine details — leaves, fur, threads — but weighs 170 MB, downloaded on first use. Fast (U²-Net-p) is only 5 MB and cuts more. The runtime (onnxruntime, 69 MB) is shared.

@@ -2705,6 +2705,26 @@ pub fn load_masquage_auto() -> bool {
     read_config_floats("masquage_auto.txt").and_then(|v| v.first().copied()).is_some_and(|v| v == 1.0)
 }
 
+/// Les effets de l'autocollant (voir `win32::autocollants`) : `(contour blanc, ombre)` — tous deux actifs par défaut.
+pub fn load_autocollant_effets() -> (bool, bool) {
+    let v = read_config_floats("autocollant_effets.txt").unwrap_or_default();
+    (v.first().is_none_or(|&c| c == 1.0), v.get(1).is_none_or(|&o| o == 1.0))
+}
+
+pub fn save_autocollant_effets(contour: bool, ombre: bool) {
+    write_config("autocollant_effets.txt", format!("{},{}", u8::from(contour), u8::from(ombre)));
+}
+
+/// Le modèle de détourage des autocollants (voir `win32::autocollants::Modele`) : `precis` (IS-Net) ou `rapide` (U²-Net-p).
+pub fn load_autocollant_modele() -> crate::win32::autocollants::Modele {
+    let texte = config_path("autocollant_modele.txt").and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+    crate::win32::autocollants::Modele::depuis(&texte)
+}
+
+pub fn save_autocollant_modele(modele: crate::win32::autocollants::Modele) {
+    write_config("autocollant_modele.txt", modele.cle().to_string());
+}
+
 pub fn save_masquage_auto(actif: bool) {
     write_config("masquage_auto.txt", u8::from(actif).to_string());
 }

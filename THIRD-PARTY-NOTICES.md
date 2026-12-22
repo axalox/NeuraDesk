@@ -306,3 +306,11 @@ n'est repris tel quel.
 Les scripts du dossier `mods\` (`src/win32/widgets_scripts.rs`) sont exécutés par **Rhai**, <https://rhai.rs>, licence **MIT OU Apache-2.0**
 (fonctionnalité `no_module` : aucun `import`). L'idée vient des mods de **WinRust**, <https://github.com/HuhDept/WinRust>, **Apache-2.0** ;
 aucun code n'en est repris, le format est du Rhai ordinaire (en-tête de commentaires + fonction `widget()`).
+
+### Autocollants (détourage de l'éditeur d'image) — téléchargés à la demande, NON livrés
+Le bouton « Autocollant » (`src/win32/autocollants.rs`, `decoupage.rs`) détoure un sujet avec **IS-Net** (`isnet-general-use.onnx`, le défaut,
+<https://github.com/xuebinqin/DIS>) ou **U²-Net-p** (`u2netp.onnx`, <https://github.com/xuebinqin/U-2-Net>), Xuebin Qin et al., licence **Apache-2.0**
+pour les deux, tels que publiés par **rembg**, <https://github.com/danielgatis/rembg> (**MIT**), et
+l'exécute avec **ONNX Runtime 1.22.0**, Microsoft, <https://github.com/microsoft/onnxruntime>, licence **MIT**. Ni le modèle ni les DLL ne sont dans
+le zip : ils se téléchargent après confirmation de l'utilisateur, SHA-256 vérifié. L'idée vient d'**OddSnap**, <https://github.com/jasperdevs/odd-snap>
+(GPL-3.0) ; aucun code n'en est repris. ⛔ **BRIA RMBG est écarté** (licence non commerciale).
