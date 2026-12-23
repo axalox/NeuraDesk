@@ -64,8 +64,9 @@ pub struct Assembleur {
     derniere: Vec<u8>,
     empreintes: Vec<Signature>,
     position: i64,
-    /// Le pied fixe de la dernière photo (ses `bas` dernières lignes).
-    bas: usize,
+    /// Le pied fixe à reposer à la fin. Il vient de la photo qui a fixé le bas de `lignes` (et NON de la dernière) :
+    /// `lignes` suivi de `pied` se termine exactement comme cette photo. Vide : `lignes` porte déjà le bas de la page.
+    pied: Vec<u8>,
     dernier_dy: i64,
     /// Le meilleur candidat du dernier échec : `(dy, lignes concordantes, lignes comparées)`, pour le diagnostic.
     dernier_echec: Option<(i64, usize, usize)>,
@@ -152,7 +153,7 @@ impl Assembleur {
             derniere: Vec::new(),
             empreintes: Vec::new(),
             position: 0,
-            bas: 0,
+            pied: Vec::new(),
             dernier_dy: 0,
             dernier_echec: None,
             jonctions: Vec::new(),
@@ -170,7 +171,7 @@ impl Assembleur {
     /// Pourquoi la dernière photo perdue l'a été : meilleur décalage essayé, lignes concordantes sur lignes comparées, bandes fixes.
     pub fn raison_du_dernier_echec(&self) -> String {
         match self.dernier_echec {
-            Some((dy, c, t)) => format!("meilleur dy={dy}, {c} concordantes sur {t} comparees, haut fixe {}, bas fixe {}", 0, self.bas),
+            Some((dy, c, t)) => format!("meilleur dy={dy}, {c} concordantes sur {t} comparees, pied fixe {}", self.pied.len() / self.octets_par_ligne()),
             None => "aucun candidat".to_string(),
         }
     }
@@ -212,11 +213,16 @@ impl Assembleur {
         let Some(dy) = self.chercher_decalage(&empreintes, haut, bas) else {
             return Etape::Perdu;
         };
+        // La page n'a pas bougé, quelque chose s'y anime : on garde la photo de référence, un défilement lent s'accumule.
+        if dy == 0 {
+            return Etape::Identique;
+        }
         // Le pied fixe n'appartient pas au contenu : à la première occasion où on le
         // connaît, on retire celui que la première photo a posé dans l'image.
-        if bas > 0 && self.lignes_actuelles() == self.hauteur && self.bas == 0 {
+        let image_intacte = self.position == 0 && self.haut_abs == 0 && self.lignes_actuelles() == self.hauteur;
+        if bas > 0 && image_intacte {
             let garde = (self.hauteur - bas) * self.octets_par_ligne();
-            self.lignes.truncate(garde);
+            self.pied = self.lignes.split_off(garde);
         }
         let position = self.position + dy;
         let (debut, fin) = (position, position + (self.hauteur - bas) as i64);
@@ -228,6 +234,7 @@ impl Assembleur {
             }
             if a_ajouter > 0 {
                 self.jonctions.push(self.lignes_actuelles());
+                self.pied = image[(self.hauteur - bas) * self.octets_par_ligne()..].to_vec();
             }
             for r in bas_image.max(debut)..fin {
                 let y = (r - position) as usize;
@@ -256,7 +263,6 @@ impl Assembleur {
         self.derniere = image.to_vec();
         self.empreintes = empreintes;
         self.position = position;
-        self.bas = bas;
         self.dernier_dy = dy;
         Etape::Decale(dy)
     }
@@ -282,7 +288,7 @@ impl Assembleur {
         (haut, bas)
     }
 
-    /// Le décalage `dy` (≠ 0) tel que `nouvelle[y] == ancienne[y + dy]`, s'il y en a un de sûr.
+    /// Le décalage `dy` tel que `nouvelle[y] == ancienne[y + dy]`, s'il y en a un de sûr. `0` : la page n'a pas bougé.
     fn chercher_decalage(&mut self, nouvelles: &[Signature], haut: usize, bas: usize) -> Option<i64> {
         let h = self.hauteur;
         let utiles: Vec<bool> = nouvelles.iter().map(utile).collect();
@@ -290,6 +296,13 @@ impl Assembleur {
         let limite = h as i64 - recouvrement_min;
         let mut meilleur: Option<(usize, i64)> = None;
         let mut meilleur_echec: Option<(f32, i64, usize, usize)> = None;
+        // Ne pas bouger concourt aussi : sinon une page animée se raccorde à ±1 ligne (MESURÉ, 2026-12-23).
+        let (mut immobiles, mut total_immobile) = (0usize, 0usize);
+        for y in (haut..h - bas).filter(|&y| utiles[y]) {
+            total_immobile += 1;
+            immobiles += usize::from(proche_souple(&nouvelles[y], &self.empreintes[y]));
+        }
+        let part_immobile = if total_immobile >= MIN_LIGNES_UTILES { immobiles as f32 / total_immobile as f32 } else { 0.0 };
         for dy in -limite..=limite {
             if dy == 0 {
                 continue;
@@ -326,7 +339,16 @@ impl Assembleur {
             }
         }
         self.dernier_echec = if meilleur.is_none() { meilleur_echec.map(|(_, dy, c, t)| (dy, c, t)) } else { None };
-        meilleur.map(|(_, dy)| dy)
+        // À la proportion et non au nombre : un grand `dy` compare moins de lignes.
+        let (concordent, dy) = meilleur?;
+        let part_du_meilleur = concordent as f32 / self.comparables(&utiles, dy, haut, bas) as f32;
+        Some(if part_immobile >= part_du_meilleur { 0 } else { dy })
+    }
+
+    /// Combien de lignes le vote compare pour le décalage `dy`.
+    fn comparables(&self, utiles: &[bool], dy: i64, haut: usize, bas: usize) -> usize {
+        let fin = (self.hauteur - bas) as i64;
+        (haut..self.hauteur - bas).filter(|&y| utiles[y] && (haut as i64..fin).contains(&(y as i64 + dy))).count()
     }
 
     /// L'image finie : `(pixels, hauteur)`, le pied fixe posé à la fin. `None` si aucune photo n'a été donnée.
@@ -334,11 +356,7 @@ impl Assembleur {
         if self.derniere.is_empty() {
             return None;
         }
-        if self.bas > 0 {
-            let depart = (self.hauteur - self.bas) * self.octets_par_ligne();
-            let pied = self.derniere[depart..].to_vec();
-            self.lignes.extend_from_slice(&pied);
-        }
+        self.lignes.extend_from_slice(&self.pied);
         let hauteur = self.lignes.len() / self.octets_par_ligne();
         Some((self.lignes, hauteur))
     }
@@ -609,5 +627,59 @@ mod tests {
         let mut photo = fenetre(&p, 30, 100);
         photo[40 * L * 4..42 * L * 4].fill(1);
         assert_eq!(a.ajouter(&photo), Etape::Decale(30));
+    }
+
+    const LARGE: usize = 48;
+
+    /// Une page dont les lignes voisines se ressemblent (blocs de 8 lignes), comme un texte ou une image réels.
+    fn page_en_blocs(hauteur: usize) -> Vec<u8> {
+        let mut v = Vec::with_capacity(hauteur * LARGE * 4);
+        for y in 0..hauteur {
+            for x in 0..LARGE {
+                let gris = (((y / 8) * 73 + (x / 4) * 41 + (y / 8) * (x / 4) * 29) % 180) as u8;
+                v.extend_from_slice(&[gris, gris, gris, 255]);
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn une_page_immobile_qui_s_anime_ne_grandit_pas() {
+        let p = page_en_blocs(600);
+        let photo = |debut: usize| p[debut * LARGE * 4..(debut + 100) * LARGE * 4].to_vec();
+        let mut a = Assembleur::nouveau(LARGE, 100, 10_000);
+        a.ajouter(&photo(0));
+        assert_eq!(a.ajouter(&photo(40)), Etape::Decale(40));
+        // Une bande qui change (3 plages sur 12, 30 lignes sur 100) sans que la page bouge.
+        for tour in 0..6 {
+            let mut animee = photo(40);
+            for y in 20..50 {
+                for x in 0..11 {
+                    let i = (y * LARGE + x) * 4;
+                    let gris = if tour % 2 == 0 { 250 } else { 215 };
+                    animee[i..i + 3].copy_from_slice(&[gris, gris, gris]);
+                }
+            }
+            assert_eq!(a.ajouter(&animee), Etape::Identique, "photo {tour}");
+        }
+        let (image, h) = a.terminer().unwrap();
+        assert_eq!(h, 140);
+        assert_eq!(image, p[..140 * LARGE * 4].to_vec());
+    }
+
+    #[test]
+    fn un_pied_apparu_apres_coup_n_est_pas_recolle_deux_fois() {
+        let p = page(600);
+        let bandeau = page(900)[800 * L * 4..820 * L * 4].to_vec();
+        let avec_bandeau = |debut: usize| [lignes(&p, debut, debut + 80), bandeau.clone()].concat();
+        let mut a = Assembleur::nouveau(L, 100, 10_000);
+        a.ajouter(&fenetre(&p, 0, 100));
+        a.ajouter(&fenetre(&p, 50, 100));
+        assert_eq!(a.ajouter(&avec_bandeau(100)), Etape::Decale(50));
+        // On remonte : le bandeau est maintenant reconnu comme fixe, mais l'image le porte déjà en bas.
+        assert_eq!(a.ajouter(&avec_bandeau(60)), Etape::Decale(-40));
+        let (image, h) = a.terminer().unwrap();
+        assert_eq!(h, 200);
+        assert_eq!(image, [lignes(&p, 0, 180), bandeau].concat());
     }
 }
