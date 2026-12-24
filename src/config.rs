@@ -4364,7 +4364,7 @@ pub fn load_dates() -> Vec<DatePersonnalisee> {
 
 /// Sauvegarde les dates saisies, reprises au prochain lancement (voir
 /// `load_dates`). Mêmes garanties (best-effort) que `save_clipboard_history`.
-pub fn save_dates(liste: &[DatePersonnalisee]) {
+pub fn save_dates(liste: &[DatePersonnalisee]) -> bool {
     let mut table = toml::Table::new();
     table.insert(
         "dates".to_string(),
@@ -4388,7 +4388,7 @@ pub fn save_dates(liste: &[DatePersonnalisee]) {
                 .collect(),
         ),
     );
-    write_config(DATES_FILE, table.to_string());
+    write_config_atomique(DATES_FILE, table.to_string())
 }
 
 /// **UNE FÊTE DE LA TABLE À RAPPELER** — DEMANDE EXPLICITE (2026-09-23) :
@@ -4443,7 +4443,7 @@ pub fn load_rappels_fetes() -> Vec<RappelFete> {
         .collect()
 }
 
-pub fn save_rappels_fetes(liste: &[RappelFete]) {
+pub fn save_rappels_fetes(liste: &[RappelFete]) -> bool {
     let mut table = toml::Table::new();
     table.insert(
         "rappels".to_string(),
@@ -4460,7 +4460,7 @@ pub fn save_rappels_fetes(liste: &[RappelFete]) {
                 .collect(),
         ),
     );
-    write_config(RAPPELS_FETES_FILE, table.to_string());
+    write_config_atomique(RAPPELS_FETES_FILE, table.to_string())
 }
 
 /// Rappel automatique sur les JOURS FÉRIÉS — réglage **GLOBAL**, lui, et c'est

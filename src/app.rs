@@ -14501,6 +14501,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 crate::win32::commandes::recharger_apres_synchro();
                 crate::win32::surveillance::recharger();
                 crate::win32::ssh_serveurs::recharger();
+                let _verrou = crate::win32::calendrier_synchro::verrou();
+                crate::win32::calendrier_synchro::recharger(&mut dates, &mut rappels_fetes);
             }
             crate::win32::cef_notes::dispatch_actions(&mut notes);
             // La synchro des notes met la liste d'accord avec le serveur (voir `win32::notes_sync::tick`) ;

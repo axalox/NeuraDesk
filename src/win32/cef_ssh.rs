@@ -401,7 +401,7 @@ pub fn dispatch_actions() {
             ["commandes-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Commandes),
             ["serveurs-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Ssh),
             ["serveurs-sync-maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
-            ["serveurs-doublon", choix, id] => crate::win32::fichiers_sync::trancher_doublon_ssh(id, *choix == "ici"),
+            ["serveurs-doublon", choix, id] => crate::win32::fichiers_sync::trancher_doublon(id, *choix == "ici"),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }

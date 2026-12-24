@@ -257,7 +257,7 @@ fn push_state(dates: &[config::DatePersonnalisee], rappels: &[config::RappelFete
     // ne navigue.
     let mut cle = format!("{annee} {mois} {jour} | {} {} {}", auj.annee, auj.mois, auj.jour);
     for d in dates {
-        cle.push_str(&format!("|{} {} {} {:?} {:?}", d.nom, d.jour, d.mois, d.genre, d.annee));
+        cle.push_str(&format!("|{} {} {} {:?} {:?} {}", d.nom, d.jour, d.mois, d.genre, d.annee, d.rappel));
     }
     // ⚠️ **LES RAPPELS DE FÊTES AUSSI, ET C'EST UN PIÈGE PAYÉ D'AVANCE** : la
     // liste FÊTES les affiche désormais, or ils se modifient DANS CETTE PAGE
@@ -267,6 +267,18 @@ fn push_state(dates: &[config::DatePersonnalisee], rappels: &[config::RappelFete
     for r in rappels {
         cle.push_str(&format!("|r{} {} {}", r.nom, r.jour, r.mois));
     }
+    let sync = crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Calendrier);
+    let doublons = crate::win32::fichiers_sync::doublons_calendrier();
+    let actif = crate::win32::fichiers_sync::est_actif(crate::win32::fichiers_sync::Famille::Calendrier);
+    let homonymes: Vec<serde_json::Value> = if actif {
+        crate::win32::calendrier_synchro::homonymes(dates, &crate::win32::calendrier_synchro::homonymes_gardes())
+            .into_iter()
+            .map(|(cle, rangs)| json!({ "cle": cle, "rangs": rangs }))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    cle.push_str(&format!("|s{sync}{doublons}{homonymes:?}"));
     if PAYLOAD.with(|c| c.borrow().as_ref().is_some_and(|(k, _)| *k == cle)) {
         return;
     }
@@ -305,7 +317,7 @@ fn push_state(dates: &[config::DatePersonnalisee], rappels: &[config::RappelFete
         .collect();
     let liste: Vec<serde_json::Value> = dates
         .iter()
-        .map(|d| json!({ "nom": d.nom, "jour": d.jour, "mois": d.mois, "rappel": d.rappel, "genre": d.genre.cle(), "annee": d.annee }))
+        .map(|d| json!({ "ref": crate::win32::calendrier_synchro::reference_date(d), "nom": d.nom, "jour": d.jour, "mois": d.mois, "rappel": d.rappel, "genre": d.genre.cle(), "annee": d.annee }))
         .collect();
     // **LES PRÉNOMS DE LA TABLE QUI PORTENT UNE ALARME** — demande explicite :
     // « fais apparaitre les prénoms pour lesquels il y a une alarme dans la liste
@@ -329,6 +341,9 @@ fn push_state(dates: &[config::DatePersonnalisee], rappels: &[config::RappelFete
         "fetes": fetes,
         "dates": liste,
         "rappelsFetes": rappels_fetes,
+        "sync": sync,
+        "doublons": doublons,
+        "homonymes": homonymes,
         "contentScale": CONTENT_SCALE.with(|c| c.get()),
     });
     let js = format!("window.setState({payload})");
@@ -349,7 +364,12 @@ fn resultats_json(texte: &str, dates: &[config::DatePersonnalisee], rappels: &[c
                 fetes::Cible::Saisie(i) => ("saisie", json!(i)),
                 fetes::Cible::Calculee => ("calculee", serde_json::Value::Null),
             };
+            let reference = match r.cible {
+                fetes::Cible::Saisie(i) => dates.get(i).map(crate::win32::calendrier_synchro::reference_date),
+                _ => None,
+            };
             json!({
+                "ref": reference,
                 "nom": r.nom, "jour": r.jour, "mois": r.mois,
                 "categorie": r.categorie.cle(),
                 "cible": cible, "index": index, "rappel": r.rappel,
@@ -375,7 +395,7 @@ fn resultats_json(texte: &str, dates: &[config::DatePersonnalisee], rappels: &[c
 ///
 /// ⚠️ **ET LE DÉFAUT ÉTAIT PIRE QUE COSMÉTIQUE** : `add` et `remove` DÉCALENT les
 /// index des dates saisies, or c'est par cet index que la cloche les adresse
-/// (`calendar/rappel/<index>`). Une liste de résultats périmée aurait donc coché
+/// (`calendar/rappel/<ref>`). Une liste de résultats périmée aurait donc coché
 /// le rappel d'une AUTRE date que celle affichée. Republier après chaque
 /// changement ferme les deux.
 fn republier_recherche(dates: &[config::DatePersonnalisee], rappels: &[config::RappelFete]) {
@@ -486,7 +506,14 @@ fn remplacer_date(dates: &mut [config::DatePersonnalisee], index: usize, date: c
 /// pas de correction devinable. Voir `analyser_date`, qui porte cette règle
 /// pour les DEUX verbes qui écrivent une date.
 pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mut Vec<config::RappelFete>) {
-    for action in cef_popup::drain_actions(&SLOT) {
+    let actions = cef_popup::drain_actions(&SLOT);
+    if actions.is_empty() {
+        return;
+    }
+    // La synchro a pu écrire depuis le dernier relevé : on repart du disque avant de modifier puis réécrire.
+    let _verrou = crate::win32::calendrier_synchro::verrou();
+    crate::win32::calendrier_synchro::recharger(dates, rappels);
+    for action in actions {
         let Some(reste) = action.strip_prefix("calendar/") else {
             eprintln!("[neuradesk][cef] action calendrier inconnue : {action:?}");
             continue;
@@ -497,6 +524,16 @@ pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mu
         let parts: Vec<String> = reste.split('/').map(crate::win32::cef_app::percent_decode).collect();
         match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
             ["close"] => cef_popup::fermer_par_geste(&SLOT),
+            ["sync"] => {
+                crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Calendrier);
+                push_state(dates, rappels);
+            }
+            ["sync-maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
+            ["doublon", choix, id] => crate::win32::fichiers_sync::trancher_doublon(id, *choix == "ici"),
+            ["homonymes", cle] => {
+                crate::win32::calendrier_synchro::garder_les_homonymes(cle);
+                push_state(dates, rappels);
+            }
             // **LA PAGE EST PRÊTE : ON OUBLIE CE QUI A ÉTÉ POUSSÉ.** Un état
             // envoyé avant ce verbe est tombé dans le vide (la fenêtre est
             // PRÉCHARGÉE, et `execute_js` sur une page sans `window.setState` ne
@@ -544,7 +581,7 @@ pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mu
                 push_state(dates, rappels);
                 republier_recherche(dates, rappels);
             }
-            // "calendar/modifier/<index>/<genre>/<nom>/<jour>/<mois>/<0|1>/<annee>"
+            // "calendar/modifier/<ref>/<genre>/<nom>/<jour>/<mois>/<0|1>/<annee>"
             // — MODIFIER une date SAISIE existante, DEMANDE EXPLICITE
             // (2026-09-23) : « je voudrais avoir la possibilité de modifier les
             // données d'un anniversaire depuis le dash calendrier ».
@@ -556,19 +593,15 @@ pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mu
             // un anniversaire peut devenir une fête personnalisée. La ligne ne
             // change pas de place pour autant (on remplace sur place), donc
             // l'index reste valide après coup.
-            ["modifier", index, genre, nom, jour, mois, rappel, annee] => {
+            ["modifier", visee, genre, nom, jour, mois, rappel, annee] => {
                 // L'index est vérifié AVANT la validation de la date : un rang
                 // périmé est la condition la plus alarmante (l'utilisateur a
                 // édité une ligne qui a bougé), et le journal doit le dire
                 // d'abord.
-                let Ok(index) = index.parse::<usize>() else {
-                    eprintln!("[neuradesk][cef] modification refusée (rang illisible) : {index:?}");
+                let Some(index) = crate::win32::calendrier_synchro::rang(dates, visee) else {
+                    eprintln!("[neuradesk][cef] modification refusée (date disparue) : {visee:?}");
                     continue;
                 };
-                if index >= dates.len() {
-                    eprintln!("[neuradesk][cef] modification refusée (rang inconnu) : {index}");
-                    continue;
-                }
                 let Some(date) = analyser_date(genre, nom, jour, mois, rappel, annee) else {
                     continue;
                 };
@@ -641,8 +674,8 @@ pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mu
                 // paraîtrait ignoré alors qu'il a bien été enregistré.
                 republier_recherche(dates, rappels);
             }
-            ["remove", index] => {
-                if let Ok(index) = index.parse::<usize>() {
+            ["remove", visee] => {
+                if let Some(index) = crate::win32::calendrier_synchro::rang(dates, visee) {
                     if index < dates.len() {
                         dates.remove(index);
                         config::save_dates(dates);
@@ -653,8 +686,8 @@ pub fn dispatch_actions(dates: &mut Vec<config::DatePersonnalisee>, rappels: &mu
                     }
                 }
             }
-            ["rappel", index, actif] => {
-                if let Ok(index) = index.parse::<usize>() {
+            ["rappel", visee, actif] => {
+                if let Some(index) = crate::win32::calendrier_synchro::rang(dates, visee) {
                     if let Some(a) = dates.get_mut(index) {
                         a.rappel = *actif == "1";
                         config::save_dates(dates);

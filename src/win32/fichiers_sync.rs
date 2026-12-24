@@ -79,6 +79,8 @@ pub enum Famille {
     Surveillance,
     /// Les serveurs de l'applet SSH (`ssh.toml`) : UN élément par serveur, sans secret ni clé.
     Ssh,
+    /// L'applet Calendrier : UN élément par date saisie ou fête à rappeler (voir `calendrier_synchro`).
+    Calendrier,
 }
 
 impl Famille {
@@ -91,6 +93,7 @@ impl Famille {
             Famille::RssFlux => "rssflux",
             Famille::Surveillance => "surveillance",
             Famille::Ssh => "ssh",
+            Famille::Calendrier => "calendrier",
         }
     }
 
@@ -103,6 +106,7 @@ impl Famille {
             "rssflux" => Some(Famille::RssFlux),
             "surveillance" => Some(Famille::Surveillance),
             "ssh" => Some(Famille::Ssh),
+            "calendrier" => Some(Famille::Calendrier),
             _ => None,
         }
     }
@@ -115,6 +119,7 @@ impl Famille {
             Famille::Rss | Famille::RssFlux => crate::win32::rss_synchro::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
             Famille::Surveillance => crate::win32::surveillance::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
             Famille::Ssh => crate::win32::ssh_serveurs::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
+            Famille::Calendrier => crate::win32::calendrier_synchro::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
         }
     }
 }
@@ -181,7 +186,8 @@ fn nom_sur(famille: Famille, dossier: bool, reference: &str) -> bool {
         (Famille::RssFlux, false) => crate::win32::rss_publication::reference_valide(reference),
         (Famille::Surveillance, true) => false,
         (Famille::Surveillance, false) => reference == REFERENCE_SURVEILLANCE,
-        (Famille::Ssh, true) => false,
+        (Famille::Ssh | Famille::Calendrier, true) => false,
+        (Famille::Calendrier, false) => crate::win32::calendrier_synchro::reference_valide(reference),
         (Famille::Ssh, false) => reference.len() == 16 && reference.bytes().all(|o| o.is_ascii_hexdigit()),
     }
 }
@@ -223,6 +229,13 @@ pub fn element_de_objet(o: &Objet) -> Option<Element> {
     {
         return None;
     }
+    if famille == Famille::Calendrier
+        && e.contenu.as_deref().is_some_and(|t| {
+            crate::win32::calendrier_synchro::lire_le_texte(t).is_none_or(|x| crate::win32::calendrier_synchro::reference(&x) != e.reference)
+        })
+    {
+        return None;
+    }
     if famille == Famille::RssFlux && e.contenu.as_deref().is_some_and(|t| !crate::win32::rss_publication::texte_valide(&e.reference, t)) {
         return None;
     }
@@ -256,7 +269,8 @@ pub struct Geste {
 
 /// Le même serveur SSH, différent ici et sur le serveur de synchro, sans état commun : à l'utilisateur de choisir.
 #[derive(Clone, Debug, PartialEq)]
-pub struct DoublonSsh {
+pub struct Doublon {
+    pub famille: Famille,
     pub id: String,
     pub ici: String,
     pub serveur: String,
@@ -264,7 +278,7 @@ pub struct DoublonSsh {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Plan {
-    pub doublons: Vec<DoublonSsh>,
+    pub doublons: Vec<Doublon>,
     pub ecrire: Vec<Geste>,
     pub supprimer: Vec<Geste>,
     /// Les versions locales écrasées par un conflit : à garder dans `.conflits\`.
@@ -366,10 +380,10 @@ pub fn reconcilier(etat: &mut EtatFichiers, locaux: &[Local], actives: &[Famille
             continue;
         }
 
-        if famille == Famille::Ssh && b.is_none() {
+        if matches!(famille, Famille::Ssh | Famille::Calendrier) && b.is_none() {
             if let (Some(l), Some(m)) = (l, m.as_ref()) {
                 let texte = |e: &Element| e.contenu.clone().unwrap_or_default();
-                plan.doublons.push(DoublonSsh { id: id.clone(), ici: texte(&l.element), serveur: texte(m) });
+                plan.doublons.push(Doublon { famille, id: id.clone(), ici: texte(&l.element), serveur: texte(m) });
                 continue;
             }
         }
@@ -482,7 +496,7 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
         let dossiers = match f {
             Famille::Script => scripts::lister_dossiers(&racine),
             Famille::Touches => configs::lister_dossiers(&racine),
-            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => Vec::new(),
+            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh | Famille::Calendrier => Vec::new(),
         };
         sortie.extend(dossiers.into_iter().map(|d| Local { element: Element { famille: *f, reference: d, contenu: None }, modifie: 0 }));
         match f {
@@ -519,6 +533,15 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
                 let Some(elements) = crate::win32::ssh_serveurs::elements_du_disque() else { return None };
                 let modifie = modifie_de(&chemin);
                 for (reference, texte) in elements {
+                    sortie.push(Local { element: Element { famille: *f, reference, contenu: Some(texte) }, modifie });
+                }
+            }
+            Famille::Calendrier => {
+                // Illisible : on saute TOUTE la passe.
+                let Some(elements) = crate::win32::calendrier_synchro::elements_du_disque() else { return None };
+                for (reference, texte) in elements {
+                    let chemin = crate::win32::calendrier_synchro::chemin_de(&reference);
+                    let modifie = chemin.map_or(0, |c| modifie_de(&c));
                     sortie.push(Local { element: Element { famille: *f, reference, contenu: Some(texte) }, modifie });
                 }
             }
@@ -608,6 +631,8 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
         }
         (Famille::Ssh, None) => Ok(()),
         (Famille::Ssh, Some(texte)) => crate::win32::ssh_serveurs::ecrire_depuis_synchro(texte),
+        (Famille::Calendrier, None) => Ok(()),
+        (Famille::Calendrier, Some(texte)) => crate::win32::calendrier_synchro::ecrire_depuis_synchro(texte),
         (Famille::Surveillance, None) => Ok(()),
         (Famille::Surveillance, Some(texte)) => crate::win32::surveillance::ecrire_depuis_synchro(texte),
         (Famille::Rss, None) => Ok(()),
@@ -656,8 +681,11 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
     if e.famille == Famille::Ssh {
         return crate::win32::ssh_serveurs::supprimer_depuis_synchro(&e.reference);
     }
+    if e.famille == Famille::Calendrier {
+        return crate::win32::calendrier_synchro::supprimer_depuis_synchro(&e.reference);
+    }
     // ⛔ Une liste de commandes ne se supprime JAMAIS à distance : un autre PC qui la vide l'écrit vide, il ne la détruit pas.
-    if matches!(e.famille, Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh) {
+    if matches!(e.famille, Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh | Famille::Calendrier) {
         return Ok(());
     }
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
@@ -666,7 +694,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         let vivant = match e.famille {
             Famille::Script => scripts::lire(&racine, &e.reference).ok(),
             Famille::Touches => configs::lire_brut(&racine, &e.reference).ok(),
-            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => None,
+            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh | Famille::Calendrier => None,
         };
         if let Some(t) = vivant {
             crate::win32::recus::garder(&racine, &e.reference, &t, crate::win32::agenda_partage::maintenant_ms());
@@ -676,7 +704,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
     let existe = |f: Famille| match f {
         Famille::Script => scripts::lire(&racine, &e.reference).is_ok(),
         Famille::Touches => configs::lire_brut(&racine, &e.reference).is_ok(),
-        Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => false,
+        Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh | Famille::Calendrier => false,
     };
     if !e.est_dossier() && !existe(e.famille) {
         return Ok(());
@@ -686,7 +714,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         (Famille::Script, true) => scripts::supprimer_dossier(&racine, &e.reference),
         (Famille::Touches, false) => configs::supprimer(&racine, &e.reference),
         (Famille::Touches, true) => configs::supprimer_dossier(&racine, &e.reference),
-        (Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh, _) => Ok(()),
+        (Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh | Famille::Calendrier, _) => Ok(()),
     }
 }
 
@@ -731,11 +759,12 @@ struct Reglages {
     rssflux: bool,
     surveillance: bool,
     ssh: bool,
+    calendrier: bool,
 }
 
 impl Reglages {
     fn actives(self) -> Vec<Famille> {
-        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes), (self.rss, Famille::Rss), (self.rssflux, Famille::RssFlux), (self.surveillance, Famille::Surveillance), (self.ssh, Famille::Ssh)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
+        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes), (self.rss, Famille::Rss), (self.rssflux, Famille::RssFlux), (self.surveillance, Famille::Surveillance), (self.ssh, Famille::Ssh), (self.calendrier, Famille::Calendrier)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
     }
 }
 
@@ -746,9 +775,9 @@ struct Statut {
     en_cours: bool,
 }
 
-static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false, rss: false, rssflux: false, surveillance: false, ssh: false });
+static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false, rss: false, rssflux: false, surveillance: false, ssh: false, calendrier: false });
 static ETAT: Mutex<EtatFichiers> = Mutex::new(EtatFichiers { magasin: Magasin::new(), base: BTreeMap::new() });
-static DOUBLONS: Mutex<Vec<DoublonSsh>> = Mutex::new(Vec::new());
+static DOUBLONS: Mutex<Vec<Doublon>> = Mutex::new(Vec::new());
 static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, en_cours: false });
 static COMPTE: Mutex<String> = Mutex::new(String::new());
 static DEMARRE: AtomicBool = AtomicBool::new(false);
@@ -774,6 +803,7 @@ fn lire_les_reglages() -> Reglages {
         rssflux: v["rssflux"].as_bool().unwrap_or(false),
         surveillance: v["surveillance"].as_bool().unwrap_or(false),
         ssh: v["ssh"].as_bool().unwrap_or(false),
+        calendrier: v["calendrier"].as_bool().unwrap_or(false),
     }
 }
 
@@ -781,7 +811,7 @@ fn ecrire_les_reglages(r: Reglages) {
     if cfg!(test) {
         return;
     }
-    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes, "rss": r.rss, "rssflux": r.rssflux, "surveillance": r.surveillance, "ssh": r.ssh }).to_string());
+    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes, "rss": r.rss, "rssflux": r.rssflux, "surveillance": r.surveillance, "ssh": r.ssh, "calendrier": r.calendrier }).to_string());
 }
 
 fn etat_en_json(etat: &EtatFichiers, compte: &str) -> Value {
@@ -842,6 +872,7 @@ pub fn est_actif(famille: Famille) -> bool {
         Famille::RssFlux => r.rssflux,
         Famille::Surveillance => r.surveillance,
         Famille::Ssh => r.ssh,
+        Famille::Calendrier => r.calendrier,
     }
 }
 
@@ -857,6 +888,7 @@ pub fn basculer(famille: Famille) {
             Famille::RssFlux => r.rssflux = !r.rssflux,
             Famille::Surveillance => r.surveillance = !r.surveillance,
             Famille::Ssh => r.ssh = !r.ssh,
+            Famille::Calendrier => r.calendrier = !r.calendrier,
         }
         *r
     };
@@ -870,6 +902,24 @@ pub fn synchroniser_maintenant() {
     DEMANDE.store(true, Ordering::SeqCst);
 }
 
+/// Les dates du calendrier présentes des deux côtés avec une année ou un rappel différents.
+pub fn doublons_calendrier() -> Value {
+    if !est_actif(Famille::Calendrier) {
+        return json!([]);
+    }
+    let decrit = |texte: &str| match crate::win32::calendrier_synchro::lire_le_texte(texte) {
+        Some(crate::win32::calendrier_synchro::Entree::Date(d)) => {
+            json!({ "nom": d.nom, "jour": d.jour, "mois": d.mois, "annee": d.annee, "rappel": d.rappel })
+        }
+        _ => Value::Null,
+    };
+    verrouiller(&DOUBLONS)
+        .iter()
+        .filter(|d| d.famille == Famille::Calendrier)
+        .map(|d| json!({ "id": d.id, "ici": decrit(&d.ici), "serveur": decrit(&d.serveur) }))
+        .collect()
+}
+
 /// Les doublons de serveurs SSH en attente d'un choix.
 pub fn doublons_ssh() -> Value {
     if !est_actif(Famille::Ssh) {
@@ -880,17 +930,17 @@ pub fn doublons_ssh() -> Value {
             json!({ "nom": s.nom, "adresse": format!("{}@{}:{}", s.utilisateur, s.hote, s.port), "methode": s.methode.nom() })
         })
     };
-    verrouiller(&DOUBLONS).iter().map(|d| json!({ "id": d.id, "ici": decrit(&d.ici), "serveur": decrit(&d.serveur) })).collect()
+    verrouiller(&DOUBLONS).iter().filter(|d| d.famille == Famille::Ssh).map(|d| json!({ "id": d.id, "ici": decrit(&d.ici), "serveur": decrit(&d.serveur) })).collect()
 }
 
 /// L'état commun qu'on se donne pour trancher : celui du serveur garde la version d'ICI (elle paraît modifiée), celui
 /// d'ici prend la version du SERVEUR. PUR.
-fn trancher(etat: &mut EtatFichiers, d: &DoublonSsh, garder_ici: bool) {
+fn trancher(etat: &mut EtatFichiers, d: &Doublon, garder_ici: bool) {
     let texte = if garder_ici { &d.serveur } else { &d.ici };
-    etat.base.insert(d.id.clone(), (Famille::Ssh, scripts::empreinte(texte)));
+    etat.base.insert(d.id.clone(), (d.famille, scripts::empreinte(texte)));
 }
 
-pub fn trancher_doublon_ssh(id: &str, garder_ici: bool) {
+pub fn trancher_doublon(id: &str, garder_ici: bool) {
     let Some(d) = verrouiller(&DOUBLONS).iter().find(|d| d.id == id).cloned() else { return };
     trancher(&mut verrouiller(&ETAT), &d, garder_ici);
     verrouiller(&DOUBLONS).retain(|x| x.id != id);
@@ -966,10 +1016,22 @@ fn passe_sur_le_disque(actives: &[Famille], compte: &str) -> bool {
         if actives.contains(&Famille::Ssh) && !crate::win32::ssh_serveurs::chemin().is_some_and(|c| c.is_file()) {
             etat.base.retain(|_, (f, _)| *f != Famille::Ssh);
         }
+        // Même règle pour le calendrier, fichier par fichier : la référence dit de quel fichier vient l'élément.
+        if actives.contains(&Famille::Calendrier) {
+            let absents = crate::win32::calendrier_synchro::prefixes_absents();
+            let EtatFichiers { base, magasin, .. } = &mut *etat;
+            base.retain(|id, (f, _)| {
+                *f != Famille::Calendrier
+                    || !magasin.objets.get(id).and_then(|o| o.donnees.get("ref")?.as_str()).is_some_and(|r| absents.iter().any(|p| r.starts_with(*p)))
+            });
+        }
         reconcilier(&mut etat, &locaux, actives, maintenant)
     };
-    if actives.contains(&Famille::Ssh) {
-        *verrouiller(&DOUBLONS) = plan.doublons.clone();
+    {
+        // Une passe ne remplace que les doublons des familles qu'elle a regardées.
+        let mut doublons = verrouiller(&DOUBLONS);
+        doublons.retain(|d| !actives.contains(&d.famille));
+        doublons.extend(plan.doublons.iter().cloned());
     }
     let echecs = appliquer_au_disque(&plan, maintenant);
     let a_change = plan.ecrire.len() + plan.supprimer.len() > echecs.len();
@@ -1009,7 +1071,7 @@ fn cycle(cible: &str, jeton: &str, actives: &[Famille]) -> Result<(), String> {
     // d'abord, écraserait la sienne sans qu'on compare.
     let avant: Vec<Famille> = {
         let etat = verrouiller(&ETAT);
-        actives.iter().copied().filter(|f| !matches!(f, Famille::Surveillance | Famille::Ssh) || deja_vue(&etat, *f)).collect()
+        actives.iter().copied().filter(|f| !matches!(f, Famille::Surveillance | Famille::Ssh | Famille::Calendrier) || deja_vue(&etat, *f)).collect()
     };
     passe_sur_le_disque(&avant, &compte);
     let client = meteo::Client::ouvrir("fichiers")?;
@@ -1550,6 +1612,39 @@ mod tests_ssh {
         };
         let (mut serveur, mut a, mut b) = (EtatFichiers::default(), EtatFichiers::default(), EtatFichiers::default());
         let (mut disque_a, mut disque_b) = (vec![element_de("a")], vec![element_de("b")]);
+        cycle(&mut a, &mut disque_a, &mut serveur);
+        cycle(&mut b, &mut disque_b, &mut serveur);
+        cycle(&mut a, &mut disque_a, &mut serveur);
+        assert_eq!((disque_a.len(), disque_b.len()), (2, 2));
+        assert!(!cycle(&mut a, &mut disque_a, &mut serveur) && !cycle(&mut b, &mut disque_b, &mut serveur));
+    }
+
+    #[test]
+    fn deux_calendriers_differents_finissent_avec_les_deux() {
+        let element = |nom: &str, genre: &str| {
+            let rappel = if genre == "fete-table" { "" } else { "rappel = false\n" };
+            let brut = format!("{rappel}nom = \"{nom}\"\njour = 4\nmois = 3\ngenre = \"{genre}\"\n");
+            let texte = toml::to_string(&brut.parse::<toml::Table>().unwrap()).unwrap();
+            let x = crate::win32::calendrier_synchro::lire_le_texte(&texte).unwrap();
+            let reference = crate::win32::calendrier_synchro::reference(&x);
+            Element { famille: Famille::Calendrier, reference, contenu: Some(crate::win32::calendrier_synchro::texte_de_synchro(&x)) }
+        };
+        let cycle = |etat: &mut EtatFichiers, disque: &mut Vec<Element>, serveur: &mut EtatFichiers| {
+            for o in serveur.magasin.objets.values() {
+                etat.magasin.objets.insert(o.id.clone(), o.clone());
+            }
+            let locaux: Vec<Local> = disque.iter().map(|e| Local { element: e.clone(), modifie: 5_000 }).collect();
+            let plan = reconcilier(etat, &locaux, &[Famille::Calendrier], 6_000);
+            disque.extend(plan.ecrire.iter().map(|g| g.element.clone()));
+            assert!(plan.supprimer.is_empty() && plan.doublons.is_empty());
+            for o in etat.magasin.objets.values() {
+                serveur.magasin.objets.insert(o.id.clone(), o.clone());
+            }
+            plan.a_envoyer
+        };
+        let (mut serveur, mut a, mut b) = (EtatFichiers::default(), EtatFichiers::default(), EtatFichiers::default());
+        let mut disque_a = vec![element("Ana", "anniversaire")];
+        let mut disque_b = vec![element("Luc", "fete-table")];
         cycle(&mut a, &mut disque_a, &mut serveur);
         cycle(&mut b, &mut disque_b, &mut serveur);
         cycle(&mut a, &mut disque_a, &mut serveur);

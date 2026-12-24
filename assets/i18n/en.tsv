@@ -5090,3 +5090,11 @@ Garder celui de ce PC : « {} », {}	Keep this PC's: “{}”, {}
 Prendre celui du serveur : « {} », {}	Take the server's: “{}”, {}
 clé privée	private key
 mot de passe	password
+Synchronisation du calendrier	Calendar sync
+Les anniversaires, les fêtes saisies et les rappels de fêtes sont partagés avec vos autres ordinateurs.	Birthdays, your own celebrations and name-day reminders are shared with your other computers.
+Garder celle de ce PC : {}, avec rappel	Keep this PC's: {}, with reminder
+Garder celle de ce PC : {}, sans rappel	Keep this PC's: {}, without reminder
+Prendre celle du serveur : {}, avec rappel	Take the server's: {}, with reminder
+Prendre celle du serveur : {}, sans rappel	Take the server's: {}, without reminder
+Supprimer celle du {} ({})	Delete the one on {} ({})
+Tout garder	Keep all

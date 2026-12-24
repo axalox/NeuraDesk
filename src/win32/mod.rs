@@ -17,6 +17,7 @@ pub mod cef_app;
 pub mod cef_apropos;
 pub mod cef_bar_size;
 pub mod cef_calendar;
+pub mod calendrier_synchro;
 pub mod cef_calendar_applet;
 pub mod cef_clipboard;
 pub mod cef_data;

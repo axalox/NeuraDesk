@@ -60,9 +60,9 @@
   `encodeURIComponent` — voir la règle du dépôt sur les arguments de page) :
     calendar/close
     calendar/add/<genre>/<nom>/<jour>/<mois>/<0|1>/<annee>
-    calendar/modifier/<index>/<genre>/<nom>/<jour>/<mois>/<0|1>/<annee>
-    calendar/remove/<index>
-    calendar/rappel/<index>/<0|1>
+    calendar/modifier/<ref>/<genre>/<nom>/<jour>/<mois>/<0|1>/<annee>
+    calendar/remove/<ref>
+    calendar/rappel/<ref>/<0|1>
     calendar/chercher/<texte>
     calendar/rappel-fete/<mois>/<jour>/<nom>/<0|1>
     calendar/mois/<delta>
@@ -475,6 +475,17 @@
   <div class="erreur" id="erreur"></div>
 </section>
 
+<section class="normal">
+  <h2>Synchronisation du calendrier</h2>
+  <div>Les anniversaires, les fêtes saisies et les rappels de fêtes sont partagés avec vos autres ordinateurs.</div>
+  <div class="ajout">
+    <span id="sync-etat"></span>
+    <button class="ajouter" id="sync" onclick="go('sync')">Activer</button>
+    <button class="ajouter annuler" id="sync-maintenant" onclick="go('sync-maintenant')" style="display: none">Synchroniser maintenant</button>
+  </div>
+  <div id="doublons"></div>
+</section>
+
 <script>
   // `el` et `go` — MÊMES HELPERS que les autres pages du dépôt (voir
   // assets/popups/clipboard.html), sans quoi chaque page réinventerait sa
@@ -506,6 +517,40 @@
     location.href = "neuradesk://calendar/" + segments.map(encodeURIComponent).join("/");
   }
 
+  function phraseSync(s) {
+    if (!s.actif) return "Désactivée.";
+    if (!s.compte) return "Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).";
+    if (s.erreur) return "Erreur : " + s.erreur;
+    if (s.en_cours) return "En cours…";
+    return s.derniere_reussite ? "Synchronisée à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Activée.";
+  }
+
+  function rendreSync() {
+    const s = state.sync || {};
+    document.getElementById("sync-etat").textContent = phraseSync(s);
+    document.getElementById("sync").textContent = s.actif ? "Désactiver" : "Activer";
+    document.getElementById("sync-maintenant").style.display = s.actif ? "" : "none";
+    const jour = (d) => d.jour + "/" + d.mois + (d.annee ? "/" + d.annee : "");
+    const decrit = (d) => d.nom + " " + jour(d) + (d.rappel ? ", avec rappel" : ", sans rappel");
+    const lignes = (state.doublons || []).filter((d) => d.ici && d.serveur).map((d) => el("div", {}, [
+      el("div", {}, ["Doublon : " + d.ici.nom]),
+      el("div", { class: "ajout" }, [
+        el("button", { class: "ajouter", onclick: () => go("doublon", "ici", d.id) }, ["Garder celle de ce PC : " + decrit(d.ici)]),
+        el("button", { class: "ajouter", onclick: () => go("doublon", "serveur", d.id) }, ["Prendre celle du serveur : " + decrit(d.serveur)]),
+      ]),
+    ]));
+    for (const h of state.homonymes || []) {
+      lignes.push(el("div", {}, [
+        el("div", {}, ["Doublon : " + state.dates[h.rangs[0]].nom]),
+        el("div", { class: "ajout" }, h.rangs.map((i) => el("button", { class: "ajouter", onclick: () => go("remove", state.dates[i].ref) },
+          ["Supprimer celle du " + jour(state.dates[i]) + " (" + state.dates[i].nom + ")"])).concat([
+          el("button", { class: "ajouter annuler", onclick: () => go("homonymes", h.cle) }, ["Tout garder"]),
+        ])),
+      ]));
+    }
+    document.getElementById("doublons").replaceChildren(...lignes);
+  }
+
   const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
   // Les familles viennent de Rust (`fetes::Categorie`) sous forme de chaîne
   // minuscule ; ce tableau ne fait que les NOMMER en français pour l'affichage.
@@ -531,6 +576,8 @@
   // le rang affiché dans une des deux listes. `null` = le formulaire AJOUTE.
   // Voir la garde de `setState`, qui l'annule dès que les rangs ont pu glisser.
   let editionIndex = null;
+  // La date en cours de modification, désignée par sa référence : la synchro peut déplacer les rangs.
+  let editionRef = null;
   // ⛔ **LE GARDE QUI REND LES BOUTONS CLIQUABLES** — voir `setState`, qui porte
   // la démonstration complète et les mesures. En un mot : Rust repousse l'état À
   // CHAQUE FRAME, donc sans ce garde les deux listes sont reconstruites 60 fois
@@ -732,7 +779,7 @@
       el("button", {
         class: "icon-btn" + (d.rappel ? " actif" : ""),
         title: d.rappel ? "Rappel activé — cliquer pour le retirer" : "Rappel désactivé — cliquer pour l'activer",
-        onclick: () => go("rappel", String(index), d.rappel ? "0" : "1"),
+        onclick: () => go("rappel", d.ref, d.rappel ? "0" : "1"),
       }, [d.rappel ? "🔔" : "🔕"]),
       // LE CRAYON — DEMANDE EXPLICITE (2026-09-23) : « je voudrais avoir la
       // possibilité de modifier les données d'un anniversaire depuis le dash
@@ -753,7 +800,7 @@
         title: "Modifier",
         onclick: () => commencerEdition(index),
       }, ["✎"]),
-      el("button", { class: "icon-btn", title: "Retirer", onclick: () => go("remove", String(index)) }, [el("span", { class: "ico ico-x" })]),
+      el("button", { class: "icon-btn", title: "Retirer", onclick: () => go("remove", d.ref) }, [el("span", { class: "ico ico-x" })]),
     ]);
   }
 
@@ -797,6 +844,7 @@
     // pas, on ne fait rien. C'est la seconde moitié de la garde de `setState`.
     if (!d) return;
     editionIndex = index;
+    editionRef = d.ref;
     genreChoisi = d.genre;
     rendreFamilles();
     document.getElementById("nom").value = d.nom;
@@ -874,7 +922,7 @@
     // mois, ex. 31 février — la ligne ne change pas, exactement comme un ajout
     // refusé ne fait pas apparaître de ligne : même contrat, et une machinerie
     // d'erreur en retour pour ce seul cas serait disproportionnée.
-    go("modifier", String(editionIndex), genreChoisi, nom, String(jour), String(mois), rappel, annee);
+    go("modifier", editionRef, genreChoisi, nom, String(jour), String(mois), rappel, annee);
     annulerEdition();
   }
 
@@ -1004,9 +1052,10 @@
     // remettrait les champs à zéro — la première date deviendrait impossible à
     // saisir. (Le garde d'état ci-dessus a depuis rendu ce chemin bien plus rare,
     // mais il reste atteignable : c'est un vrai changement d'état qui le rouvre.)
-    const longueurPrecedente = state ? state.dates.length : 0;
-    if (editionIndex !== null && (next.dates.length !== longueurPrecedente || editionIndex >= next.dates.length)) {
-      annulerEdition();
+    if (editionIndex !== null) {
+      const rang = next.dates.findIndex((d) => d.ref === editionRef);
+      if (rang < 0) annulerEdition();
+      else editionIndex = rang;
     }
     state = next;
     // **LE GROSSISSEMENT DU PANNEAU** — voir `--text-scale`, en-tête du <style>,
@@ -1029,6 +1078,7 @@
     rendreGrille();
     rendreTitreFetes();
     rendreListes();
+    rendreSync();
 
     // ⚠️ **MARQUÉ EN DERNIER, JAMAIS AVANT.** Même leçon que `notes.html` : un
     // état marqué « appliqué » avant de l'avoir été rend le garde menteur dès
@@ -1114,7 +1164,7 @@
           return el("button", {
             class: "icon-btn" + (r.rappel ? " actif" : ""),
             title: r.rappel ? "Retirer le rappel" : "Mettre un rappel",
-            onclick: () => go("rappel", String(r.index), r.rappel ? "0" : "1"),
+            onclick: () => go("rappel", r.ref, r.rappel ? "0" : "1"),
           }, [r.rappel ? "🔔" : "🔕"]);
         }
         if (r.cible === "table") {
