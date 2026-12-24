@@ -176,6 +176,8 @@ fn etat_json(serveurs: &ssh_serveurs::Serveurs) -> serde_json::Value {
         "commandes": crate::win32::commandes::json(),
         "syncCommandes": crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Commandes),
         "scripts": crate::win32::scripts::json_pour_le_volet(true),
+        "syncServeurs": crate::win32::fichiers_sync::etat_json(crate::win32::fichiers_sync::Famille::Ssh),
+        "doublons": crate::win32::fichiers_sync::doublons_ssh(),
         "contentScale": CONTENT_SCALE.with(Cell::get),
         // LA POLICE DES TERMINAUX — la MÊME que `cef_terminal` (voir
         // `ui::style::police_des_terminaux`) : une session SSH est un terminal, et
@@ -397,6 +399,9 @@ pub fn dispatch_actions() {
             // Le script lui-même part dans la session, en document ici (voir `scripts::commande_distante`).
             ["script", nom] => crate::win32::scripts::envoyer_dans_le_volet(&SLOT, crate::win32::scripts::commande_distante(nom)),
             ["commandes-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Commandes),
+            ["serveurs-sync"] => crate::win32::fichiers_sync::basculer(crate::win32::fichiers_sync::Famille::Ssh),
+            ["serveurs-sync-maintenant"] => crate::win32::fichiers_sync::synchroniser_maintenant(),
+            ["serveurs-doublon", choix, id] => crate::win32::fichiers_sync::trancher_doublon_ssh(id, *choix == "ici"),
             ["commandes-exporter"] => {
                 if let Some(h) = cef_popup::hwnd(&SLOT) { crate::win32::commandes::exporter(h) }
             }

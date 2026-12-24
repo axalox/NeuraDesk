@@ -609,7 +609,7 @@ class FichiersSynchronises(NotesHttp):
         self.assertEqual(rep[0], 200)
 
     def test_un_filtre_de_familles_mal_forme_est_refuse(self):
-        for f in ([], "rssflux", ["inconnue"], [1], ["rssflux"] * 7):
+        for f in ([], "rssflux", ["inconnue"], [1], ["rssflux"] * 20):
             self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}, "familles": f})[0], 400, f)
         self.assertEqual(self.post("/v1/notes/echanger", self.anne, {"objets": [], "resume": {}, "familles": ["rssflux"]})[0], 400)
 

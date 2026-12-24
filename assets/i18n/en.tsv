@@ -5083,3 +5083,10 @@ Garder la cible	Keep the target
 Prendre le nom du serveur	Use the server's name
 Prendre l'adresse du serveur	Use the server's address
 Ajouter les deux	Add both
+Synchronisation des serveurs	Server sync
+Nom, adresse, port, identifiant et méthode sont partagés avec vos autres ordinateurs. Les mots de passe et les clés restent ici.	Name, address, port, user and method are shared with your other computers. Passwords and keys stay here.
+Doublon : {}	Duplicate: {}
+Garder celui de ce PC : « {} », {}	Keep this PC's: “{}”, {}
+Prendre celui du serveur : « {} », {}	Take the server's: “{}”, {}
+clé privée	private key
+mot de passe	password

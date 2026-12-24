@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use base64::Engine;
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
@@ -304,6 +305,188 @@ fn vers_toml(serveurs: &Serveurs) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// LA SYNCHRONISATION ENTRE PC (voir `fichiers_sync`, famille `ssh`)
+//
+// DEMANDE (2026-12-24). Un serveur = un élément, reconnu à `utilisateur@hôte:port` : les listes se complètent au lieu de
+// se remplacer. ⛔ Ni le mot de passe (chiffré pour CETTE session Windows), ni le chemin de la clé, ni l'identifiant ne
+// partent. Ces fonctions tournent sur le fil de synchro : elles ne touchent que le disque, jamais `ETAT`.
+// ---------------------------------------------------------------------------
+
+/// Le fil de synchro et celui de l'interface écrivent le même fichier : lecture et écriture se font d'un bloc.
+static FICHIER_VERROU: Mutex<()> = Mutex::new(());
+
+fn verrou() -> std::sync::MutexGuard<'static, ()> {
+    FICHIER_VERROU.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn chemin() -> Option<PathBuf> {
+    config::config_path(FICHIER)
+}
+
+/// Le nom de l'élément : une empreinte de `utilisateur@hôte:port` (le serveur n'accepte ni `@` ni `:` dans un nom).
+pub fn reference(s: &Serveur) -> String {
+    let cle = format!("{}@{}:{}", s.utilisateur, s.hote.to_lowercase(), s.port);
+    let h = cle.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, o| (h ^ u64::from(o)).wrapping_mul(0x0100_0000_01b3));
+    format!("{h:016x}")
+}
+
+pub fn texte_de_synchro(s: &Serveur) -> String {
+    let mut t = toml::Table::new();
+    t.insert("nom".into(), toml::Value::String(s.nom.clone()));
+    t.insert("hote".into(), toml::Value::String(s.hote.clone()));
+    t.insert("port".into(), toml::Value::Integer(s.port as i64));
+    t.insert("utilisateur".into(), toml::Value::String(s.utilisateur.clone()));
+    t.insert("methode".into(), toml::Value::String(s.methode.nom().into()));
+    toml::to_string(&t).unwrap_or_default()
+}
+
+/// Un serveur reçu (sans identifiant, clé ni secret). `None` au moindre écart.
+pub fn lire_le_texte(texte: &str) -> Option<Serveur> {
+    let t = texte.parse::<toml::Table>().ok()?;
+    let champ = |cle: &str| t.get(cle)?.as_str();
+    let (nom, hote, utilisateur) = (champ("nom")?, champ("hote")?, champ("utilisateur")?);
+    let port = u16::try_from(t.get("port")?.as_integer()?).ok().filter(|&p| p != 0)?;
+    let net = |x: &str| !x.chars().any(|c| c.is_whitespace() || c.is_control()) && !x.is_empty() && !x.starts_with('-');
+    if !net(hote) || !net(utilisateur) || nom != nom.trim() || nom.chars().any(char::is_control) {
+        return None;
+    }
+    let s = Serveur {
+        id: 0,
+        nom: nom.into(),
+        hote: hote.into(),
+        port,
+        utilisateur: utilisateur.into(),
+        methode: Methode::depuis_nom(champ("methode")?)?,
+        cle: String::new(),
+        secret: None,
+    };
+    (texte_de_synchro(&s) == texte).then_some(s)
+}
+
+/// Les serveurs d'ici, un par `utilisateur@hôte:port`. `None` : fichier illisible.
+pub fn elements_du_disque() -> Option<Vec<(String, String)>> {
+    let texte = std::fs::read_to_string(chemin()?).ok()?;
+    texte.parse::<toml::Table>().ok()?;
+    let mut vus = std::collections::BTreeSet::new();
+    Some(
+        depuis_toml(&texte)
+            .liste
+            .iter()
+            .filter(|s| vus.insert(reference(s)))
+            .map(|s| (reference(s), texte_de_synchro(s)))
+            .filter(|(_, t)| lire_le_texte(t).is_some())
+            .collect(),
+    )
+}
+
+/// PURE. Ajoute le serveur reçu, ou met à jour celui d'ici : identifiant, clé et secret restent.
+fn accueillir(serveurs: &mut Serveurs, recu: Serveur) {
+    let cle = reference(&recu);
+    match serveurs.liste.iter_mut().find(|s| reference(s) == cle) {
+        Some(ici) => {
+            // Une phrase de passe de clé ne doit jamais partir comme mot de passe.
+            if ici.methode != recu.methode {
+                ici.secret = None;
+            }
+            ici.nom = recu.nom;
+            ici.hote = recu.hote;
+            ici.methode = recu.methode;
+        }
+        None => {
+            let id = serveurs.liste.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+            serveurs.liste.push(Serveur { id, ..recu });
+        }
+    }
+}
+
+fn liste_du_disque() -> Result<Serveurs, String> {
+    let Some(p) = chemin().filter(|p| p.is_file()) else { return Ok(Serveurs::default()) };
+    let texte = std::fs::read_to_string(p).map_err(|_| "ssh.toml illisible")?;
+    texte.parse::<toml::Table>().map_err(|_| "ssh.toml abîmé")?;
+    Ok(depuis_toml(&texte))
+}
+
+pub fn ecrire_depuis_synchro(texte: &str) -> Result<(), String> {
+    let recu = lire_le_texte(texte).ok_or("serveur invalide")?;
+    let _verrou = verrou();
+    let mut serveurs = liste_du_disque()?;
+    accueillir(&mut serveurs, recu);
+    if !config::write_config_atomique(FICHIER, vers_toml(&serveurs)) {
+        return Err("ssh.toml n'a pas pu être écrit".into());
+    }
+    Ok(())
+}
+
+/// Supprimé depuis un autre PC. La liste d'avant est gardée (`ssh.toml.<date>.avant`) : elle porte le mot de passe.
+pub fn supprimer_depuis_synchro(reference_distante: &str) -> Result<(), String> {
+    let _verrou = verrou();
+    let mut serveurs = liste_du_disque()?;
+    let avant = serveurs.liste.len();
+    serveurs.liste.retain(|s| reference(s) != reference_distante);
+    if serveurs.liste.len() == avant {
+        return Ok(());
+    }
+    if let Some(p) = chemin() {
+        let instant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        std::fs::copy(&p, p.with_extension(format!("toml.{instant}.avant"))).map_err(|_| "copie de ssh.toml impossible")?;
+    }
+    if !config::write_config_atomique(FICHIER, vers_toml(&serveurs)) {
+        return Err("ssh.toml n'a pas pu être écrit".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests_synchro {
+    use super::*;
+
+    fn serveur(id: u32, nom: &str, hote: &str, secret: Option<&str>) -> Serveur {
+        Serveur {
+            id,
+            nom: nom.into(),
+            hote: hote.into(),
+            port: 22,
+            utilisateur: "root".into(),
+            methode: Methode::MotDePasse,
+            cle: String::new(),
+            secret: secret.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn ni_le_secret_ni_l_identifiant_ne_partent() {
+        let texte = texte_de_synchro(&serveur(7, "nas", "192.0.2.1", Some("chiffre")));
+        assert!(!texte.contains("chiffre") && !texte.contains("id ="));
+        assert_eq!(texte_de_synchro(&lire_le_texte(&texte).unwrap()), texte);
+    }
+
+    #[test]
+    fn un_serveur_recu_s_ajoute_ou_complete_sans_perdre_le_secret() {
+        let mut ici = Serveurs { liste: vec![serveur(3, "nas", "192.0.2.1", Some("s"))] };
+        accueillir(&mut ici, serveur(0, "NAS maison", "192.0.2.1", None));
+        accueillir(&mut ici, serveur(0, "web", "192.0.2.2", None));
+        assert_eq!(ici.liste, [serveur(3, "NAS maison", "192.0.2.1", Some("s")), serveur(4, "web", "192.0.2.2", None)]);
+    }
+
+    #[test]
+    fn ce_qui_est_accueilli_redonne_le_texte_recu_et_le_secret_ne_change_pas_d_usage() {
+        let mut ici = Serveurs { liste: vec![serveur(1, "nas", "NAS.local", Some("phrase"))] };
+        ici.liste[0].methode = Methode::Cle;
+        let recu = serveur(0, "nas", "nas.local", None);
+        let texte = texte_de_synchro(&recu);
+        accueillir(&mut ici, recu);
+        assert_eq!((texte_de_synchro(&ici.liste[0]), ici.liste[0].secret_defini()), (texte, false));
+    }
+
+    #[test]
+    fn un_texte_abime_est_refuse() {
+        let bon = texte_de_synchro(&serveur(1, "a", "hote", None));
+        assert!(lire_le_texte(&bon.replace("hote = \"hote\"", "hote = \"-oProxy\"")).is_none());
+        assert!(lire_le_texte(&format!("{bon}secret = \"x\"\n")).is_none());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // L'ÉTAT DE L'APPLICATION
 // ---------------------------------------------------------------------------
 
@@ -317,12 +500,31 @@ pub fn charger() {
     ETAT.with(|e| *e.borrow_mut() = depuis_toml(&texte));
 }
 
+/// Reprend le disque. Absent, illisible ou abîmé : l'état en mémoire reste (un fichier tenu un instant par un autre
+/// programme ne doit pas vider la liste, puis les autres PC).
+fn relire() {
+    let Some(p) = chemin().filter(|p| p.is_file()) else { return };
+    let Ok(texte) = std::fs::read_to_string(p) else { return };
+    if texte.parse::<toml::Table>().is_ok() {
+        ETAT.with(|e| *e.borrow_mut() = depuis_toml(&texte));
+    }
+}
+
+/// Après une synchro, sur le fil de l'interface.
+pub fn recharger() {
+    let _verrou = verrou();
+    relire();
+}
+
 pub fn lire<R>(f: impl FnOnce(&Serveurs) -> R) -> R {
     ETAT.with(|e| f(&e.borrow()))
 }
 
 /// Modifie l'état PUIS l'enregistre — le seul chemin d'écriture.
 pub fn modifier<R>(f: impl FnOnce(&mut Serveurs) -> R) -> R {
+    let _verrou = verrou();
+    // Repartir du disque : la synchro a pu y ajouter des serveurs que la mémoire n'a pas encore.
+    relire();
     ETAT.with(|e| {
         let mut serveurs = e.borrow_mut();
         let r = f(&mut serveurs);

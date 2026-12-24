@@ -77,6 +77,8 @@ pub enum Famille {
     RssFlux,
     /// Les cibles de l'applet « Surveillance » : UN seul élément, la liste (jamais les historiques).
     Surveillance,
+    /// Les serveurs de l'applet SSH (`ssh.toml`) : UN élément par serveur, sans secret ni clé.
+    Ssh,
 }
 
 impl Famille {
@@ -88,6 +90,7 @@ impl Famille {
             Famille::Rss => "rss",
             Famille::RssFlux => "rssflux",
             Famille::Surveillance => "surveillance",
+            Famille::Ssh => "ssh",
         }
     }
 
@@ -99,6 +102,7 @@ impl Famille {
             "rss" => Some(Famille::Rss),
             "rssflux" => Some(Famille::RssFlux),
             "surveillance" => Some(Famille::Surveillance),
+            "ssh" => Some(Famille::Ssh),
             _ => None,
         }
     }
@@ -110,6 +114,7 @@ impl Famille {
             Famille::Commandes => crate::win32::commandes::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
             Famille::Rss | Famille::RssFlux => crate::win32::rss_synchro::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
             Famille::Surveillance => crate::win32::surveillance::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
+            Famille::Ssh => crate::win32::ssh_serveurs::chemin().and_then(|c| c.parent().map(Path::to_path_buf)),
         }
     }
 }
@@ -176,6 +181,8 @@ fn nom_sur(famille: Famille, dossier: bool, reference: &str) -> bool {
         (Famille::RssFlux, false) => crate::win32::rss_publication::reference_valide(reference),
         (Famille::Surveillance, true) => false,
         (Famille::Surveillance, false) => reference == REFERENCE_SURVEILLANCE,
+        (Famille::Ssh, true) => false,
+        (Famille::Ssh, false) => reference.len() == 16 && reference.bytes().all(|o| o.is_ascii_hexdigit()),
     }
 }
 
@@ -206,6 +213,14 @@ pub fn element_de_objet(o: &Objet) -> Option<Element> {
         return None;
     }
     if famille == Famille::Surveillance && e.contenu.as_deref().is_some_and(|t| !crate::win32::surveillance::texte_valide(t)) {
+        return None;
+    }
+    // Le nom de l'élément doit être celui de SON contenu : un serveur reçu ne peut pas en détourner un autre.
+    if famille == Famille::Ssh
+        && e.contenu.as_deref().is_some_and(|t| {
+            crate::win32::ssh_serveurs::lire_le_texte(t).is_none_or(|s| crate::win32::ssh_serveurs::reference(&s) != e.reference)
+        })
+    {
         return None;
     }
     if famille == Famille::RssFlux && e.contenu.as_deref().is_some_and(|t| !crate::win32::rss_publication::texte_valide(&e.reference, t)) {
@@ -239,8 +254,17 @@ pub struct Geste {
     pub base_avant: Option<(Famille, u64)>,
 }
 
+/// Le même serveur SSH, différent ici et sur le serveur de synchro, sans état commun : à l'utilisateur de choisir.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DoublonSsh {
+    pub id: String,
+    pub ici: String,
+    pub serveur: String,
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Plan {
+    pub doublons: Vec<DoublonSsh>,
     pub ecrire: Vec<Geste>,
     pub supprimer: Vec<Geste>,
     /// Les versions locales écrasées par un conflit : à garder dans `.conflits\`.
@@ -340,6 +364,14 @@ pub fn reconcilier(etat: &mut EtatFichiers, locaux: &[Local], actives: &[Famille
             }
             plan.etat_change |= ancien != etat.base.get(&id).copied();
             continue;
+        }
+
+        if famille == Famille::Ssh && b.is_none() {
+            if let (Some(l), Some(m)) = (l, m.as_ref()) {
+                let texte = |e: &Element| e.contenu.clone().unwrap_or_default();
+                plan.doublons.push(DoublonSsh { id: id.clone(), ici: texte(&l.element), serveur: texte(m) });
+                continue;
+            }
         }
 
         // Qui gagne : `true` = le serveur (on l'applique au disque), `false` = le disque (on l'envoie).
@@ -450,7 +482,7 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
         let dossiers = match f {
             Famille::Script => scripts::lister_dossiers(&racine),
             Famille::Touches => configs::lister_dossiers(&racine),
-            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance => Vec::new(),
+            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => Vec::new(),
         };
         sortie.extend(dossiers.into_iter().map(|d| Local { element: Element { famille: *f, reference: d, contenu: None }, modifie: 0 }));
         match f {
@@ -479,6 +511,15 @@ pub fn scanner(actives: &[Famille]) -> Option<Vec<Local>> {
                 if texte.len() <= CONTENU_MAX {
                     let element = Element { famille: *f, reference: REFERENCE_COMMANDES.into(), contenu: Some(texte) };
                     sortie.push(Local { element, modifie: modifie_de(&chemin) });
+                }
+            }
+            Famille::Ssh => {
+                let Some(chemin) = crate::win32::ssh_serveurs::chemin().filter(|c| c.is_file()) else { continue };
+                // Illisible : on saute TOUTE la passe.
+                let Some(elements) = crate::win32::ssh_serveurs::elements_du_disque() else { return None };
+                let modifie = modifie_de(&chemin);
+                for (reference, texte) in elements {
+                    sortie.push(Local { element: Element { famille: *f, reference, contenu: Some(texte) }, modifie });
                 }
             }
             Famille::Surveillance => {
@@ -565,6 +606,8 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
             }
             Ok(())
         }
+        (Famille::Ssh, None) => Ok(()),
+        (Famille::Ssh, Some(texte)) => crate::win32::ssh_serveurs::ecrire_depuis_synchro(texte),
         (Famille::Surveillance, None) => Ok(()),
         (Famille::Surveillance, Some(texte)) => crate::win32::surveillance::ecrire_depuis_synchro(texte),
         (Famille::Rss, None) => Ok(()),
@@ -610,8 +653,11 @@ fn ecrire_un(g: &Geste) -> Result<(), String> {
 
 fn supprimer_un(g: &Geste) -> Result<(), String> {
     let e = &g.element;
+    if e.famille == Famille::Ssh {
+        return crate::win32::ssh_serveurs::supprimer_depuis_synchro(&e.reference);
+    }
     // ⛔ Une liste de commandes ne se supprime JAMAIS à distance : un autre PC qui la vide l'écrit vide, il ne la détruit pas.
-    if matches!(e.famille, Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance) {
+    if matches!(e.famille, Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh) {
         return Ok(());
     }
     let racine = e.famille.racine().ok_or("dossier introuvable")?;
@@ -620,7 +666,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         let vivant = match e.famille {
             Famille::Script => scripts::lire(&racine, &e.reference).ok(),
             Famille::Touches => configs::lire_brut(&racine, &e.reference).ok(),
-            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance => None,
+            Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => None,
         };
         if let Some(t) = vivant {
             crate::win32::recus::garder(&racine, &e.reference, &t, crate::win32::agenda_partage::maintenant_ms());
@@ -630,7 +676,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
     let existe = |f: Famille| match f {
         Famille::Script => scripts::lire(&racine, &e.reference).is_ok(),
         Famille::Touches => configs::lire_brut(&racine, &e.reference).is_ok(),
-        Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance => false,
+        Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh => false,
     };
     if !e.est_dossier() && !existe(e.famille) {
         return Ok(());
@@ -640,7 +686,7 @@ fn supprimer_un(g: &Geste) -> Result<(), String> {
         (Famille::Script, true) => scripts::supprimer_dossier(&racine, &e.reference),
         (Famille::Touches, false) => configs::supprimer(&racine, &e.reference),
         (Famille::Touches, true) => configs::supprimer_dossier(&racine, &e.reference),
-        (Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance, _) => Ok(()),
+        (Famille::Commandes | Famille::Rss | Famille::RssFlux | Famille::Surveillance | Famille::Ssh, _) => Ok(()),
     }
 }
 
@@ -684,11 +730,12 @@ struct Reglages {
     rss: bool,
     rssflux: bool,
     surveillance: bool,
+    ssh: bool,
 }
 
 impl Reglages {
     fn actives(self) -> Vec<Famille> {
-        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes), (self.rss, Famille::Rss), (self.rssflux, Famille::RssFlux), (self.surveillance, Famille::Surveillance)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
+        [(self.scripts, Famille::Script), (self.touches, Famille::Touches), (self.commandes, Famille::Commandes), (self.rss, Famille::Rss), (self.rssflux, Famille::RssFlux), (self.surveillance, Famille::Surveillance), (self.ssh, Famille::Ssh)].into_iter().filter(|(a, _)| *a).map(|(_, f)| f).collect()
     }
 }
 
@@ -699,8 +746,9 @@ struct Statut {
     en_cours: bool,
 }
 
-static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false, rss: false, rssflux: false, surveillance: false });
+static REGLAGES: Mutex<Reglages> = Mutex::new(Reglages { scripts: false, touches: false, commandes: false, rss: false, rssflux: false, surveillance: false, ssh: false });
 static ETAT: Mutex<EtatFichiers> = Mutex::new(EtatFichiers { magasin: Magasin::new(), base: BTreeMap::new() });
+static DOUBLONS: Mutex<Vec<DoublonSsh>> = Mutex::new(Vec::new());
 static STATUT: Mutex<Statut> = Mutex::new(Statut { derniere_reussite: None, erreur: None, en_cours: false });
 static COMPTE: Mutex<String> = Mutex::new(String::new());
 static DEMARRE: AtomicBool = AtomicBool::new(false);
@@ -725,6 +773,7 @@ fn lire_les_reglages() -> Reglages {
         rss: v["rss"].as_bool().unwrap_or(false),
         rssflux: v["rssflux"].as_bool().unwrap_or(false),
         surveillance: v["surveillance"].as_bool().unwrap_or(false),
+        ssh: v["ssh"].as_bool().unwrap_or(false),
     }
 }
 
@@ -732,7 +781,7 @@ fn ecrire_les_reglages(r: Reglages) {
     if cfg!(test) {
         return;
     }
-    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes, "rss": r.rss, "rssflux": r.rssflux, "surveillance": r.surveillance }).to_string());
+    crate::config::write_config_atomique(FICHIER_REGLAGES, json!({ "scripts": r.scripts, "touches": r.touches, "commandes": r.commandes, "rss": r.rss, "rssflux": r.rssflux, "surveillance": r.surveillance, "ssh": r.ssh }).to_string());
 }
 
 fn etat_en_json(etat: &EtatFichiers, compte: &str) -> Value {
@@ -792,6 +841,7 @@ pub fn est_actif(famille: Famille) -> bool {
         Famille::Rss => r.rss,
         Famille::RssFlux => r.rssflux,
         Famille::Surveillance => r.surveillance,
+        Famille::Ssh => r.ssh,
     }
 }
 
@@ -806,6 +856,7 @@ pub fn basculer(famille: Famille) {
             Famille::Rss => r.rss = !r.rss,
             Famille::RssFlux => r.rssflux = !r.rssflux,
             Famille::Surveillance => r.surveillance = !r.surveillance,
+            Famille::Ssh => r.ssh = !r.ssh,
         }
         *r
     };
@@ -817,6 +868,33 @@ pub fn basculer(famille: Famille) {
 pub fn synchroniser_maintenant() {
     MAINTENANT.store(true, Ordering::SeqCst);
     DEMANDE.store(true, Ordering::SeqCst);
+}
+
+/// Les doublons de serveurs SSH en attente d'un choix.
+pub fn doublons_ssh() -> Value {
+    if !est_actif(Famille::Ssh) {
+        return json!([]);
+    }
+    let decrit = |texte: &str| {
+        crate::win32::ssh_serveurs::lire_le_texte(texte).map_or(Value::Null, |s| {
+            json!({ "nom": s.nom, "adresse": format!("{}@{}:{}", s.utilisateur, s.hote, s.port), "methode": s.methode.nom() })
+        })
+    };
+    verrouiller(&DOUBLONS).iter().map(|d| json!({ "id": d.id, "ici": decrit(&d.ici), "serveur": decrit(&d.serveur) })).collect()
+}
+
+/// L'état commun qu'on se donne pour trancher : celui du serveur garde la version d'ICI (elle paraît modifiée), celui
+/// d'ici prend la version du SERVEUR. PUR.
+fn trancher(etat: &mut EtatFichiers, d: &DoublonSsh, garder_ici: bool) {
+    let texte = if garder_ici { &d.serveur } else { &d.ici };
+    etat.base.insert(d.id.clone(), (Famille::Ssh, scripts::empreinte(texte)));
+}
+
+pub fn trancher_doublon_ssh(id: &str, garder_ici: bool) {
+    let Some(d) = verrouiller(&DOUBLONS).iter().find(|d| d.id == id).cloned() else { return };
+    trancher(&mut verrouiller(&ETAT), &d, garder_ici);
+    verrouiller(&DOUBLONS).retain(|x| x.id != id);
+    synchroniser_maintenant();
 }
 
 /// `true` UNE fois après qu'un échange a changé des fichiers : à appeler sur le fil de l'interface, qui relit alors ses listes.
@@ -884,8 +962,15 @@ fn passe_sur_le_disque(actives: &[Famille], compte: &str) -> bool {
     let maintenant = maintenant_ms();
     let plan = {
         let mut etat = verrouiller(&ETAT);
+        // `ssh.toml` disparu : ce PC repart comme un neuf, rien n'est supprimé sur le serveur.
+        if actives.contains(&Famille::Ssh) && !crate::win32::ssh_serveurs::chemin().is_some_and(|c| c.is_file()) {
+            etat.base.retain(|_, (f, _)| *f != Famille::Ssh);
+        }
         reconcilier(&mut etat, &locaux, actives, maintenant)
     };
+    if actives.contains(&Famille::Ssh) {
+        *verrouiller(&DOUBLONS) = plan.doublons.clone();
+    }
     let echecs = appliquer_au_disque(&plan, maintenant);
     let a_change = plan.ecrire.len() + plan.supprimer.len() > echecs.len();
     let copie = {
@@ -905,6 +990,12 @@ fn passe_sur_le_disque(actives: &[Famille], compte: &str) -> bool {
     a_change
 }
 
+/// Cet appareil a-t-il déjà quelque chose de cette famille, d'un échange précédent ? PUR.
+fn deja_vue(etat: &EtatFichiers, famille: Famille) -> bool {
+    etat.base.values().any(|(f, _)| *f == famille)
+        || etat.magasin.objets.values().any(|o| o.donnees.get("famille").and_then(Value::as_str) == Some(famille.code()))
+}
+
 fn cycle(cible: &str, jeton: &str, actives: &[Famille]) -> Result<(), String> {
     let compte = empreinte_du_compte(cible, jeton);
     {
@@ -914,7 +1005,13 @@ fn cycle(cible: &str, jeton: &str, actives: &[Famille]) -> Result<(), String> {
             *c = compte.clone();
         }
     }
-    passe_sur_le_disque(actives, &compte);
+    // Une liste (cibles, serveurs SSH) qui n'a encore rien vu du serveur attend l'avoir lu : sinon celle d'ici, posée
+    // d'abord, écraserait la sienne sans qu'on compare.
+    let avant: Vec<Famille> = {
+        let etat = verrouiller(&ETAT);
+        actives.iter().copied().filter(|f| !matches!(f, Famille::Surveillance | Famille::Ssh) || deja_vue(&etat, *f)).collect()
+    };
+    passe_sur_le_disque(&avant, &compte);
     let client = meteo::Client::ouvrir("fichiers")?;
     echanger_les_objets(&client, cible, jeton, &compte)?;
     // Ce que le serveur vient d'apporter va tout de suite sur le disque.
@@ -1397,5 +1494,83 @@ mod tests_cibles {
         let plan = reconcilier(&mut etat, &[], &[f], 2_000);
         assert_eq!((plan.ecrire.len(), plan.a_envoyer), (1, false));
         assert!(!etat.magasin.objets[&element.id()].supprime);
+    }
+}
+
+#[cfg(test)]
+mod tests_ssh {
+    use super::*;
+
+    fn element(nom: &str) -> Element {
+        let texte = format!("nom = \"{nom}\"\nhote = \"hote\"\nport = 22\nutilisateur = \"root\"\nmethode = \"motdepasse\"\n");
+        // Remis dans l'ordre de la forme échangée.
+        let texte = toml::to_string(&texte.parse::<toml::Table>().unwrap()).unwrap();
+        let s = crate::win32::ssh_serveurs::lire_le_texte(&texte).unwrap();
+        let reference = crate::win32::ssh_serveurs::reference(&s);
+        Element { famille: Famille::Ssh, reference, contenu: Some(crate::win32::ssh_serveurs::texte_de_synchro(&s)) }
+    }
+
+    /// L'état d'un PC qui vient de recevoir `distant` sans avoir d'état commun.
+    fn recu(distant: &Element) -> EtatFichiers {
+        let mut etat = EtatFichiers::default();
+        poser(&mut etat, distant, false, None, 1_000);
+        etat.magasin.a_pousser.clear();
+        etat
+    }
+
+    #[test]
+    fn un_doublon_attend_le_choix_puis_le_suit() {
+        let (ici, distant) = (element("ici"), element("loin"));
+        let locaux = [Local { element: ici.clone(), modifie: 5_000 }];
+        for garder_ici in [true, false] {
+            let mut etat = recu(&distant);
+            let plan = reconcilier(&mut etat, &locaux, &[Famille::Ssh], 6_000);
+            assert_eq!((plan.doublons.len(), plan.ecrire.len(), plan.a_envoyer), (1, 0, false));
+            trancher(&mut etat, &plan.doublons[0], garder_ici);
+            let plan = reconcilier(&mut etat, &locaux, &[Famille::Ssh], 7_000);
+            assert_eq!((plan.doublons.len(), plan.a_envoyer, plan.ecrire.len()), (0, garder_ici, usize::from(!garder_ici)));
+        }
+    }
+
+    #[test]
+    fn deux_pc_aux_listes_differentes_finissent_avec_les_deux() {
+        let cycle = |etat: &mut EtatFichiers, disque: &mut Vec<Element>, serveur: &mut EtatFichiers| {
+            // Le serveur est un magasin : on lui pose ce que le PC envoie, on reprend ce qu'il a.
+            for o in serveur.magasin.objets.values() {
+                etat.magasin.objets.insert(o.id.clone(), o.clone());
+            }
+            let locaux: Vec<Local> = disque.iter().map(|e| Local { element: e.clone(), modifie: 5_000 }).collect();
+            let plan = reconcilier(etat, &locaux, &[Famille::Ssh], 6_000);
+            disque.extend(plan.ecrire.iter().map(|g| g.element.clone()));
+            assert!(plan.supprimer.is_empty() && plan.doublons.is_empty());
+            for o in etat.magasin.objets.values() {
+                serveur.magasin.objets.insert(o.id.clone(), o.clone());
+            }
+            plan.a_envoyer
+        };
+        let (mut serveur, mut a, mut b) = (EtatFichiers::default(), EtatFichiers::default(), EtatFichiers::default());
+        let (mut disque_a, mut disque_b) = (vec![element_de("a")], vec![element_de("b")]);
+        cycle(&mut a, &mut disque_a, &mut serveur);
+        cycle(&mut b, &mut disque_b, &mut serveur);
+        cycle(&mut a, &mut disque_a, &mut serveur);
+        assert_eq!((disque_a.len(), disque_b.len()), (2, 2));
+        assert!(!cycle(&mut a, &mut disque_a, &mut serveur) && !cycle(&mut b, &mut disque_b, &mut serveur));
+    }
+
+    fn element_de(hote: &str) -> Element {
+        let mut t = toml::Table::new();
+        for (cle, valeur) in [("nom", "n"), ("hote", hote), ("utilisateur", "root"), ("methode", "motdepasse")] {
+            t.insert(cle.into(), toml::Value::String(valeur.into()));
+        }
+        t.insert("port".into(), toml::Value::Integer(22));
+        let s = crate::win32::ssh_serveurs::lire_le_texte(&toml::to_string(&t).unwrap()).unwrap();
+        let reference = crate::win32::ssh_serveurs::reference(&s);
+        Element { famille: Famille::Ssh, reference, contenu: Some(crate::win32::ssh_serveurs::texte_de_synchro(&s)) }
+    }
+
+    #[test]
+    fn une_liste_jamais_vue_attend_la_lecture_du_serveur() {
+        assert!(!deja_vue(&EtatFichiers::default(), Famille::Ssh));
+        assert!(deja_vue(&recu(&element("a")), Famille::Ssh));
     }
 }

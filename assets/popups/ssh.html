@@ -283,6 +283,14 @@
       <h2>Enregistrés</h2>
       <div id="liste"></div>
       <div class="aide" style="margin-top: 10px">Un clic sur un serveur ouvre une connexion dans un nouvel onglet.</div>
+    <h2>Synchronisation des serveurs</h2>
+    <div class="aide">Nom, adresse, port, identifiant et méthode sont partagés avec vos autres ordinateurs. Les mots de passe et les clés restent ici.</div>
+    <div class="ligne">
+      <span id="sync-etat" class="pousse"></span>
+      <button id="sync" class="discret" onclick="go('serveurs-sync')">Activer</button>
+      <button id="sync-maintenant" class="discret cache" onclick="go('serveurs-sync-maintenant')">Synchroniser maintenant</button>
+    </div>
+    <div id="doublons"></div>
     </div>
 
     <div id="formulaire" class="cache">
@@ -1534,6 +1542,30 @@
     }
   }
 
+  // ---- La synchronisation ----
+  function phraseSync(s) {
+    if (!s.actif) return "Désactivée.";
+    if (!s.compte) return "Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).";
+    if (s.erreur) return "Erreur : " + s.erreur;
+    if (s.en_cours) return "En cours…";
+    return s.derniere_reussite ? "Synchronisée à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Activée.";
+  }
+
+  function renderSync() {
+    const s = state.syncServeurs || {};
+    $("sync-etat").textContent = phraseSync(s);
+    $("sync").textContent = s.actif ? "Désactiver" : "Activer";
+    $("sync-maintenant").classList.toggle("cache", !s.actif);
+    const methode = (m) => (m === "cle" ? "clé privée" : "mot de passe");
+    $("doublons").replaceChildren(...(state.doublons || []).filter((d) => d.ici && d.serveur).map((d) => el("div", {}, [
+      el("div", { class: "aide" }, ["Doublon : " + d.ici.adresse]),
+      el("div", { class: "ligne" }, [
+        el("button", { class: "discret", onclick: () => go("serveurs-doublon", "ici", d.id) }, ["Garder celui de ce PC : « " + d.ici.nom + " », " + methode(d.ici.methode)]),
+        el("button", { class: "discret", onclick: () => go("serveurs-doublon", "serveur", d.id) }, ["Prendre celui du serveur : « " + d.serveur.nom + " », " + methode(d.serveur.methode)]),
+      ]),
+    ])));
+  }
+
   // ---- Le formulaire ----
   let fiche = null; // { id, methode, secretDefini }
 
@@ -1654,6 +1686,7 @@
     // Un onglet garde son libellé ; seul le serveur supprimé perd la
     // reconnexion (voir `connecter`).
     renderListe();
+    renderSync();
     voletCommandes.liste(state.commandes);
     voletCommandes.scripts(state.scripts);
     voletCommandes.synchro(state.syncCommandes);
