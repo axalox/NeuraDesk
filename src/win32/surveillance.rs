@@ -641,6 +641,10 @@ pub struct Surveillance {
     pub plage: Option<Plage>,
     /// Le dernier refus d'une saisie, à montrer dans le panneau.
     pub erreur: Option<String>,
+    /// Les serveurs SSH qui ressemblent à une cible : l'utilisateur tranche.
+    pub doublons: Vec<Doublon>,
+    /// Le compte rendu du dernier ajout depuis les serveurs SSH.
+    pub ajoutees: Option<usize>,
     /// Change à CHAQUE nouvelle — la clé de `cef_surveillance::push_state`.
     pub version: u64,
     /// TOUTES les alertes coupées d'un coup (voir `Cible::alerte`), sans rien
@@ -793,6 +797,129 @@ pub fn infobulle() -> String {
             format!("Surveillance — {mesurees}/{} en ligne", s.cibles.len())
         }
     })
+}
+
+// ---------------------------------------------------------------------------
+// L'AJOUT DEPUIS LES SERVEURS SSH
+//
+// DEMANDE (2026-12-24) : ajouter les machines de la liste « Serveurs SSH » à celle-ci sans rien remplacer, et demander
+// en cas de doublon (même adresse sous un autre nom, ou même nom à une autre adresse).
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doublon {
+    /// Ce que propose le serveur SSH.
+    pub nom: String,
+    pub adresse: String,
+    /// La cible à laquelle il ressemble.
+    pub cible_id: u64,
+    pub meme_adresse: bool,
+}
+
+fn hote_de(adresse: &str) -> Option<String> {
+    analyser_adresse(adresse).ok().map(|a| a.hote.to_ascii_lowercase())
+}
+
+/// PURE. Ajoute à `cibles` les machines inconnues et rend les doublons à trancher. Une machine déjà là (même adresse,
+/// même nom) ne fait rien. `premier_id` : le premier numéro libre.
+fn fusionner_les_serveurs(cibles: &mut Vec<Cible>, serveurs: &[(String, String)], premier_id: u64) -> Vec<Doublon> {
+    let mut doublons = Vec::new();
+    let mut id = premier_id;
+    for (nom, adresse) in serveurs {
+        let (nom, adresse) = (nettoyer_nom(nom), adresse.trim().to_string());
+        let Some(hote) = hote_de(&adresse) else { continue };
+        let meme_nom = |c: &Cible| !nom.is_empty() && c.nom.to_lowercase() == nom.to_lowercase();
+        let la_meme_adresse: Vec<&Cible> = cibles.iter().filter(|c| hote_de(&c.adresse).as_deref() == Some(hote.as_str())).collect();
+        if nom.is_empty() && !la_meme_adresse.is_empty() || la_meme_adresse.iter().any(|c| meme_nom(c)) {
+            continue;
+        }
+        let ressemblante = la_meme_adresse.first().map(|c| (c.id, true)).or_else(|| cibles.iter().find(|c| meme_nom(c)).map(|c| (c.id, false)));
+        match ressemblante {
+            Some((cible_id, meme_adresse)) => doublons.push(Doublon { nom, adresse, cible_id, meme_adresse }),
+            None if cibles.len() < CIBLES_MAX => {
+                cibles.push(Cible { id, nom, adresse, http: false, alerte: true });
+                id += 1;
+            }
+            None => {}
+        }
+    }
+    doublons
+}
+
+/// Ajoute les machines des serveurs SSH : `(nom, hôte)`.
+pub fn importer_les_serveurs(serveurs: &[(String, String)]) {
+    modifier_cibles(|s| {
+        let avant = s.cibles.len();
+        let premier = id_libre(&s.cibles, plus_grand_historique());
+        s.doublons = fusionner_les_serveurs(&mut s.cibles, serveurs, premier);
+        s.ajoutees = Some(s.cibles.len() - avant);
+        if s.cibles.len() >= CIBLES_MAX {
+            crate::diag!("[surveillance] {CIBLES_MAX} cibles : limite atteinte pendant l'ajout");
+        }
+        Ok(s.cibles[avant..].iter().map(|c| c.id).collect())
+    });
+}
+
+/// `choix` : `garder` (la cible ne change pas), `prendre` (elle prend le nom du serveur si l'adresse est la même, son
+/// adresse sinon) ou `ajouter` (les deux, seulement à des adresses différentes).
+pub fn trancher_le_doublon(choix: &str, adresse: &str, nom: &str) {
+    modifier_cibles(|s| {
+        let Some(rang) = s.doublons.iter().position(|d| d.adresse == adresse && d.nom == nom) else { return Ok(Vec::new()) };
+        let d = s.doublons[rang].clone();
+        let a_mesurer = match choix {
+            "garder" => Vec::new(),
+            "prendre" => {
+                let cible = s.cibles.iter_mut().find(|c| c.id == d.cible_id).ok_or("cette cible n'existe plus")?;
+                if d.meme_adresse {
+                    cible.nom = d.nom;
+                } else {
+                    cible.adresse = d.adresse;
+                }
+                vec![d.cible_id]
+            }
+            "ajouter" if !d.meme_adresse => {
+                if s.cibles.len() >= CIBLES_MAX {
+                    return Err(format!("{CIBLES_MAX} cibles au plus"));
+                }
+                let id = id_libre(&s.cibles, plus_grand_historique());
+                s.cibles.push(Cible { id, nom: d.nom, adresse: d.adresse, http: false, alerte: true });
+                vec![id]
+            }
+            _ => return Err("choix inconnu".into()),
+        };
+        s.doublons.remove(rang);
+        Ok(a_mesurer)
+    });
+}
+
+#[cfg(test)]
+mod tests_import {
+    use super::*;
+
+    fn cible(id: u64, nom: &str, adresse: &str) -> Cible {
+        Cible { id, nom: nom.into(), adresse: adresse.into(), http: false, alerte: true }
+    }
+
+    fn serveur(nom: &str, hote: &str) -> (String, String) {
+        (nom.into(), hote.into())
+    }
+
+    #[test]
+    fn les_machines_inconnues_s_ajoutent_sans_rien_remplacer() {
+        let mut cibles = vec![cible(1, "Box", "192.0.2.254")];
+        let doublons = fusionner_les_serveurs(&mut cibles, &[serveur("box", "192.0.2.254"), serveur("Gitea", "192.0.2.5")], 9);
+        assert!(doublons.is_empty());
+        assert_eq!(cibles, [cible(1, "Box", "192.0.2.254"), cible(9, "Gitea", "192.0.2.5")]);
+    }
+
+    #[test]
+    fn meme_adresse_ou_meme_nom_se_demandent() {
+        let mut cibles = vec![cible(1, "Agenda partagé", "http://192.0.2.7:8765"), cible(2, "DNS", "192.0.2.53")];
+        let avant = cibles.clone();
+        let d = fusionner_les_serveurs(&mut cibles, &[serveur("Agenda", "192.0.2.7"), serveur("dns", "192.0.2.54")], 9);
+        assert_eq!(cibles, avant);
+        assert_eq!(d.iter().map(|d| (d.cible_id, d.meme_adresse)).collect::<Vec<_>>(), [(1, true), (2, false)]);
+    }
 }
 
 fn modifier_cibles(f: impl FnOnce(&mut Surveillance) -> Result<Vec<u64>, String>) {

@@ -38,6 +38,7 @@ use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::fichiers_sync::{self, Famille};
 use crate::win32::outils_reseau::{self, Outil};
+use crate::win32::ssh_serveurs;
 use crate::win32::surveillance::{self, Plage, Surveillance};
 
 thread_local! {
@@ -158,6 +159,11 @@ fn etat_json(s: &Surveillance, fin_s: u32) -> serde_json::Value {
         "erreur": s.erreur,
         "alertesCoupees": s.alertes_coupees,
         "sync": fichiers_sync::etat_json(Famille::Surveillance),
+        "ajoutees": s.ajoutees,
+        "doublons": s.doublons.iter().map(|d| json!({
+            "nom": d.nom, "adresse": d.adresse, "memeAdresse": d.meme_adresse,
+            "cible": s.cibles.iter().find(|c| c.id == d.cible_id).map(|c| json!({ "nom": c.nom, "adresse": c.adresse })),
+        })).collect::<Vec<_>>(),
         "outils": outils_reseau::lire(|r| r.map(|r| json!({
             "cibleId": r.cible_id,
             "outil": r.outil.map(Outil::nom),
@@ -235,6 +241,12 @@ pub fn dispatch_actions() {
             },
             ["verifier"] => surveillance::tout_mesurer(),
             ["sync"] => fichiers_sync::basculer(Famille::Surveillance),
+            ["serveurs"] => {
+                let serveurs = ssh_serveurs::lire(|s| s.liste.iter().map(|s| (s.libelle(), s.hote.clone())).collect::<Vec<_>>());
+                surveillance::importer_les_serveurs(&serveurs);
+            }
+            ["doublon", choix, adresse] => surveillance::trancher_le_doublon(choix, adresse, ""),
+            ["doublon", choix, adresse, nom] => surveillance::trancher_le_doublon(choix, adresse, nom),
             ["sync-maintenant"] => fichiers_sync::synchroniser_maintenant(),
             // Les ALERTES — la mesure continue dans les deux cas.
             ["alerte", id, flag] => match id.parse::<u64>() {

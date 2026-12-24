@@ -144,6 +144,11 @@
     <button id="annuler" class="cache" onclick="annulerEdition()">Annuler</button>
   </div>
   <div id="erreur" class="cache"></div>
+  <div class="ligne">
+    <button onclick="go('serveurs')" title="Les machines de l'applet SSH, sans rien remplacer">Ajouter les serveurs SSH</button>
+    <span id="ajoutees" class="aide" style="margin: 0"></span>
+  </div>
+  <div id="doublons"></div>
 
   <div id="outils" class="cache">
     <h2 id="outils-titre">Outils</h2>
@@ -205,6 +210,25 @@
   // l'arité de l'action.
   function go(...segments) {
     location.href = "neuradesk://surveillance/" + segments.map(encodeURIComponent).join("/");
+  }
+
+  function choisirDoublon(choix, d) {
+    go("doublon", choix, d.adresse, d.nom);
+  }
+
+  function rendreDoublons() {
+    const n = state.ajoutees;
+    document.getElementById("ajoutees").textContent =
+      n === null || n === undefined ? "" : n === 0 ? "Aucune nouvelle machine." : n + " machine(s) ajoutée(s).";
+    const zone = document.getElementById("doublons");
+    zone.replaceChildren(...(state.doublons || []).filter((d) => d.cible).map((d) => el("div", {}, [
+      el("div", { class: "aide" }, ["Doublon : « " + d.nom + " » (" + d.adresse + ") et la cible « " + d.cible.nom + " » (" + d.cible.adresse + ")"]),
+      el("div", { class: "ligne" }, [
+        el("button", { onclick: () => choisirDoublon("garder", d) }, ["Garder la cible"]),
+        el("button", { onclick: () => choisirDoublon("prendre", d) }, [d.memeAdresse ? "Prendre le nom du serveur" : "Prendre l'adresse du serveur"]),
+        ...(d.memeAdresse ? [] : [el("button", { onclick: () => choisirDoublon("ajouter", d) }, ["Ajouter les deux"])]),
+      ]),
+    ])));
   }
 
   // Où en est la synchro : rien que ce que dit Rust.
@@ -472,6 +496,7 @@
     rendreListe();
     rendreOutils();
     rendreSync();
+    rendreDoublons();
     // Marqué EN DERNIER — voir `calendar_applet.html`, même garde.
     dernierEtatJson = json;
   };

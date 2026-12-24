@@ -5074,3 +5074,12 @@ Activée.	Enabled.
 Erreur : 	Error: 
 Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).	Enabled, but no server is configured (invite code in the notes settings).
 Synchronisée à {}.	Synced at {}.
+Ajouter les serveurs SSH	Add the SSH servers
+Les machines de l'applet SSH, sans rien remplacer	The machines of the SSH applet, without replacing anything
+Aucune nouvelle machine.	No new machine.
+{} machine(s) ajoutée(s).	{} machine(s) added.
+Doublon : « {} » ({}) et la cible « {} » ({})	Duplicate: “{}” ({}) and target “{}” ({})
+Garder la cible	Keep the target
+Prendre le nom du serveur	Use the server's name
+Prendre l'adresse du serveur	Use the server's address
+Ajouter les deux	Add both
