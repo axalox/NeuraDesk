@@ -412,8 +412,205 @@ pub fn vers_toml(cibles: &[Cible]) -> String {
     toml::to_string(&table).unwrap_or_default()
 }
 
+// ---------------------------------------------------------------------------
+// LA SYNCHRONISATION AVEC LE SERVEUR (voir `fichiers_sync`, famille `surveillance`)
+//
+// DEMANDE (2026-12-24) : les mêmes cibles sur plusieurs PC. Le texte échangé est la liste SANS les identifiants : ceux-ci
+// nomment les fichiers d'historique, propres à chaque PC.
+//
+// ⛔ Ces fonctions tournent sur le fil de synchro : `ETAT` est `thread_local`, elles ne touchent QUE le disque. Le fil de
+// l'interface relit ensuite par `recharger`.
+// ---------------------------------------------------------------------------
+
+pub fn chemin() -> Option<PathBuf> {
+    config::config_path(FICHIER)
+}
+
+/// La forme UNIQUE de la liste : la même sur tous les PC, sinon ils se la renverraient sans fin.
+pub fn texte_de_synchro(cibles: &[Cible]) -> String {
+    let sans_id: Vec<toml::Value> = cibles
+        .iter()
+        .map(|c| {
+            let mut t = toml::Table::new();
+            t.insert("nom".into(), toml::Value::String(c.nom.clone()));
+            t.insert("adresse".into(), toml::Value::String(c.adresse.clone()));
+            t.insert("http".into(), toml::Value::Boolean(c.http));
+            t.insert("alerte".into(), toml::Value::Boolean(c.alerte));
+            toml::Value::Table(t)
+        })
+        .collect();
+    let mut table = toml::Table::new();
+    table.insert("cible".into(), toml::Value::Array(sans_id));
+    toml::to_string(&table).unwrap_or_default()
+}
+
+/// Les cibles d'un texte reçu, sans identifiant (0). `None` au moindre écart : rien n'est appliqué à moitié.
+fn lire_le_texte(texte: &str) -> Option<Vec<Cible>> {
+    let table = texte.parse::<toml::Table>().ok()?;
+    let liste = table.get("cible")?.as_array()?;
+    if liste.is_empty() || liste.len() > CIBLES_MAX {
+        return None;
+    }
+    let cibles = liste
+        .iter()
+        .map(|v| {
+            let nom = v.get("nom")?.as_str()?;
+            let adresse = v.get("adresse")?.as_str()?;
+            let valide = nom == nettoyer_nom(nom) && adresse == adresse.trim() && analyser_adresse(adresse).is_ok();
+            valide.then_some(Cible {
+                id: 0,
+                nom: nom.to_string(),
+                adresse: adresse.to_string(),
+                http: v.get("http")?.as_bool()?,
+                alerte: v.get("alerte")?.as_bool()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (texte_de_synchro(&cibles) == texte).then_some(cibles)
+}
+
+pub fn texte_valide(texte: &str) -> bool {
+    lire_le_texte(texte).is_some()
+}
+
+/// Le numéro d'une NOUVELLE cible : au-dessus des cibles et des historiques restés sur le disque (une cible supprimée
+/// depuis un autre PC y laisse le sien, qu'une nouvelle ne doit pas reprendre). PURE.
+fn id_libre(cibles: &[Cible], plus_grand_historique: u64) -> u64 {
+    cibles.iter().map(|c| c.id).max().unwrap_or(0).max(plus_grand_historique) + 1
+}
+
+/// Rend à chaque cible reçue l'identifiant d'ICI (même adresse, sinon même nom), pour qu'elle garde son historique ;
+/// une cible inconnue prend un numéro au-dessus de tous ceux pris (cibles et historiques). PURE.
+fn attribuer_les_ids(recues: Vec<Cible>, locales: &[Cible], plus_grand_pris: u64) -> Vec<Cible> {
+    let mut ids: Vec<Option<u64>> = vec![None; recues.len()];
+    let mut libres: Vec<&Cible> = locales.iter().collect();
+    let memes: [fn(&Cible, &Cible) -> bool; 2] =
+        [|a, b| a.adresse.eq_ignore_ascii_case(&b.adresse), |a, b| !a.nom.is_empty() && a.nom == b.nom];
+    for meme in memes {
+        for (i, recue) in recues.iter().enumerate() {
+            if ids[i].is_none() {
+                if let Some(rang) = libres.iter().position(|l| meme(l, recue)) {
+                    ids[i] = Some(libres.remove(rang).id);
+                }
+            }
+        }
+    }
+    let mut suivant = locales.iter().map(|c| c.id).max().unwrap_or(0).max(plus_grand_pris);
+    recues
+        .into_iter()
+        .zip(ids)
+        .map(|(c, id)| {
+            let id = id.unwrap_or_else(|| {
+                suivant += 1;
+                suivant
+            });
+            Cible { id, ..c }
+        })
+        .collect()
+}
+
+fn plus_grand_historique() -> u64 {
+    let Some(entrees) = config::config_path(DOSSIER_HISTORIQUE).and_then(|d| std::fs::read_dir(d).ok()) else { return 0 };
+    entrees
+        .filter_map(Result::ok)
+        .filter_map(|e| e.path().file_stem()?.to_str()?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0)
+}
+
+fn cibles_du_disque() -> Option<Vec<Cible>> {
+    let texte = std::fs::read_to_string(chemin()?).ok()?;
+    Some(depuis_toml(&texte))
+}
+
+/// Ce que ce PC a à partager. `None` : illisible. `Some(None)` : aucune cible — une liste vide n'écrase jamais celle du
+/// serveur.
+pub fn texte_de_synchro_du_disque() -> Option<Option<String>> {
+    let cibles = cibles_du_disque()?;
+    let nettes: Vec<Cible> = cibles
+        .into_iter()
+        .map(|c| Cible { nom: nettoyer_nom(&c.nom), adresse: c.adresse.trim().to_string(), ..c })
+        .collect();
+    Some((!nettes.is_empty()).then(|| texte_de_synchro(&nettes)))
+}
+
+pub fn ecrire_depuis_synchro(texte: &str) -> Result<(), String> {
+    let recues = lire_le_texte(texte).ok_or("liste de cibles invalide")?;
+    let locales = cibles_du_disque().unwrap_or_default();
+    let cibles = attribuer_les_ids(recues, &locales, plus_grand_historique());
+    if !config::write_config_atomique(FICHIER, vers_toml(&cibles)) {
+        return Err("surveillance.toml n'a pas pu être écrit".into());
+    }
+    Ok(())
+}
+
+/// Reprend la liste écrite par la synchro — sur le fil de l'interface.
+pub fn recharger() {
+    let Some(cibles) = cibles_du_disque() else { return };
+    ETAT.with(|e| {
+        let mut s = e.borrow_mut();
+        if s.cibles == cibles {
+            return;
+        }
+        let a_mesurer: Vec<u64> = cibles.iter().filter(|c| !s.cibles.contains(c)).map(|c| c.id).collect();
+        s.historiques.retain(|id, _| cibles.iter().any(|c| c.id == *id));
+        s.cibles = cibles.clone();
+        s.envoyer(Ordre::Cibles(cibles, a_mesurer));
+        s.version += 1;
+    });
+}
+
+#[cfg(test)]
+mod tests_synchro {
+    use super::*;
+
+    fn cible(id: u64, nom: &str, adresse: &str) -> Cible {
+        Cible { id, nom: nom.into(), adresse: adresse.into(), http: false, alerte: true }
+    }
+
+    #[test]
+    fn le_texte_echange_ne_porte_pas_les_identifiants_et_fait_l_aller_retour() {
+        let texte = texte_de_synchro(&[cible(7, "Box", "192.0.2.254")]);
+        assert!(!texte.contains("id ="));
+        assert_eq!(texte_de_synchro(&lire_le_texte(&texte).unwrap()), texte);
+    }
+
+    #[test]
+    fn un_texte_abime_vide_ou_non_canonique_est_refuse_en_entier() {
+        let bon = texte_de_synchro(&[cible(1, "a", "hote")]);
+        assert!(texte_valide(&bon));
+        assert!(!texte_valide(""));
+        assert!(!texte_valide("cible = []\n"));
+        assert!(!texte_valide(&bon.replace("hote", "ho te")));
+        assert!(!texte_valide(&format!("{bon}inconnu = 1\n")));
+    }
+
+    #[test]
+    fn un_nom_coupe_sur_une_espace_reste_partageable() {
+        let long = format!("{} fin", "a".repeat(LONGUEUR_NOM_MAX - 1));
+        let nom = nettoyer_nom(&long);
+        assert_eq!(nom, nettoyer_nom(&nom));
+        assert!(texte_valide(&texte_de_synchro(&[cible(1, &nom, "hote")])));
+    }
+
+    #[test]
+    fn une_nouvelle_cible_ne_reprend_pas_un_historique_reste_sur_le_disque() {
+        assert_eq!(id_libre(&[cible(1, "a", "hote")], 8), 9);
+        assert_eq!(id_libre(&[cible(3, "a", "hote")], 0), 4);
+    }
+
+    #[test]
+    fn chaque_cible_recue_garde_l_historique_d_ici() {
+        let locales = [cible(1, "Box", "192.0.2.254"), cible(2, "DNS", "192.0.2.53")];
+        let recues = vec![cible(0, "Neuf", "192.0.2.1"), cible(0, "DNS", "192.0.2.54"), cible(0, "Routeur", "192.0.2.254")];
+        let ids: Vec<u64> = attribuer_les_ids(recues, &locales, 8).iter().map(|c| c.id).collect();
+        assert_eq!(ids, [9, 2, 1]);
+    }
+}
+
 fn nettoyer_nom(nom: &str) -> String {
-    nom.trim().chars().filter(|c| !c.is_control()).take(LONGUEUR_NOM_MAX).collect()
+    let coupe: String = nom.trim().chars().filter(|c| !c.is_control()).take(LONGUEUR_NOM_MAX).collect();
+    coupe.trim().to_string()
 }
 
 // ---------------------------------------------------------------------------
@@ -474,10 +671,6 @@ impl Surveillance {
     pub fn alerte_active(&self) -> bool {
         !self.alertes_coupees
             && self.cibles.iter().any(|c| c.alerte && self.derniere(c.id).is_some_and(|m| !m.en_ligne()))
-    }
-
-    fn prochain_id(&self) -> u64 {
-        self.cibles.iter().map(|c| c.id).max().unwrap_or(0) + 1
     }
 
     fn envoyer(&self, ordre: Ordre) {
@@ -633,7 +826,7 @@ pub fn enregistrer_cible(id: Option<u64>, adresse: &str, http: bool, nom: &str) 
                 if s.cibles.len() >= CIBLES_MAX {
                     return Err(format!("{CIBLES_MAX} cibles au plus"));
                 }
-                let id = s.prochain_id();
+                let id = id_libre(&s.cibles, plus_grand_historique());
                 s.cibles.push(Cible { id, nom, adresse, http, alerte: true });
                 Ok(vec![id])
             }

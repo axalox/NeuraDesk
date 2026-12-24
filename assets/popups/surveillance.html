@@ -175,6 +175,14 @@
     <button onclick="go('verifier')" title="Mesurer toutes les cibles maintenant">Vérifier maintenant</button>
   </div>
   <div id="liste"></div>
+
+  <h2>Synchronisation des cibles</h2>
+  <div class="aide">Les cibles (nom, adresse, HTTP, alerte) sont partagées avec le serveur et vos autres ordinateurs. L'historique reste sur chaque ordinateur. La liste la plus récente gagne. Une liste vidée est reprise au serveur.</div>
+  <div class="ligne">
+    <span id="sync-etat" style="flex: 1"></span>
+    <button id="sync" onclick="go('sync')">Activer</button>
+    <button id="sync-maintenant" class="cache" onclick="go('sync-maintenant')">Synchroniser maintenant</button>
+  </div>
 </section>
 
 <script>
@@ -197,6 +205,24 @@
   // l'arité de l'action.
   function go(...segments) {
     location.href = "neuradesk://surveillance/" + segments.map(encodeURIComponent).join("/");
+  }
+
+  // Où en est la synchro : rien que ce que dit Rust.
+  function phraseSync(s) {
+    if (!s.actif) return "Désactivée.";
+    if (!s.compte) return "Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).";
+    if (s.erreur) return "Erreur : " + s.erreur;
+    if (s.en_cours) return "En cours…";
+    return s.derniere_reussite ? "Synchronisée à " + new Date(s.derniere_reussite).toLocaleTimeString() + "." : "Activée.";
+  }
+
+  function rendreSync() {
+    const s = state.sync || {};
+    document.getElementById("sync-etat").textContent = phraseSync(s);
+    const bouton = document.getElementById("sync");
+    bouton.textContent = s.actif ? "Désactiver" : "Activer";
+    bouton.classList.toggle("actif", !!s.actif);
+    document.getElementById("sync-maintenant").classList.toggle("cache", !s.actif);
   }
 
   const SVG = "http://www.w3.org/2000/svg";
@@ -445,6 +471,7 @@
 
     rendreListe();
     rendreOutils();
+    rendreSync();
     // Marqué EN DERNIER — voir `calendar_applet.html`, même garde.
     dernierEtatJson = json;
   };

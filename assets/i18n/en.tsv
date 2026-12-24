@@ -5068,3 +5068,9 @@ Rapide (5 Mo)	Fast (5 MB)
 Précis (IS-Net) garde les détails fins — feuilles, poils, fils — mais pèse 170 Mo, téléchargés au premier usage. Rapide (U²-Net-p) ne pèse que 5 Mo et coupe plus. Le moteur d'exécution (onnxruntime, 69 Mo) est commun.	Precise (IS-Net) keeps fine details — leaves, fur, threads — but weighs 170 MB, downloaded on first use. Fast (U²-Net-p) is only 5 MB and cuts more. The runtime (onnxruntime, 69 MB) is shared.
 Défilante	Scrolling
 Choisissez la zone, puis faites défiler la page À LA MAIN : NeuraDesk recolle les images en une seule, longue. Cliquez sur « Terminer » dans la petite barre.	Pick the area, then scroll the page BY HAND: NeuraDesk stitches the shots into one long image. Click “Finish” in the small bar when done.
+Synchronisation des cibles	Target sync
+Les cibles (nom, adresse, HTTP, alerte) sont partagées avec le serveur et vos autres ordinateurs. L'historique reste sur chaque ordinateur. La liste la plus récente gagne. Une liste vidée est reprise au serveur.	Targets (name, address, HTTP, alert) are shared with the server and your other computers. History stays on each computer. The most recent list wins. An emptied list is restored from the server.
+Activée.	Enabled.
+Erreur : 	Error: 
+Activée, mais aucun serveur n'est configuré (code d'invitation dans les réglages des notes).	Enabled, but no server is configured (invite code in the notes settings).
+Synchronisée à {}.	Synced at {}.

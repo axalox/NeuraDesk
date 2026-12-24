@@ -604,8 +604,12 @@ class FichiersSynchronises(NotesHttp):
         tout = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}})[1]
         self.assertEqual(len(tout["objets"]), 3)
 
+    def test_la_famille_surveillance_est_acceptee(self):
+        rep = self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}, "familles": ["surveillance"]})
+        self.assertEqual(rep[0], 200)
+
     def test_un_filtre_de_familles_mal_forme_est_refuse(self):
-        for f in ([], "rssflux", ["inconnue"], [1], ["rssflux"] * 6):
+        for f in ([], "rssflux", ["inconnue"], [1], ["rssflux"] * 7):
             self.assertEqual(self.post("/v1/fichiers/echanger", self.anne, {"objets": [], "resume": {}, "familles": f})[0], 400, f)
         self.assertEqual(self.post("/v1/notes/echanger", self.anne, {"objets": [], "resume": {}, "familles": ["rssflux"]})[0], 400)
 

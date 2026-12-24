@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::fichiers_sync::{self, Famille};
 use crate::win32::outils_reseau::{self, Outil};
 use crate::win32::surveillance::{self, Plage, Surveillance};
 
@@ -156,6 +157,7 @@ fn etat_json(s: &Surveillance, fin_s: u32) -> serde_json::Value {
         "pasS": duree_s / nb as u32,
         "erreur": s.erreur,
         "alertesCoupees": s.alertes_coupees,
+        "sync": fichiers_sync::etat_json(Famille::Surveillance),
         "outils": outils_reseau::lire(|r| r.map(|r| json!({
             "cibleId": r.cible_id,
             "outil": r.outil.map(Outil::nom),
@@ -171,7 +173,8 @@ fn etat_json(s: &Surveillance, fin_s: u32) -> serde_json::Value {
 fn push_state() {
     let fin_s = (surveillance::maintenant_s() / 60 + 1) * 60;
     let cle = surveillance::lire(|s| {
-        format!("{}|{}|{}|{fin_s}|{}", s.version, outils_reseau::version(), s.plage().nom(), CONTENT_SCALE.with(Cell::get))
+        let sync = fichiers_sync::etat_json(Famille::Surveillance);
+        format!("{}|{}|{}|{fin_s}|{}|{sync}", s.version, outils_reseau::version(), s.plage().nom(), CONTENT_SCALE.with(Cell::get))
     });
     if PAYLOAD.with(|c| c.borrow().as_deref() == Some(cle.as_str())) {
         return;
@@ -231,6 +234,8 @@ pub fn dispatch_actions() {
                 None => crate::diag!("[surveillance] plage inconnue : {nom:?}"),
             },
             ["verifier"] => surveillance::tout_mesurer(),
+            ["sync"] => fichiers_sync::basculer(Famille::Surveillance),
+            ["sync-maintenant"] => fichiers_sync::synchroniser_maintenant(),
             // Les ALERTES — la mesure continue dans les deux cas.
             ["alerte", id, flag] => match id.parse::<u64>() {
                 Ok(id) => surveillance::regler_alerte(id, *flag == "1"),
