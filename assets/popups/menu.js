@@ -45,7 +45,8 @@
   // `sound.html` : très exactement la boucle que cette garde existe pour empêcher.
   function measure(force) {
     const el = box();
-    if (!el) return;
+    // Une page en DASH garde la taille que Rust lui a donnée.
+    if (!el || document.body.classList.contains("dash")) return;
     const rect = el.getBoundingClientRect();
     // LE MAXIMUM DES DEUX, et c'est voulu :
     // - `scrollHeight` couvre le cas où la boîte est PLAFONNÉE par `max-height`

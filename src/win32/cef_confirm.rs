@@ -131,6 +131,7 @@ pub fn ask(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32, message: &str, a
     // Une ouverture de plus : la page appliquera cet état, MÊME si elle a déjà
     // appliqué le précédent (voir `OPEN_COUNT`).
     OPEN_COUNT.with(|c| c.set(c.get() + 1));
+    cef_popup::poser_en_dash(&SLOT, en_dash());
     cef_popup::toggle(&SLOT, &SPEC, rect, gfx);
     // Tentative immédiate — perdue en silence si la page n'a pas fini de
     // charger, c'est `poll` qui la rattrape (voir sa doc).
@@ -148,7 +149,8 @@ fn push_state() {
     // moteur JS, donc une fenêtre au titre vide. Le défaut ne dirait pas son
     // nom : mieux vaut l'échapper que le découvrir.
     let message = message.replace('\\', "\\\\").replace('"', "\\\"");
-    cef_popup::execute_js(&SLOT, &format!("window.setState({{open: {open}, message: \"{message}\"}})"));
+    let dash = en_dash();
+    cef_popup::execute_js(&SLOT, &format!("window.setState({{open: {open}, dash: {dash}, message: \"{message}\"}})"));
 }
 
 /// À appeler à CHAQUE frame tant que la fenêtre est visible (voir `app::run`,
@@ -251,7 +253,18 @@ pub fn debug_click(x: i32, y: i32) {
     cef_popup::debug_click(&SLOT, x, y);
 }
 
-pub fn render_if_visible(tint_rgba: [f32; 4]) {
+/// La question sur la taille des barres occupe la place d'un DASH (DEMANDE, 2026-12-24) ; les autres confirmations
+/// restent de petits menus ancrés à l'élément concerné.
+fn en_dash() -> bool {
+    attend(&Confirmed::GarderTaille)
+}
+
+pub fn render_if_visible(tint_rgba: [f32; 4], dash_tint_rgba: [f32; 4], accent_rgb: [f32; 3], dark_mode: bool) {
+    if en_dash() {
+        let palette = cef_popup::PopupPalette::Window { accent_rgb, dark_mode };
+        cef_popup::render_if_visible(&SLOT, dash_tint_rgba, cef_popup::rayon_d_applet(), palette);
+        return;
+    }
     let scale = CONTENT_SCALE.with(|c| c.get());
     cef_popup::render_if_visible(&SLOT, tint_rgba, menu::menu_corner_radius(), cef_popup::PopupPalette::Menu { zoom_level: cef_popup::menu_zoom_level(scale) });
 }

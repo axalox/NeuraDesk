@@ -84,6 +84,21 @@
   #yes:hover {
     background: rgba(var(--menu-accent-solid-rgb, 255, 255, 255), calc(0.22 * var(--popup-fond-alpha, 1)));
   }
+  /* EN DASH : la fenêtre a la taille de la zone centrale, tout y est centré (couleurs d'un panneau). */
+  body.dash { margin: 0; height: 100vh; overflow: hidden; font-family: var(--nd-police); }
+  body.dash .menu {
+    width: 100vw; height: 100vh; max-width: none; background: none; border: none; box-shadow: none;
+    justify-content: center; align-items: center; text-align: center; gap: 12px;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+  }
+  body.dash .title { font-size: 20px; max-width: 80%; }
+  body.dash button {
+    min-width: 200px; text-align: center; font-size: 15px;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.12 * var(--popup-fond-alpha, 1)));
+  }
+  body.dash button:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(0.26 * var(--popup-fond-alpha, 1))); }
+  body.dash #yes { color: inherit; background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.32 * var(--popup-fond-alpha, 1))); }
+  body.dash #yes:hover { background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(0.50 * var(--popup-fond-alpha, 1))); }
 </style>
 </head>
 <body>
@@ -118,6 +133,7 @@
         return;
       }
       appliedOpen = next.open;
+      document.body.classList.toggle("dash", next.dash === true);
       if (typeof next.message === "string") {
         message.textContent = next.message;
       }

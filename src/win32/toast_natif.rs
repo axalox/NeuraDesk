@@ -234,7 +234,7 @@ unsafe extern "system" fn tic(_: HWND, _: u32, _: usize, _: u32) {
 /// ouvre un handle), voile, taille. Pas de cache par pid : un pid réutilisé
 /// hériterait du verdict d'un autre processus, et le filtre de titre laisse
 /// passer si peu de fenêtres que l'ouverture ne coûte rien.
-fn rect_si_banniere(hwnd: HWND) -> Option<RECT> {
+pub(crate) fn rect_si_banniere(hwnd: HWND) -> Option<RECT> {
     let mut tampon = [0u16; 40];
     let n = unsafe { GetClassNameW(hwnd, &mut tampon) };
     if String::from_utf16_lossy(&tampon[..n.max(0) as usize]) != CLASSE {

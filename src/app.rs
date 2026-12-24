@@ -8188,6 +8188,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         crate::win32::cef_confirm::Confirmed::RemoveSpacer { index: 0, target: None },
                     )
                 }
+                // La question sur la taille des barres, qui s'ouvre en DASH (voir `cef_confirm::en_dash`).
+                Some("cef-confirm-taille") => crate::win32::cef_confirm::ask(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    echelle_debug,
+                    "Garder cette taille de barre ? Retour automatique dans 10 secondes.",
+                    crate::win32::cef_confirm::Confirmed::GarderTaille,
+                ),
                 Some("cef-spacer-size") => {
                     // Une COTE est fournie : c'est la forme la plus complète du
                     // popup (cote, colonnes, verrou — trois lignes) et la seule
@@ -13050,14 +13058,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 match suite {
                     Suite::Rien => {}
                     Suite::Demander => {
-                        let (bw, bh) = (1100, crate::win32::cef_popup::button_list_height(2, 0, 2));
-                        let origine = window.screen_origin().unwrap_or((0, 0));
-                        let room = menu_room(origine, &layout, hwnd_monitor_bounds(window.hwnd));
-                        let s = menu_scale_qui_tient(bw, bh, content_scale_pour(window.hwnd, None, &secondary_screen_scales, None), room);
                         cef_confirm::ask(
-                            menu_rect((100, 100), bw, bh, s, room),
+                            dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                             &gfx,
-                            s,
+                            content_scale_pour(window.hwnd, None, &secondary_screen_scales, None),
                             "Garder cette taille de barre ? Retour automatique dans 10 secondes.",
                             cef_confirm::Confirmed::GarderTaille,
                         );
@@ -13817,7 +13821,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // visible, pour qu'une demande fermée sans réponse ne soit pas
             // exécutée par la confirmation suivante.
             crate::win32::cef_confirm::poll();
-            crate::win32::cef_confirm::render_if_visible(tint_menu("confirm"));
+            crate::win32::cef_confirm::render_if_visible(tint_menu("confirm"), dash_tint_rgba, dash_accent.effective_palette(), dark_mode);
             // Voir `win32::cef_bar_size::dispatch_actions` — même
             // application EN TEMPS RÉEL que l'ancien
             // `PopupAction::SetBarThickness` (appel Win32 non-gratuit,
@@ -19583,7 +19587,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("cef-dossier-menu") => Some(crate::win32::cef_dossier_menu::debug_dump_backbuffer),
                 Some("cef-network") => Some(crate::win32::cef_network::debug_dump_backbuffer),
                 Some("cef-sound") => Some(crate::win32::cef_sound::debug_dump_backbuffer),
-                Some("cef-confirm") => Some(crate::win32::cef_confirm::debug_dump_backbuffer),
+                Some("cef-confirm") | Some("cef-confirm-taille") => Some(crate::win32::cef_confirm::debug_dump_backbuffer),
                 Some("cef-spacer-size") | Some("cef-spacer-size-plain") => Some(crate::win32::cef_spacer_size::debug_dump_backbuffer),
                 Some("cef-bar-size") => Some(crate::win32::cef_bar_size::debug_dump_backbuffer),
                 Some("cef-voicemeeter") => Some(crate::win32::cef_voicemeeter::debug_dump_backbuffer),

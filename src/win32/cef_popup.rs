@@ -597,6 +597,8 @@ pub struct PopupSlot {
     /// donc **structurelle**, pas une convention qu'un `<script>` de trop
     /// casserait.
     content_factor: Cell<f64>,
+    /// Ouvert en DASH : la taille vient de Rust, ni mémorisée ni mesurée par la page (voir `poser_en_dash`).
+    en_dash: Cell<bool>,
     /// **LE PANNEAU EST-IL MAINTENU OUVERT ?** — la punaise (DEMANDE EXPLICITE :
     /// « un clic sur autre chose ne doit pas fermer un dash épinglé, sauf si on
     /// appelle un autre dash »).
@@ -1141,6 +1143,7 @@ impl PopupSlot {
             dragging: Cell::new(false),
             clic: Cell::new(Clic { instant: 0, x: 0, y: 0, nombre: 0 }),
             content_factor: Cell::new(0.0),
+            en_dash: Cell::new(false),
             epingle: Cell::new(false),
             fondu_propre: Cell::new(None),
             zoom_suit_le_dpi: Cell::new(false),
@@ -1788,6 +1791,11 @@ fn cacher_et_garer(hwnd: HWND) {
 /// rendu — redimensionne le swap chain ET la texture CEF importée
 /// (`CefBrowserSurface::resize`, jusqu'ici sans appelant), pas seulement la
 /// fenêtre Win32 elle-même.
+/// À poser AVANT `toggle` : voir `PopupSlot::en_dash`.
+pub fn poser_en_dash(slot: &'static LocalKey<PopupSlot>, en_dash: bool) {
+    slot.with(|s| s.en_dash.set(en_dash));
+}
+
 pub fn resize_if_needed(slot: &'static LocalKey<PopupSlot>, rect: [i32; 4]) {
     slot.with(|s| {
         let mut state_ref = s.state.borrow_mut();
@@ -2698,6 +2706,19 @@ pub fn hide_if_focus_elsewhere(slot: &'static LocalKey<PopupSlot>) {
             slot.with(|s| s.focus_lost_since.set(None));
             return;
         }
+        // DEMANDE (2026-12-24) : une notification Windows n'agit pas sur l'interface. Si sa bannière prend le
+        // premier plan sans qu'on la vise, le popup le reprend au lieu de se fermer.
+        if let Some(banniere) = crate::win32::toast_natif::rect_si_banniere(GetForegroundWindow()) {
+            let mut point = windows::Win32::Foundation::POINT::default();
+            let visee = GetCursorPos(&mut point).is_ok()
+                && (banniere.left..banniere.right).contains(&point.x)
+                && (banniere.top..banniere.bottom).contains(&point.y);
+            if !visee && slot.with(|s| s.had_focus.get()) {
+                force_foreground(hwnd);
+            }
+            slot.with(|s| s.focus_lost_since.set(None));
+            return;
+        }
         if GetForegroundWindow() == hwnd {
             slot.with(|s| {
                 s.had_focus.set(true);
@@ -3089,7 +3110,7 @@ pub fn drain_actions(slot: &'static LocalKey<PopupSlot>) -> Vec<String> {
         // page lente les aurait sinon fait appliquer par le repli du silence,
         // avant même que la mesure au bon zoom ne parte (voir `mesure_differee`).
         let en_differe = slot.with(|s| s.mesure_differee.get().is_some());
-        let applique = factor > 0.0 && is_visible(slot) && !closing && !en_differe;
+        let applique = factor > 0.0 && is_visible(slot) && !closing && !en_differe && !slot.with(|s| s.en_dash.get());
         if applique {
             let w_px = width.map(|css| content_height_px(css, factor));
             let h_px = height.map(|css| content_height_px(css, factor));
@@ -5591,6 +5612,9 @@ fn avec_les_tailles<R>(f: impl FnOnce(&mut std::collections::HashMap<String, ([i
 fn taille_rappelee(slot: &'static LocalKey<PopupSlot>, rect: [i32; 4]) -> [i32; 4] {
     let (cle, facteur) = slot.with(|s| (s.identite.get(), s.content_factor.get()));
     let Some(cle) = cle else { return rect };
+    if slot.with(|s| s.en_dash.get()) {
+        return rect;
+    }
     let memorisee = avec_les_tailles(|table| table.get(cle).copied());
     let taille = taille_d_ouverture(memorisee, facteur, MENU_ROOM.with(std::cell::Cell::get), rect, menu_centre());
     if taille != rect {
