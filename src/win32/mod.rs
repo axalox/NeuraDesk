@@ -146,6 +146,7 @@ pub mod batterie_historique;
 pub mod batterie_lecteur;
 pub mod batterie_reglages;
 /// Alt + Espace ouvre la recherche (raccourci global).
+pub mod raccourci_reglages;
 pub mod raccourci_recherche;
 /// La recherche unique : calcul, applis, réglages et commandes au-dessus des fichiers.
 pub mod recherche_contenu;
@@ -237,6 +238,7 @@ pub mod cef_caracteres;
 pub mod amelioration;
 /// L'APPLET SCANNER et son panneau — NAPS2 piloté depuis le dock.
 pub mod scanner;
+pub mod garde_taille;
 pub mod fichiers_sync;
 pub mod recus;
 pub mod scripts;

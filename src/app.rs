@@ -6884,6 +6884,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // (ou à la main) ne fait pas naître une barre plus fine qu'eux.
     let [top_thickness_borne, left_borne, right_borne, bottom_borne] =
         std::array::from_fn(|i| crate::ui::dock::borner_epaisseur(i, [top_thickness, left_width, right_width, bottom_thickness][i]));
+    let mut garde_taille = crate::win32::garde_taille::Garde::new(
+        [top_thickness, left_width, right_width, bottom_thickness],
+        std::time::Instant::now(),
+    );
+    crate::win32::raccourci_reglages::demarrer();
     (top_thickness, left_width, right_width, bottom_thickness) = (top_thickness_borne, left_borne, right_borne, bottom_borne);
     // LE BOUTON « + » DE LA BARRE DU BAS — préparé ICI, et pas avec le reste des
     // raccourcis plus haut : son glyphe se dimensionne sur l'épaisseur RÉGLÉE
@@ -8115,7 +8120,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 Some("cef-test") => {
-                    let (bw, bh) = (660, crate::win32::cef_popup::button_list_height(10, 2, 1));
+                    let (bw, bh) = (660, crate::win32::cef_popup::button_list_height(11, 2, 1));
                     let s = menu_scale_qui_tient(bw, bh, echelle_debug, room);
                     crate::win32::cef_test_window::toggle(menu_rect((100, 100), bw, bh, s, room), &gfx, s)
                 }
@@ -9708,7 +9713,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 // sert DEUX fois — à l'échelle effective et au
                                 // rectangle (voir `menu_scale_qui_tient`).
                                 let room = menu_room(origin, active_layout, screen);
-                                let base_h = crate::win32::cef_popup::button_list_height(10, 2, 1);
+                                let base_h = crate::win32::cef_popup::button_list_height(11, 2, 1);
                                 let s = menu_scale_qui_tient(660, base_h, content_scale, room);
                                 crate::win32::cef_test_window::toggle(
                                     menu_rect(anchor, 660, base_h, s, room),
@@ -13031,6 +13036,43 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // où le panneau est simplement affiché (même principe que
             // `apply_bar_tint`/`config::save_bar_tint`, qui ne persistent
             // que sur un changement réel, jamais en continu).
+            // La marge des icônes a pu monter : la barre de droite suit son nouveau minimum.
+            right_width = crate::ui::dock::borner_epaisseur(2, right_width);
+            {
+                use crate::win32::{cef_confirm, garde_taille::Suite};
+                let tailles = [top_thickness, left_width, right_width, bottom_thickness];
+                // Bouton gauche tenu : le curseur du clic droit glisse encore.
+                let tenu = bar_size_dragging || unsafe { GetAsyncKeyState(1) as u16 & 0x8000 != 0 };
+                let mut suite = garde_taille.suivre(tailles, tenu, std::time::Instant::now());
+                if cef_confirm::prise_du_refus() && garde_taille.en_attente() {
+                    suite = garde_taille.refuser();
+                }
+                match suite {
+                    Suite::Rien => {}
+                    Suite::Demander => {
+                        let (bw, bh) = (1100, crate::win32::cef_popup::button_list_height(2, 0, 2));
+                        let origine = window.screen_origin().unwrap_or((0, 0));
+                        let room = menu_room(origine, &layout, hwnd_monitor_bounds(window.hwnd));
+                        let s = menu_scale_qui_tient(bw, bh, content_scale_pour(window.hwnd, None, &secondary_screen_scales, None), room);
+                        cef_confirm::ask(
+                            menu_rect((100, 100), bw, bh, s, room),
+                            &gfx,
+                            s,
+                            "Garder cette taille de barre ? Retour automatique dans 10 secondes.",
+                            cef_confirm::Confirmed::GarderTaille,
+                        );
+                    }
+                    Suite::Revenir([haut, gauche, droite, bas]) => {
+                        top_thickness = haut;
+                        left_width = gauche;
+                        right_width = crate::ui::dock::borner_epaisseur(2, droite);
+                        bottom_thickness = bas;
+                        if cef_confirm::attend(&cef_confirm::Confirmed::GarderTaille) {
+                            cef_confirm::hide_if_visible();
+                        }
+                    }
+                }
+            }
             if [top_thickness, left_width, right_width, bottom_thickness] != thicknesses_before {
                 // Voir `reserved_primary_thicknesses`/
                 // `effective_primary_thicknesses`, doc de fonctions : un
@@ -13069,7 +13111,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     last_applied_primary_visible[2].round() as u32,
                     last_applied_primary_visible[3].round() as u32,
                 );
-                config::save_bar_thicknesses([top_thickness, left_width, right_width, bottom_thickness]);
+                config::save_bar_thicknesses(garde_taille.a_enregistrer([top_thickness, left_width, right_width, bottom_thickness]));
                 // PAS de `secondary_docks.clear()` ici — voir la note
                 // détaillée au-dessus de `Event::DisplaysChanged` (risque de
                 // boucle infinie via `WM_SETTINGCHANGE`/`Event::
@@ -13737,6 +13779,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // seule chose qui sépare ce geste d'une perte de données.
                     // ⛔ **LA TERMINAISON A LIEU ICI, APRÈS LE « OUI »** — jamais au clic de la page. Le
                     // processus est revérifié (heure de création, liste des interdits) à cet instant.
+                    crate::win32::cef_confirm::Confirmed::GarderTaille => {
+                        let tailles = [top_thickness, left_width, right_width, bottom_thickness];
+                        garde_taille.accepter(tailles);
+                        config::save_bar_thicknesses(tailles);
+                    }
                     crate::win32::cef_confirm::Confirmed::TerminerProcessus { pid, creation, nom } => {
                         match crate::win32::gestionnaire_taches::terminer(pid, creation) {
                             Ok(()) => crate::win32::cef_taches::signaler(&format!("« {nom} » a été terminé."), false),
@@ -13879,7 +13926,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             last_applied_primary_visible[2].round() as u32,
                             last_applied_primary_visible[3].round() as u32,
                         );
-                        config::save_bar_thicknesses([top_thickness, left_width, right_width, bottom_thickness]);
+                        config::save_bar_thicknesses(garde_taille.a_enregistrer([top_thickness, left_width, right_width, bottom_thickness]));
                         secondary_docks = rebuild_secondary_docks(
                             secondary_docks,
                             &gfx.device,
@@ -14070,6 +14117,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &gfx,
                     content_scale_pour(window.hwnd, None, &secondary_screen_scales, None),
                 );
+            }
+            // Menus « Réglages de NeuraDesk » et Ctrl+Alt+Maj+N (voir `win32::raccourci_reglages`).
+            if crate::win32::raccourci_reglages::prise() {
+                crate::win32::cef_settings::montrer(dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout), &gfx);
             }
             // La Recherche reprend la couleur du DASH (pas encore de réglage à elle).
             crate::win32::cef_recherche::render_if_visible(
@@ -22711,6 +22762,11 @@ fn dispatch_power_or_quit_action(action: &str, hwnd: windows::Win32::Foundation:
         }
         "power/eveil-stop" => crate::win32::eveil::arreter(),
         "app/quit" => return true,
+        "app/reglages" => {
+            crate::win32::cef_context::hide_if_visible();
+            crate::win32::cef_test_window::hide_if_visible();
+            crate::win32::raccourci_reglages::demander();
+        }
         "app/reload" => {
             // Voir `RELOAD_REQUESTED`/`reload_was_requested` : PAS de
             // `spawn_replacement_process()` ici — voir sa doc pour le bug

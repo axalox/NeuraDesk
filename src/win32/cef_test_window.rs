@@ -229,10 +229,10 @@ mod tests {
     /// d'un clic. Le compte fait foi des DEUX côtés.
     #[test]
     fn la_hauteur_estimee_suit_le_contenu_de_la_page() {
-        assert_eq!(PAGE.matches("</button>").count(), 10, "compter les boutons RÉELS (les commentaires citent `<button`)");
+        assert_eq!(PAGE.matches("</button>").count(), 11, "compter les boutons RÉELS (les commentaires citent `<button`)");
         assert_eq!(PAGE.matches("<hr>").count(), 2);
         assert_eq!(
-            APP.matches("button_list_height(10, 2, 1)").count(),
+            APP.matches("button_list_height(11, 2, 1)").count(),
             2,
             "le harnais (cef-test) ET le vrai clic sur l'icône Alimentation l'appellent"
         );

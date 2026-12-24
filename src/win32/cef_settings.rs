@@ -755,6 +755,13 @@ pub fn ouvrir_sur_rubrique(titre: &str, rect: [i32; 4], gfx: &GfxDevice) {
     cef_popup::execute_js(&SLOT, &format!("window.ouvrirRubrique?.({})", json!(titre)));
 }
 
+/// Ouvre sans jamais refermer (menus et raccourci « Réglages de NeuraDesk »).
+pub fn montrer(rect: [i32; 4], gfx: &GfxDevice) {
+    if !cef_popup::is_visible(&SLOT) {
+        toggle(rect, gfx);
+    }
+}
+
 pub fn hide_if_visible() {
     cef_popup::hide_if_visible(&SLOT);
 }

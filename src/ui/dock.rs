@@ -367,8 +367,13 @@ fn hauteur_ecran_principal() -> f32 {
 /// Les minimums des quatre barres sur l'écran principal, `[haut, gauche,
 /// droite, bas]` — ce que les curseurs reçoivent.
 pub fn bar_thickness_mins() -> [f32; 4] {
-    let hauteur = hauteur_ecran_principal();
-    std::array::from_fn(|i| bar_thickness_min_pour(i, hauteur))
+    std::array::from_fn(|i| bar_thickness_bounds(i).0)
+}
+
+/// **LA BARRE DE DROITE NE DESCEND PAS SOUS SES ICÔNES** — DEMANDE (2026-12-24). Une icône y mesure « largeur moins
+/// deux marges » (voir `base_laterale`) : sous ces marges elle tombait à 1 px et les Réglages disparaissaient. PURE.
+fn largeur_min_droite(plancher: f32, marge: f32, icone: f32) -> f32 {
+    plancher.max((marge * 2.0 + icone).ceil()).min(BAR_THICKNESS_MAX)
 }
 
 /// **LE VERROU** : toute épaisseur qui entre dans l'app (fichier relu, curseur
@@ -421,7 +426,9 @@ pub const DEFAULT_BOTTOM_THICKNESS: f32 = 104.0;
 /// appelant qui se trompe d'index obtient une barre réglable plutôt qu'un
 /// panic.
 pub fn bar_thickness_bounds(index: usize) -> (f32, f32) {
-    (bar_thickness_min_pour(index, hauteur_ecran_principal()), BAR_THICKNESS_MAX)
+    let plancher = bar_thickness_min_pour(index, hauteur_ecran_principal());
+    let min = if index == 2 || index > 3 { largeur_min_droite(plancher, icon_margin(), icone_minimale()) } else { plancher };
+    (min, BAR_THICKNESS_MAX)
 }
 
 /// Écartement PAR DÉFAUT entre deux icônes consécutives (voir `Dock::
@@ -14622,6 +14629,17 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
     /// d'ordre donnerait à la barre du haut la borne de la gauche (40 au lieu
     /// de 16), en silence — c'est le même genre d'écart que celui qui a fait
     /// diverger les deux pages, et rien d'autre ne le verrait.
+    #[test]
+    fn la_barre_de_droite_garde_la_place_de_son_icone() {
+        for (marge, icone, plancher) in [(0.0, 32.0, 40.0), (12.0, 32.0, 40.0), (40.0, 32.0, 40.0), (40.0, 16.0, 20.0)] {
+            let largeur = largeur_min_droite(plancher, marge, icone);
+            assert!(base_laterale(largeur, marge) >= icone_minimale().min(icone), "marge {marge}");
+            assert!(largeur >= plancher && largeur <= BAR_THICKNESS_MAX);
+        }
+        assert_eq!(largeur_min_droite(40.0, 40.0, 32.0), 112.0);
+        assert_eq!(largeur_min_droite(40.0, 1000.0, 32.0), BAR_THICKNESS_MAX);
+    }
+
     #[test]
     fn bar_thickness_bounds_are_the_single_authority() {
         // DEMANDE EXPLICITE (2026-11-02) : « pour un écran en 3840 x 2160, haut

@@ -53,7 +53,7 @@ thread_local! {
 /// **PASSÉ DE 5 À 4 LE 2026-11-13** : les 5 comptaient la ligne « Fréquence de
 /// rafraîchissement », retirée avec son séparateur — l'appelant ne compte plus
 /// de séparateur non plus.
-pub const COLLAPSED_BUTTON_COUNT: usize = 4;
+pub const COLLAPSED_BUTTON_COUNT: usize = 5;
 
 const SPEC: PopupSpec = PopupSpec {
     class_name: w!("NeuraDeskCefContextWindow"),

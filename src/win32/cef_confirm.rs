@@ -66,6 +66,20 @@ pub enum Confirmed {
     /// TEL QU'AFFICHÉ : Windows réutilise les numéros, et la réponse arrive des secondes plus tard —
     /// `terminer` refuse si le numéro désigne maintenant un autre processus.
     TerminerProcessus { pid: u32, creation: u64, nom: String },
+    /// Garder la nouvelle taille de barre (voir `win32::garde_taille`).
+    GarderTaille,
+}
+
+static REFUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Vrai UNE fois après un « Annuler ».
+pub fn prise_du_refus() -> bool {
+    REFUS.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// La question en attente de réponse est-elle celle-ci ?
+pub fn attend(action: &Confirmed) -> bool {
+    PENDING.with(|p| p.borrow().as_ref() == Some(action))
 }
 
 thread_local! {
@@ -111,6 +125,7 @@ pub fn preload(gfx: &GfxDevice) {
 /// seule confirmation à la fois, comme tous les popups de ce projet.
 pub fn ask(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32, message: &str, action: Confirmed) {
     PENDING.with(|p| *p.borrow_mut() = Some(action));
+    prise_du_refus();
     CURRENT_STATE.with(|m| *m.borrow_mut() = message.to_string());
     CONTENT_SCALE.with(|c| c.set(content_scale));
     // Une ouverture de plus : la page appliquera cet état, MÊME si elle a déjà
@@ -178,6 +193,7 @@ pub fn dispatch_actions() -> Option<Confirmed> {
             // « Annuler » n'a rien à exécuter : oublier suffit.
             "confirm/no" => {
                 answered = true;
+                REFUS.store(true, std::sync::atomic::Ordering::SeqCst);
                 PENDING.with(|p| *p.borrow_mut() = None);
             }
             other => eprintln!("[neuradesk][cef] action de confirmation inconnue : {other:?}"),
