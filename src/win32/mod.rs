@@ -13,6 +13,7 @@ pub mod automatisations;
 pub mod bandeau;
 pub mod bulle;
 pub mod chien_de_garde;
+pub mod bornes_echelle;
 pub mod cef_app;
 pub mod cef_apropos;
 pub mod cef_bar_size;

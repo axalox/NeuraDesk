@@ -282,7 +282,7 @@ pub fn content_scale() -> f32 {
 /// fixes) reste lisible à une échelle bien plus réduite sans qu'aucun
 /// élément ne se chevauche.
 pub fn set_content_scale(scale: f32) {
-    CONTENT_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    CONTENT_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Bornes de `CONTENT_WIDTH` : en dessous de 30 %, une colonne de réglages sur
@@ -3928,7 +3928,8 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["secondary-screen-scale", device_name, field, percent] => {
                 let device_name = percent_decode(device_name);
                 if let (Some(index), Ok(percent)) = (secondary_scale_field_index(field), percent.parse::<u32>()) {
-                    let scale = (percent as f32 / 100.0).clamp(0.25, 2.0);
+                    let ecran = crate::win32::monitors::enumerate().into_iter().find(|m| m.device_name == device_name);
+                    let scale = borner_pour_le_secondaire(index, percent as f32 / 100.0, ecran.as_ref());
                     let entry = refs.secondary_screen_scales.entry(device_name).or_insert(config::champs_par_defaut());
                     entry[index] = scale;
                     config::save_secondary_screen_scales(refs.secondary_screen_scales);
@@ -4015,6 +4016,17 @@ fn bar_index(bar: Bar) -> usize {
 /// persisté par `config::save_secondary_screen_scales` — voir sa doc pour
 /// l'ordre exact. Les identifiants correspondent aux segments envoyés par
 /// `assets/popups/settings.html` (`secondaryScreenScales`), un par curseur.
+/// Les bornes d'un champ d'échelle d'un écran secondaire suivent SA résolution ; le ratio de DPI n'est pas une taille.
+pub fn borner_pour_le_secondaire(champ: usize, valeur: f32, ecran: Option<&crate::win32::monitors::MonitorInfo>) -> f32 {
+    use crate::win32::bornes_echelle::{bornes, rapport};
+    if champ == crate::config::CHAMP_RATIO_DPI {
+        return valeur.clamp(0.25, 2.0);
+    }
+    let k = ecran.map_or(1.0, |m| rapport(m.rect.right - m.rect.left, m.rect.bottom - m.rect.top));
+    let (min, max) = bornes(0.25, 2.0, k);
+    valeur.clamp(min, max)
+}
+
 fn secondary_scale_field_index(field: &str) -> Option<usize> {
     match field {
         // ⚠️ **LES NOMS DE CHAMPS VIENNENT DE LA PAGE** (`settings.html`, fonction
@@ -5252,6 +5264,7 @@ fn push_state(refs: &mut SettingsRefs) {
             });
             json!({
                 "deviceName": m.device_name,
+                "rapportEcran": crate::win32::bornes_echelle::rapport(m.rect.right - m.rect.left, m.rect.bottom - m.rect.top),
                 "label": format!("Écran {}", index + 2),
                 "mode": mode,
                 "thickness": thickness,
@@ -5345,7 +5358,7 @@ fn push_state(refs: &mut SettingsRefs) {
         .into_iter()
         .map(|(cle, accent)| (cle.to_string(), accent_json(accent)))
         .collect();
-    let payload = json!({
+    let mut payload = json!({
         "autoColorScheme": *refs.auto_color_scheme,
         "captureVisible": crate::gfx::capture_visibility::is_enabled(),
         "degradeEnabled": crate::gfx::degrade::is_enabled(),
@@ -5987,6 +6000,9 @@ fn push_state(refs: &mut SettingsRefs) {
         "ratioDpiForce": (*refs.ratio_dpi_force * 100.0).round() as i32,
         "catalog": { "themes": catalog_themes, "presets": catalog_presets, "familles": familles_json(), "polices": crate::win32::polices::installees() },
     });
+    // Les bornes des curseurs d'échelle suivent la résolution (voir `win32::bornes_echelle`). Posé APRÈS le
+    // `json!` : la macro est à sa limite de récursion.
+    payload["rapportEcran"] = json!(crate::win32::bornes_echelle::rapport_principal());
     // ⚠️ **AJOUTÉS APRÈS COUP, ET C'EST FORCÉ** : le `json!` ci-dessus a atteint la
     // limite de récursion de la macro (`recursion_limit = 512`). Les nouvelles
     // clés vont dans `etat_ajoute`, fusionné à plat : la page ne voit aucune

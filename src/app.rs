@@ -7283,6 +7283,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // `rebuild_secondary_docks` (pas de `secondary_screens_dirty` à lever) —
     // relu directement aux sites d'ouverture des popups concernés plus bas.
     let mut secondary_screen_scales = config::load_secondary_screen_scales();
+    // Une échelle enregistrée hors des bornes de son écran y est ramenée (voir `win32::bornes_echelle`).
+    for ecran in monitors::enumerate() {
+        if let Some(champs) = secondary_screen_scales.get_mut(&ecran.device_name) {
+            for (i, valeur) in champs.iter_mut().enumerate() {
+                if *valeur > 0.0 {
+                    *valeur = crate::win32::cef_settings::borner_pour_le_secondaire(i, *valeur, Some(&ecran));
+                }
+            }
+        }
+    }
     // Le forçage GLOBAL du ratio de DPI — voir `config::load_ratio_dpi_force`, qui
     // porte le pourquoi (rendre la correction vérifiable sur la PRIMAIRE, que la
     // page de réglages ne liste pas) et la précédence.

@@ -91,7 +91,7 @@ pub fn thumb_scale() -> f32 {
 /// "Miniatures") et par `app::run` au démarrage (voir `config::
 /// load_clipboard_thumb_scale`).
 pub fn set_thumb_scale(scale: f32) {
-    THUMB_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    THUMB_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Facteur d'échelle actuel du texte — voir `TEXT_SCALE`.
@@ -103,7 +103,7 @@ pub fn text_scale() -> f32 {
 /// garanties/bornes exactes (curseur "Texte" plutôt que "Miniatures",
 /// `config::load_clipboard_text_scale`).
 pub fn set_text_scale(scale: f32) {
-    TEXT_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    TEXT_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Fixe/efface le réglage MANUEL d'échelle de l'écran sur lequel cette

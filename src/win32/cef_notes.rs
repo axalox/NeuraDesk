@@ -124,7 +124,7 @@ const MAX_SCALE: f32 = 4.0;
 /// valeur persistée (voir `config::load_notes_text_scale`). Borne haute propre à
 /// ce panneau, voir `MAX_SCALE`.
 pub fn set_text_scale(scale: f32) {
-    TEXT_SCALE.with(|s| s.set(scale.clamp(0.25, MAX_SCALE)));
+    TEXT_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, MAX_SCALE)));
 }
 
 /// Facteur d'échelle actuel des miniatures d'image des notes — voir
@@ -137,7 +137,7 @@ pub fn image_scale() -> f32 {
 /// `set_text_scale`, mêmes garanties ET mêmes bornes, `MAX_SCALE` comprise
 /// (curseur "Images" plutôt que "Texte", `config::load_notes_image_scale`).
 pub fn set_image_scale(scale: f32) {
-    IMAGE_SCALE.with(|s| s.set(scale.clamp(0.25, MAX_SCALE)));
+    IMAGE_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, MAX_SCALE)));
 }
 
 const SPEC: PopupSpec = PopupSpec {

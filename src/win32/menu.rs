@@ -226,7 +226,7 @@ pub fn menu_scale() -> f32 {
 /// que ce curseur multiplie désormais une taille déjà zoomée ×3, pas des
 /// pixels natifs.
 pub fn set_menu_scale(scale: f32) {
-    MENU_SCALE.with(|s| s.set(scale.clamp(0.5, 2.0)));
+    MENU_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.5, 2.0)));
 }
 
 /// Rayon de coin actuel (px, DÉJÀ à l'échelle — voir `menu_scale`) —

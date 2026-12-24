@@ -1472,6 +1472,10 @@
       return Math.min(max, Math.max(min, Number(ramene.toFixed(6))));
     }
 
+    // Bornes calibrées sur un écran 4K, ramenées à la résolution (voir win32::bornes_echelle).
+    function bornesEcran(min, max, k = state.rapportEcran || 1) {
+      return { min: Math.round(Math.max(min, 60) * k), max: Math.round(max * k) };
+    }
     function slider(container, { label, valueLabel, min, max, step, value, onInput, onChange, dataKey, curve }) {
       const row = el("div", { class: "row" }, [el("h2", {}, [label])]);
       const wrap = el("div", { class: "row" });
@@ -2442,7 +2446,7 @@
         ];
         for (const [field, label, value] of fields) {
           slider(container, {
-            label, min: 25, max: 200, value,
+            label, ...(field === "dpi" ? { min: 25, max: 200 } : bornesEcran(25, 200, screen.rapportEcran)), value,
             valueLabel: (v) => v + "%",
             dataKey: `secondary-scale-${screen.deviceName}-${field}`,
             onChange: (v) => go("secondary-screen-scale", screen.deviceName, field, v),
@@ -5209,8 +5213,8 @@
         box.appendChild(el("div", { class: "small-label" }, ["Police de l'interface"]));
         policeChooser(box);
         box.appendChild(el("div", { class: "small-label" }, ["Tailles"]));
-        slider(box, { label: "Menus et fenêtres d'applis", min: 50, max: 200, value: state.tailleTextesPercent, valueLabel: (v) => v + "%", dataKey: "taille-textes", onChange: (v) => go("taille-globale", "textes", v) });
-        slider(box, { label: "Notifications", min: 50, max: 200, value: state.tailleNotificationsPercent, valueLabel: (v) => v + "%", dataKey: "taille-notifications", onChange: (v) => go("taille-globale", "notifications", v) });
+        slider(box, { label: "Menus et fenêtres d'applis", ...bornesEcran(50, 200), value: state.tailleTextesPercent, valueLabel: (v) => v + "%", dataKey: "taille-textes", onChange: (v) => go("taille-globale", "textes", v) });
+        slider(box, { label: "Notifications", ...bornesEcran(50, 200), value: state.tailleNotificationsPercent, valueLabel: (v) => v + "%", dataKey: "taille-notifications", onChange: (v) => go("taille-globale", "notifications", v) });
         box.appendChild(el("p", { class: "hint" }, ["Agrandit toute la fenêtre — texte, icônes et marges. Le premier vaut aussi pour les kaomojis, les caractères spéciaux, la phonétique et les maths, et s'ajoute à « Taille des menus » et aux curseurs « Contenu » de chaque panneau. S'applique à la prochaine ouverture, ou à la prochaine notification."]));
         voirAussi(box, ["Police des terminaux", "Infobulles", "Menus"]);
       });
@@ -6453,15 +6457,15 @@
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Échelle de l'interface"]));
         box.appendChild(el("div", { class: "small-label" }, ["Dash"]));
-        slider(box, { label: "Icônes", min: 25, max: 200, value: state.dashIconScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-icon-scale", onChange: (v) => go("dash-icon-scale", v) });
-        slider(box, { label: "Texte", min: 25, max: 200, value: state.dashLabelScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-label-scale", onChange: (v) => go("dash-label-scale", v) });
+        slider(box, { label: "Icônes", ...bornesEcran(25, 200), value: state.dashIconScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-icon-scale", onChange: (v) => go("dash-icon-scale", v) });
+        slider(box, { label: "Texte", ...bornesEcran(25, 200), value: state.dashLabelScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-label-scale", onChange: (v) => go("dash-label-scale", v) });
         // BUG RÉEL SIGNALÉ : le panneau de catégories (colonne de droite du
         // Dash + en-têtes de groupe dans la grille) n'avait aucun curseur,
         // contrairement aux tuiles (Icônes/Texte ci-dessus).
-        slider(box, { label: "Catégories", min: 25, max: 200, value: state.dashCategoryScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-category-scale", onChange: (v) => go("dash-category-scale", v) });
+        slider(box, { label: "Catégories", ...bornesEcran(25, 200), value: state.dashCategoryScalePercent, valueLabel: (v) => v + "%", dataKey: "dash-category-scale", onChange: (v) => go("dash-category-scale", v) });
         box.appendChild(el("div", { class: "small-label" }, ["Presse-papiers"]));
-        slider(box, { label: "Miniatures", min: 25, max: 200, value: state.clipboardThumbScalePercent, valueLabel: (v) => v + "%", dataKey: "clipboard-thumb-scale", onChange: (v) => go("clipboard-thumb-scale", v) });
-        slider(box, { label: "Texte", min: 25, max: 200, value: state.clipboardTextScalePercent, valueLabel: (v) => v + "%", dataKey: "clipboard-text-scale", onChange: (v) => go("clipboard-text-scale", v) });
+        slider(box, { label: "Miniatures", ...bornesEcran(25, 200), value: state.clipboardThumbScalePercent, valueLabel: (v) => v + "%", dataKey: "clipboard-thumb-scale", onChange: (v) => go("clipboard-thumb-scale", v) });
+        slider(box, { label: "Texte", ...bornesEcran(25, 200), value: state.clipboardTextScalePercent, valueLabel: (v) => v + "%", dataKey: "clipboard-text-scale", onChange: (v) => go("clipboard-text-scale", v) });
         // Notes — DEMANDE EXPLICITE ("ajoutes la possibilité de modification
         // des réglages du dash notes dans taille du contenu des dashs") :
         // même schéma Miniatures/Texte que le Presse-papiers ci-dessus
@@ -6483,8 +6487,8 @@
         // ce zoom. Poussés ensemble à 400 %, les deux se composent : c'est
         // voulu, mais c'est ce qui rend la mise en page très différente en haut
         // de course.
-        slider(box, { label: "Texte", min: 25, max: 400, value: state.notesTextScalePercent, valueLabel: (v) => v + "%", dataKey: "notes-text-scale", onChange: (v) => go("notes-text-scale", v) });
-        slider(box, { label: "Images", min: 25, max: 400, value: state.notesImageScalePercent, valueLabel: (v) => v + "%", dataKey: "notes-image-scale", onChange: (v) => go("notes-image-scale", v) });
+        slider(box, { label: "Texte", ...bornesEcran(25, 400), value: state.notesTextScalePercent, valueLabel: (v) => v + "%", dataKey: "notes-text-scale", onChange: (v) => go("notes-text-scale", v) });
+        slider(box, { label: "Images", ...bornesEcran(25, 400), value: state.notesImageScalePercent, valueLabel: (v) => v + "%", dataKey: "notes-image-scale", onChange: (v) => go("notes-image-scale", v) });
         // Calendrier, Minuteur, Surveillance, Calculatrice, Serveurs SSH — un
         // seul curseur chacun, qui zoome tout le panneau (voir
         // win32::taille_panneaux). DEMANDE EXPLICITE (2026-09-26) : « on a
@@ -6492,7 +6496,7 @@
         // mises à jour ».
         for (const [label, panneau] of PANEL_SCALE_TARGETS) {
           box.appendChild(el("div", { class: "small-label" }, [label]));
-          slider(box, { label: "Contenu", min: 25, max: 200, value: state.panelContentScalePercents[panneau], valueLabel: (v) => v + "%", dataKey: "panel-content-scale-" + panneau, onChange: (v) => go("panel-content-scale", panneau, v) });
+          slider(box, { label: "Contenu", ...bornesEcran(25, 200), value: state.panelContentScalePercents[panneau], valueLabel: (v) => v + "%", dataKey: "panel-content-scale-" + panneau, onChange: (v) => go("panel-content-scale", panneau, v) });
         }
         // Le forçage du ratio de DPI a sa PROPRE rubrique, « Affichage et DPI »,
         // dans Système : il vaut pour tous les écrans et ne règle pas la taille
@@ -6510,7 +6514,7 @@
         // une fois le curseur lâché. L'étiquette "XX%" continue elle de
         // suivre le curseur en direct (mise à jour inconditionnelle dans
         // `slider()`, indépendante de `onInput`/`onChange`).
-        slider(box, { label: "Contenu", min: 25, max: 200, value: state.settingsContentScalePercent, valueLabel: (v) => v + "%", dataKey: "settings-content-scale", onChange: (v) => go("settings-content-scale", v) });
+        slider(box, { label: "Contenu", ...bornesEcran(25, 200), value: state.settingsContentScalePercent, valueLabel: (v) => v + "%", dataKey: "settings-content-scale", onChange: (v) => go("settings-content-scale", v) });
         // Largeur de la colonne des réglages, centrée — appliquée au relâchement,
         // comme « Contenu » juste au-dessus : la page se réorganise à chaque pas.
         slider(box, { label: "Largeur de la zone des réglages", min: 30, max: 100, value: state.settingsContentWidthPercent ?? 100, valueLabel: (v) => v + "%", dataKey: "settings-content-width", onChange: (v) => go("settings-content-width", v) });
@@ -6538,7 +6542,7 @@
       // Menus — taille, forme, fondu et couleurs, dans une seule rubrique.
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Menus"]));
-        slider(box, { label: "Taille des menus", min: 50, max: 200, value: state.menuScalePercent, valueLabel: (v) => v + "%", dataKey: "menu-scale", onInput: (v) => go("menu-scale", v) });
+        slider(box, { label: "Taille des menus", ...bornesEcran(50, 200), value: state.menuScalePercent, valueLabel: (v) => v + "%", dataKey: "menu-scale", onInput: (v) => go("menu-scale", v) });
         // max 24 → 40 — voir win32::menu::set_menu_corner_radius, doc de
         // fonction (DEMANDE EXPLICITE, même valeur des deux côtés).
         slider(box, { label: "Arrondi des menus", min: 0, max: 40, value: state.menuCornerRadius, valueLabel: (v) => v + "px", dataKey: "menu-corner-radius", onInput: (v) => go("menu-corner-radius", v) });

@@ -160,7 +160,7 @@ pub fn icon_scale() -> f32 {
 /// réduite au minimum reste simplement plus petite dans une tuile qui,
 /// elle, ne rétrécit que si l'étiquette rétrécit aussi.
 pub fn set_icon_scale(scale: f32) {
-    ICON_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    ICON_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Facteur d'échelle actuel de l'étiquette des tuiles — voir `LABEL_SCALE`.
@@ -172,7 +172,7 @@ pub fn label_scale() -> f32 {
 /// `set_icon_scale`, mêmes garanties/bornes exactes (curseur "Texte" plutôt
 /// que "Icônes", `config::load_dash_label_scale`).
 pub fn set_label_scale(scale: f32) {
-    LABEL_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    LABEL_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Facteur d'échelle actuel du panneau de catégories — voir `CATEGORY_SCALE`.
@@ -184,7 +184,7 @@ pub fn category_scale() -> f32 {
 /// `set_icon_scale`, mêmes garanties/bornes exactes (curseur "Catégories"
 /// plutôt que "Icônes", `config::load_dash_category_scale`).
 pub fn set_category_scale(scale: f32) {
-    CATEGORY_SCALE.with(|s| s.set(scale.clamp(0.25, 2.0)));
+    CATEGORY_SCALE.with(|s| s.set(crate::win32::bornes_echelle::borner(scale, 0.25, 2.0)));
 }
 
 /// Fixe/efface le réglage MANUEL d'échelle de l'écran sur lequel ce Dash

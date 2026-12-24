@@ -75,7 +75,7 @@ pub fn facteur(panneau: &str) -> f32 {
 /// `false` pour un nom inconnu.
 pub fn regler(panneau: &str, scale: f32) -> bool {
     let Some(i) = index(panneau) else { return false };
-    FACTEURS.with(|f| f[i].set(scale.clamp(MIN_SCALE, MAX_SCALE)));
+    FACTEURS.with(|f| f[i].set(crate::win32::bornes_echelle::borner(scale, MIN_SCALE, MAX_SCALE)));
     true
 }
 
@@ -111,7 +111,7 @@ pub fn global(nom: &str) -> f32 {
 /// Règle le facteur global `nom` (borné), sans le sauvegarder.
 pub fn regler_global(nom: &str, scale: f32) -> bool {
     let Some(i) = index_global(nom) else { return false };
-    GLOBAUX.with(|g| g[i].set(scale.clamp(MIN_SCALE, MAX_SCALE)));
+    GLOBAUX.with(|g| g[i].set(crate::win32::bornes_echelle::borner(scale, MIN_SCALE, MAX_SCALE)));
     true
 }
 
@@ -138,7 +138,7 @@ mod tests {
         assert!(regler("minuteur", 9.0));
         assert_eq!(facteur("minuteur"), MAX_SCALE);
         assert!(regler("minuteur", 0.01));
-        assert_eq!(facteur("minuteur"), MIN_SCALE);
+        assert_eq!(facteur("minuteur"), 0.6);
         assert!(!regler("dash", 1.5));
         assert_eq!(facteur("dash"), 1.0);
         assert_eq!(facteur("ssh"), 1.0);
