@@ -5609,13 +5609,19 @@ fn avec_les_tailles<R>(f: impl FnOnce(&mut std::collections::HashMap<String, ([i
 /// ouverture — ne corrige, ~100 ms plus tard, alors que le fondu de 500 ms n'est
 /// qu'à ~20 % d'opacité. C'est le prix assumé de l'absence de saut dans le cas
 /// courant, et la mesure reste l'arbitre.
+/// ⛔ Une taille par page ET par facteur de zoom, donc par écran : une ouverture sur un écran secondaire écrasait la
+/// taille du principal, et une page en `fit-content` mesurée dans une fenêtre trop étroite ne se réélargit pas.
+fn cle_de_taille(cle: &str, facteur: f64) -> String {
+    format!("{cle}@{facteur:.2}")
+}
+
 fn taille_rappelee(slot: &'static LocalKey<PopupSlot>, rect: [i32; 4]) -> [i32; 4] {
     let (cle, facteur) = slot.with(|s| (s.identite.get(), s.content_factor.get()));
     let Some(cle) = cle else { return rect };
     if slot.with(|s| s.en_dash.get()) {
         return rect;
     }
-    let memorisee = avec_les_tailles(|table| table.get(cle).copied());
+    let memorisee = avec_les_tailles(|table| table.get(&cle_de_taille(cle, facteur)).copied());
     let taille = taille_d_ouverture(memorisee, facteur, MENU_ROOM.with(std::cell::Cell::get), rect, menu_centre());
     if taille != rect {
         crate::diag!("[menu/taille] rappelee {taille:?} depuis {cle} (facteur {facteur})");
@@ -5786,6 +5792,8 @@ fn retenir_pour_l_ouverture(slot: &PopupSlot, taille: [i32; 2]) {
 /// chaque pas de la cascade d'ouverture (une fenêtre qui passe par deux ou trois
 /// tailles), et réécrire le fichier pour une valeur identique serait du bruit.
 fn memoriser_taille(cle: &str, taille: [i32; 2], facteur: f64) {
+    let cle = cle_de_taille(cle, facteur);
+    let cle = cle.as_str();
     if facteur <= 0.0 || taille[0] <= 0 || taille[1] <= 0 {
         return;
     }

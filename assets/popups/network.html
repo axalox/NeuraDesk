@@ -34,8 +34,8 @@
     padding: 12px;
     box-sizing: border-box;
     height: auto;
-    width: fit-content;
-    max-width: 100vw;
+    /* `max-content` : en `fit-content`, mesurée dans une fenêtre étroite, la page gardait cette largeur. */
+    width: max-content;
     max-height: 100vh;
     /* Voir power.html — même rail de défilement fantôme sans ça. */
     overflow-y: auto;
@@ -145,6 +145,8 @@
     display: flex;
     flex-direction: column;
   }
+  /* Une note longue passe à la ligne au lieu d'élargir le menu. */
+  .note { width: 0; min-width: 100%; }
 </style>
 </head>
 <body>

@@ -24,8 +24,8 @@
     padding: 12px;
     box-sizing: border-box;
     height: auto;
-    width: fit-content;
-    max-width: 100vw;
+    /* `max-content` : en `fit-content`, mesurée dans une fenêtre étroite, la page gardait cette largeur. */
+    width: max-content;
     max-height: 100vh;
     /* `auto`, pas l'absence de règle (repli `visible`) : sans ça, Chromium
        affiche un rail de défilement visible en PERMANENCE sur ce popup

@@ -36,8 +36,9 @@
     padding: 14px;
     box-sizing: border-box;
     height: auto;
-    width: fit-content;
-    max-width: 100vw;
+    /* ⛔ `max-content`, jamais `fit-content` : mesurée dans la fenêtre étroite héritée d'un autre écran, la page
+       passait à la ligne, annonçait cette largeur et la gardait. */
+    width: max-content;
     max-height: 100vh;
     overflow-y: auto;
   }
@@ -125,7 +126,7 @@
   }
   .bus-assignments {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 2px;
   }
   .bus-toggle {

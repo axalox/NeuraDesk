@@ -15301,6 +15301,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // pastille n'est survolée. Conséquence voulue : repartir avant la fin
             // du délai ne laisse RIEN derrière soi (pas de fenêtre à moitié
             // ouverte, pas de minuteur qui se déclencherait plus tard).
+            // Les pastilles d'un écran SECONDAIRE ouvrent le même aperçu : `(rang de l'écran, bureau)`.
+            let survol_secondaire = secondary_docks.iter().enumerate().filter(|_| hovered_dot.is_none()).find_map(|(rang, m)| {
+                let instance = &m.dock_instance;
+                let (x, y) = instance.dock.mouse_pos().filter(|_| instance.features.desktop_dots)?;
+                let gauche = instance.dock.top_zone_widths(&instance.layout).0;
+                let depart = dots_left_offset(instance.dock.slot_widths(), &instance.layout, &instance.features, gauche);
+                (0..dot_count)
+                    .find(|&i| {
+                        let r = topbar::desktop_dot_rect(&instance.layout, i, depart, instance.dock.desktop_dot_size());
+                        x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
+                    })
+                    .map(|bureau| (rang, bureau, depart))
+            });
+            let hovered_dot = hovered_dot.or(survol_secondaire.map(|(_, bureau, _)| bureau));
             if desktop_preview_hover_since.map(|(dot, _)| dot) != hovered_dot {
                 desktop_preview_hover_since = hovered_dot.map(|dot| (dot, Instant::now()));
             }
@@ -15320,12 +15334,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // la même raison : l'aperçu n'est posé qu'une fois alors que
                     // la pastille continue de grandir, donc l'ancrer sur sa
                     // taille du moment le ferait glisser pendant qu'il apparaît.
+                    // L'écran dont la pastille est survolée : le principal, ou un secondaire.
+                    let (origine, disposition, depart, taille) = match survol_secondaire {
+                        Some((rang, _, depart)) => {
+                            let m = &secondary_docks[rang];
+                            (m.window.screen_origin(), &m.dock_instance.layout, depart, m.dock_instance.dock.desktop_dot_size())
+                        }
+                        None => (window.screen_origin(), &layout, dots_left, dot_size),
+                    };
                     let anchor = topbar::presented_desktop_dot_rect(
-                        topbar::desktop_dot_rect(&layout, desktop, dots_left, dot_size),
+                        topbar::desktop_dot_rect(disposition, desktop, depart, taille),
                         dock::hover_scale(),
-                        &layout,
+                        disposition,
                     );
-                    if let Ok((origin_x, origin_y)) = window.screen_origin() {
+                    if let Ok((origin_x, origin_y)) = origine {
                         let dot = [anchor[0] + origin_x as f32, anchor[1] + origin_y as f32, anchor[2], anchor[3]];
                         desktop_preview.show(
                             &gfx,
@@ -15334,7 +15356,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             [dot[0].round() as i32, dot[1].round() as i32, dot[2].round() as i32, dot[3].round() as i32],
                             // ⛔ Jamais sur une barre latérale : l'espace ENTRE
                             // elles (voir `preview_box_entre`).
-                            [origin_x + layout.left_width.round() as i32, origin_x + (layout.total_width - layout.right_width).round() as i32],
+                            [origin_x + disposition.left_width.round() as i32, origin_x + (disposition.total_width - disposition.right_width).round() as i32],
                         )?;
                         desktop_preview_open_for = Some(desktop);
                         desktop_preview_hide_at = None;
@@ -20973,7 +20995,11 @@ fn anchor_i32(x: f32, y: f32) -> (i32, i32) {
 /// quand la barre des tâches réserve une bande (voir `primary_dock_bounds`, qui
 /// ne laisse la fenêtre descendre au bord qu'en auto-masquage).
 fn menu_room(origin: (i32, i32), layout: &DockLayout, screen: [i32; 4]) -> [i32; 4] {
-    let [x, y, w, h] = dash_rect(origin, layout);
+    // ⛔ La hauteur est celle de l'ÉCRAN, comme dans `dash_rect_for_hwnd` : sur un écran secondaire, `total_height`
+    // est celle de la fenêtre de la barre, et les menus s'ouvraient hauts d'un pixel.
+    let mut entier = *layout;
+    entier.total_height = screen[3] as f32;
+    let [x, y, w, h] = dash_rect(origin, &entier);
     let gap = MENU_GAP as i32;
     let free = [x + gap, y + gap, (w - 2 * gap).max(1), (h - 2 * gap).max(1)];
     intersect(free, screen)
