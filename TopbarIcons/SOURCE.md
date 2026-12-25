@@ -801,3 +801,10 @@ Applet « Gestionnaire de tâches » (`win32::cef_taches`).
 - `fluent_couleur/` et `fluent_3d/` : 📊 « Bar chart » de Fluent Emoji (MIT, © Microsoft), rendu par
   `tools/rasteriser_fluent_emoji.py` (entrée `taches`).
 - Script des quatre : `C:/ndwork/scripts/taches_icones.py`. Glyphe Fluent `E9D2`, à confirmer par la sonde des glyphes.
+
+## equations.png — « racine de x », dans les quatre thèmes (2026-12-25)
+
+Applet « Équations » (`win32::cef_equations`). **Dessin original** (aucune source tierce), tracé par
+`C:/ndwork/scripts/equations_icones.py` : blanc (`equations.png`), blanc épais (`energy/`), sur pastille (`fluent_couleur/`,
+`fluent_3d/`). Vecteur : `dessins/equations.svg`. L'ancien sigma et l'équerre faisaient doublon avec l'applet Maths.
+Glyphe du thème Fluent : `E94E` (signe égal).

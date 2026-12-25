@@ -549,6 +549,22 @@ pub fn write_image(width: u32, height: u32, rgba: &[u8]) {
     }
 }
 
+/// Place un SVG sous le format registré `"image/svg+xml"`, que lisent Office
+/// et les logiciels de dessin vectoriel. SEUL format posé : un texte à côté
+/// serait préféré à l'image par Word, qui collerait le code.
+pub fn write_svg(svg: &[u8]) -> bool {
+    unsafe {
+        let format = RegisterClipboardFormatW(w!("image/svg+xml"));
+        if format == 0 || OpenClipboard(None).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let pose = bloc(svg).is_some_and(|global| SetClipboardData(format, Some(HANDLE(global.0))).is_ok());
+        let _ = CloseClipboard();
+        pose
+    }
+}
+
 /// Relit les octets bruts du format registré `"PNG"` (voir `read_image`) —
 /// à appeler avec le presse-papiers déjà ouvert (voir `OpenClipboard`).
 /// `RegisterClipboardFormatW` est idempotent : si une autre application a

@@ -1228,7 +1228,8 @@ mod tests {
         // `adding_a_dock_pin_shifts_no_spacer` a rendu `[168, 67, 65, 148, 147, 146, 66]` contre
         // `[168, 67, 148, 147, 146, 66]`.
         // ⚠️ **ET UNE VINGT-CINQUIÈME le 2026-12-19** (l'applet ASCII art, 62ᵉ) : les remplisseurs sont **69, 67 et 68**.
-        let haut_droite = vec![9, 11, 10, 71, 2, 69, 12, 1, 8, 148, 147, 146, 70];
+        // ⚠️ **2026-12-25** (applet Équations, 65ᵉ) : 69 est redevenu une APPLET, les remplisseurs sont **72, 70 et 71**.
+        let haut_droite = vec![9, 11, 10, 72, 2, 70, 12, 1, 8, 148, 147, 146, 71];
         (gauche, droite, haut_gauche, haut_droite)
     }
 
@@ -1680,7 +1681,8 @@ mod tests {
         // ⚠️ Puis **67** le 2026-12-13 (le lecteur de livres), avec la fixture.
         // ⚠️ Puis **66** le 2026-12-10 (le client FTP), avec la fixture — la chaîne n'a plus été
         // tenue à jour depuis 59 : la valeur avait déjà atteint 65 au Remappage de touches.
-        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(70));
+        // ⚠️ **71** le 2026-12-25 (l'applet Équations), avec la fixture.
+        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(71));
         // Au-dela du dernier rang, aucun espace.
         assert_eq!(dock.spacer_index_at_rank(ordres, cle(4)), None);
     }

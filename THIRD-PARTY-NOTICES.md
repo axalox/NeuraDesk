@@ -314,3 +314,11 @@ pour les deux, tels que publiés par **rembg**, <https://github.com/danielgatis/
 l'exécute avec **ONNX Runtime 1.22.0**, Microsoft, <https://github.com/microsoft/onnxruntime>, licence **MIT**. Ni le modèle ni les DLL ne sont dans
 le zip : ils se téléchargent après confirmation de l'utilisateur, SHA-256 vérifié. L'idée vient d'**OddSnap**, <https://github.com/jasperdevs/odd-snap>
 (GPL-3.0) ; aucun code n'en est repris. ⛔ **BRIA RMBG est écarté** (licence non commerciale).
+
+### MathLive et MathJax (applet Équations)
+
+Livrés dans `assets/popups/equations/`, avec leurs licences.
+
+- **MathLive** 0.111.4, saisie des équations — MIT, © Arno Gourdol. <https://github.com/arnog/mathlive>.
+  Ses polices `KaTeX_*.woff2` viennent de KaTeX (MIT).
+- **MathJax** 3.2.2 (`tex-svg-full.js`), image des équations — Apache-2.0. <https://github.com/mathjax/MathJax>.

@@ -5015,7 +5015,7 @@ pub fn dispatch_input(slot: &'static LocalKey<PopupSlot>, msg: u32, wparam: WPAR
             let is_system_key = msg == WM_SYSKEYDOWN;
             slot.with(|s| {
                 if let Some(state) = s.state.borrow().as_ref() {
-                    state.browser.on_key_down(vk, modifiers, is_system_key);
+                    state.browser.on_key_down(vk, lparam.0, modifiers, is_system_key);
                 }
             });
         }
@@ -5027,7 +5027,7 @@ pub fn dispatch_input(slot: &'static LocalKey<PopupSlot>, msg: u32, wparam: WPAR
             let is_system_key = msg == WM_SYSKEYUP;
             slot.with(|s| {
                 if let Some(state) = s.state.borrow().as_ref() {
-                    state.browser.on_key_up(vk, modifiers, is_system_key);
+                    state.browser.on_key_up(vk, lparam.0, modifiers, is_system_key);
                 }
             });
         }

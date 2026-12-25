@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<!--
+  L'APPLET « ÉQUATIONS » — un éditeur d'équations avec enregistrement en image (voir `win32::cef_equations`, qui porte la
+  liste des actions, et `equations_export.js`, la partie pure, testée sous node).
+
+  SAISIE : MathLive (`equations/mathlive.min.js`, MIT). IMAGE : MathJax (`equations/tex-svg-full.js`, Apache-2.0), dont le SVG
+  est fait de contours : le fichier enregistré n'embarque aucune police (⚠️ sauf le texte accentué de `\text{…}`, que
+  MathJax écrit en <text> avec une police du système). L'aperçu EST l'image enregistrée.
+  ⛔ Scripts CLASSIQUES : la page est chargée en `file://`, un module ES n'y passe pas.
+
+  ÉTAT REÇU (window.setState) : { reglages: { latex, couleur, fond, taille, categorie }, contentScale }
+  ⚠️ Les réglages ne sont appliqués qu'au PREMIER état reçu : sinon le curseur d'écriture sauterait à chaque envoi.
+  APPELÉ PAR RUST : window.equations.message(texte).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script>
+  window.MathJax = {
+    tex: { packages: { "[-]": ["noundefined"] } },
+    svg: { fontCache: "none" },
+    startup: { typeset: false },
+    options: { enableMenu: false },
+  };
+</script>
+<script src="menu_contextuel.js"></script>
+<script src="equations/tex-svg-full.js"></script>
+<script src="equations/mathlive.min.js"></script>
+<script src="equations_export.js"></script>
+<script src="equations_historique.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  body {
+    margin: 0;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    font-size: 14px;
+    overflow: hidden;
+    zoom: var(--text-scale);
+    width: calc(100vw / var(--text-scale));
+    height: calc(100vh / var(--text-scale));
+    display: flex;
+    flex-direction: column;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 6px; flex: none; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  button {
+    background: rgba(var(--popup-accent-rgb), calc(0.25 * var(--popup-fond-alpha, 1)));
+    color: inherit; border: none; border-radius: var(--nd-rayon-controle);
+    padding: 5px 10px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
+  button.actif { background: rgb(var(--popup-accent-solid-rgb)); }
+  button:disabled { opacity: .4; cursor: default; }
+  .close-btn { background: none; font-size: 16px; opacity: calc(.8 * max(1, var(--popup-alpha, 1))); }
+  .close-btn:hover { background: none; opacity: 1; }
+  .zone { padding: 0 16px 8px; flex: none; }
+  .ligne { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ligne label { opacity: .75; font-size: 12px; }
+  #palette { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-height: 132px; overflow-y: auto; }
+  #palette button { min-width: 42px; min-height: 36px; display: flex; align-items: center; justify-content: center; }
+  #palette mjx-container { margin: 0 !important; pointer-events: none; }
+  math-field {
+    display: block; width: 100%; box-sizing: border-box; font-size: 24px; padding: 8px 10px;
+    color: inherit; background: rgba(var(--popup-accent-rgb), calc(0.12 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-accent-rgb), .6); border-radius: var(--nd-rayon-controle);
+    max-height: 170px; overflow: auto;
+    --caret-color: currentColor; --selection-background-color: rgba(var(--popup-accent-rgb), .55);
+    --selection-color: currentColor; --contains-highlight-background-color: rgba(var(--popup-accent-rgb), .2);
+    --placeholder-color: currentColor;
+  }
+  math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { display: none; }
+  textarea {
+    width: 100%; box-sizing: border-box; height: 46px; resize: vertical; padding: 6px 8px;
+    font-family: Consolas, monospace; font-size: 13px; color: inherit;
+    background: rgba(var(--popup-accent-rgb), calc(0.08 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-accent-rgb), .4); border-radius: var(--nd-rayon-controle);
+  }
+  #apercu {
+    flex: 1; min-height: 60px; margin: 0 16px 8px; overflow: auto; display: flex; padding: 8px;
+    border-radius: var(--nd-rayon-controle);
+    background: repeating-conic-gradient(#c4c4c4 0 25%, #a8a8a8 0 50%) 0 0 / 18px 18px;
+  }
+  #apercu img { margin: auto; max-width: 100%; height: auto; }
+  #apercu span { margin: auto; color: #222; text-align: center; }
+  input[type=range] { width: 150px; accent-color: rgb(var(--popup-accent-solid-rgb)); }
+  output { min-width: 110px; font-variant-numeric: tabular-nums; opacity: .8; font-size: 12px; }
+  .pastille { width: 24px; height: 24px; padding: 0; border: 2px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .35); }
+  .pastille.actif { border-color: rgb(var(--popup-accent-solid-rgb)); box-shadow: 0 0 0 2px rgb(var(--popup-accent-solid-rgb)); }
+  #message { min-height: 17px; font-size: 12px; opacity: .85; padding: 0 16px 6px; flex: none; }
+</style>
+</head>
+<body>
+<header><h1 id="titre">Équations</h1><button class="close-btn" title="Fermer" onclick="go('close')">✕</button></header>
+<div class="zone">
+  <div class="ligne" id="categories"></div>
+  <div id="palette"></div>
+</div>
+<div class="zone"><math-field id="champ" aria-label="Équation"></math-field></div>
+<div class="zone"><textarea id="source" spellcheck="false" placeholder="Code LaTeX"></textarea></div>
+<div id="apercu"><span>L'image apparaît ici.</span></div>
+<div class="zone ligne">
+  <label>Encre</label><span class="ligne" id="g-couleur"></span>
+  <label>Fond</label><span class="ligne" id="g-fond"></span>
+  <label>Taille</label><input type="range" id="r-taille" min="16" max="200" step="2"><output id="o-taille"></output>
+</div>
+<div class="zone ligne">
+  <button id="b-defaire" title="Ctrl+Z" disabled>↶ Défaire</button>
+  <button id="b-refaire" title="Ctrl+Y" disabled>↷ Refaire</button>
+  <button onclick="copierImage()">Copier en PNG</button>
+  <button onclick="copierSvg()" title="Image vectorielle, pour Office et les logiciels de dessin">Copier en SVG</button>
+  <button onclick="enregistrerFichier('png')">Enregistrer en PNG…</button>
+  <button onclick="enregistrerFichier('svg')">Enregistrer en SVG…</button>
+  <button onclick="copierTexte('latex')">Copier le LaTeX</button>
+  <button onclick="copierTexte('mathml')" title="Word colle ce texte en équation modifiable">Copier le MathML</button>
+  <button onclick="effacer()">Effacer</button>
+</div>
+<div id="message"></div>
+
+<script>
+  // `go` — le MÊME canal que les autres pages : segments ENCODÉS un par un.
+  function go(...segments) {
+    location.href = "neuradesk://equations/" + segments.map(encodeURIComponent).join("/");
+  }
+  const CANAL = "http://neuradesk-data.invalid/";
+  const E = window.NDEquations;
+  const H = window.NDHistorique;
+  const $ = (id) => document.getElementById(id);
+
+  // Une exception de page CEF ne se voit nulle part : elle part au journal.
+  function journal(texte) { go("journal", String(texte).slice(0, 300)); }
+  window.addEventListener("error", (e) => journal("erreur : " + e.message));
+  window.addEventListener("unhandledrejection", (e) => journal("promesse : " + (e.reason && e.reason.message || e.reason)));
+
+  // Les jetons `#@` (la sélection ou ce qui précède), `#0` et `#?` (cases à remplir) sont ceux de `insert` de MathLive.
+  const PALETTE = {
+    "Bases": ["\\frac{#@}{#?}", "#@^{#?}", "#@_{#?}", "\\sqrt{#0}", "\\sqrt[#?]{#0}", "\\left(#0\\right)", "\\left[#0\\right]", "\\left\\{#0\\right\\}", "\\left|#0\\right|", "\\vec{#0}", "\\overline{#0}", "\\hat{#0}", "\\binom{#?}{#?}"],
+    "Analyse": ["\\int_{#?}^{#?}", "\\int", "\\iint", "\\oint", "\\sum_{#?}^{#?}", "\\prod_{#?}^{#?}", "\\lim_{#?\\to#?}", "\\frac{\\mathrm{d}#?}{\\mathrm{d}#?}", "\\frac{\\partial #?}{\\partial #?}", "\\partial", "\\nabla", "\\infty", "\\bigcup_{#?}^{#?}", "\\bigcap_{#?}^{#?}"],
+    "Matrices": ["\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", "\\begin{bmatrix}#?&#?\\\\#?&#?\\end{bmatrix}", "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", "\\begin{pmatrix}#?&#?&#?\\\\#?&#?&#?\\\\#?&#?&#?\\end{pmatrix}", "\\begin{pmatrix}#?\\\\#?\\end{pmatrix}", "\\begin{cases}#?&#?\\\\#?&#?\\end{cases}", "\\begin{aligned}#?&=#?\\\\#?&=#?\\end{aligned}"],
+    "Grec": ["\\alpha", "\\beta", "\\gamma", "\\delta", "\\varepsilon", "\\zeta", "\\eta", "\\theta", "\\kappa", "\\lambda", "\\mu", "\\nu", "\\xi", "\\pi", "\\rho", "\\sigma", "\\tau", "\\varphi", "\\chi", "\\psi", "\\omega", "\\Gamma", "\\Delta", "\\Theta", "\\Lambda", "\\Pi", "\\Sigma", "\\Phi", "\\Psi", "\\Omega"],
+    "Relations": ["\\pm", "\\times", "\\div", "\\cdot", "\\circ", "\\neq", "\\approx", "\\equiv", "\\sim", "\\propto", "\\leq", "\\geq", "\\ll", "\\gg", "\\in", "\\notin", "\\subset", "\\subseteq", "\\cup", "\\cap", "\\forall", "\\exists", "\\neg", "\\land", "\\lor", "\\emptyset", "\\mathbb{N}", "\\mathbb{Z}", "\\mathbb{Q}", "\\mathbb{R}", "\\mathbb{C}"],
+    "Flèches": ["\\to", "\\leftarrow", "\\leftrightarrow", "\\Rightarrow", "\\Leftarrow", "\\Leftrightarrow", "\\mapsto", "\\uparrow", "\\downarrow", "\\xrightarrow{#?}", "\\rightleftharpoons", "\\ce{#?}"],
+  };
+
+  let reglages = { latex: "", couleur: "#000000", fond: "transparent", taille: 48, categorie: "Bases" };
+  let initialise = false;
+  let image = null;        // { svg, largeur, hauteur } de ce que montre l'aperçu
+  let historique = H.creer("");
+
+  // ───────────── le champ de saisie ─────────────
+  const champ = $("champ");
+  MathfieldElement.soundsDirectory = null;
+  champ.mathVirtualKeyboardPolicy = "manual";
+  champ.smartFence = true;
+  champ.menuItems = [];
+  champ.addEventListener("input", () => {
+    $("source").value = champ.getValue("latex-expanded");
+    saisir($("source").value, { frappe: true });
+  });
+  $("source").addEventListener("input", () => {
+    champ.setValue($("source").value, { silenceNotifications: true });
+    saisir($("source").value, { frappe: true });
+  });
+
+  // ───────────── palette ─────────────
+  function bouton(parent, texte, action) {
+    const b = document.createElement("button");
+    b.textContent = texte;
+    // ⛔ `mousedown` annulé : sinon le champ perd le focus et la sélection avant l'insertion.
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", action);
+    parent.appendChild(b);
+    return b;
+  }
+
+  function montrerLaPalette() {
+    for (const b of $("categories").children) b.classList.toggle("actif", b.dataset.v === reglages.categorie);
+    $("palette").textContent = "";
+    for (const modele of PALETTE[reglages.categorie] || PALETTE["Bases"]) {
+      const b = bouton($("palette"), "", () => {
+        champ.insert(modele, { focus: true, selectionMode: "placeholder" });
+        $("source").value = champ.getValue("latex-expanded");
+        saisir($("source").value);
+      });
+      b.title = modele.replace(/#[@?0]/g, "…");
+      // `\ce` sans argument ne montrerait qu'une case : son nom se lit mieux.
+      if (modele.startsWith("\\ce")) b.textContent = "Chimie";
+      else b.appendChild(MathJax.tex2svg(E.etiquette(modele), { display: false }));
+    }
+    MathJax.startup.document.clear();
+    MathJax.startup.document.updateDocument();
+  }
+
+  // ───────────── aperçu = image ─────────────
+  function composerImage() {
+    const latex = E.preparer(reglages.latex);
+    if (!latex) return { vide: true };
+    const boite = MathJax.tex2svg(latex, { display: true });
+    const erreur = boite.querySelector('[data-mml-node="merror"], [data-mjx-error]');
+    if (erreur) return { erreur: erreur.getAttribute("data-mjx-error") || erreur.textContent || "expression incomplète" };
+    const svg = boite.querySelector("svg");
+    return E.composer({ viewBox: svg.getAttribute("viewBox"), contenu: svg.innerHTML, taille: reglages.taille, couleur: reglages.couleur, fond: reglages.fond, marge: Math.round(reglages.taille / 4) });
+  }
+
+  const adresse = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+
+  function dessiner() {
+    let resultat;
+    try { resultat = composerImage(); }
+    catch (e) { journal("dessin : " + e.message); resultat = { erreur: e.message }; }
+    image = resultat.svg ? resultat : null;
+    $("apercu").textContent = "";
+    if (image) {
+      const img = document.createElement("img");
+      img.src = adresse(image.svg);
+      img.alt = reglages.latex;
+      $("apercu").appendChild(img);
+    } else {
+      const texte = document.createElement("span");
+      texte.textContent = resultat.erreur ? "LaTeX non reconnu : " + resultat.erreur : "L'image apparaît ici.";
+      $("apercu").appendChild(texte);
+    }
+    $("o-taille").textContent = reglages.taille + (image ? " · " + image.largeur + " × " + image.hauteur + " px" : "");
+  }
+
+  // ───────────── réglages ─────────────
+  let minuterie = 0;
+  function enregistrer() {
+    clearTimeout(minuterie);
+    minuterie = setTimeout(deposerLesReglages, 400);
+  }
+
+  async function deposerLesReglages() {
+    clearTimeout(minuterie);
+    try {
+      await deposer("equations/reglages", JSON.stringify(reglages));
+      go("reglages");
+    } catch (e) { journal("réglages : " + e.message); }
+  }
+
+  function marquer() {
+    for (const [groupe, valeur] of [["g-couleur", reglages.couleur], ["g-fond", reglages.fond]]) {
+      for (const b of $(groupe).children) b.classList.toggle("actif", b.dataset.v === valeur);
+    }
+    $("r-taille").value = reglages.taille;
+  }
+
+  function changer(cle, valeur) {
+    reglages = { ...reglages, [cle]: valeur };
+    enregistrer();
+    if (cle === "categorie") return montrerLaPalette();
+    marquer();
+    dessiner();
+  }
+
+  // ───────────── défaire / refaire ─────────────
+  function marquerHistorique() {
+    $("b-defaire").disabled = !H.peutDefaire(historique);
+    $("b-refaire").disabled = !H.peutRefaire(historique);
+  }
+
+  // Toute modification de l'équation passe ici.
+  function saisir(latex, options) {
+    historique = H.noter(historique, latex, options);
+    marquerHistorique();
+    changer("latex", latex);
+  }
+
+  function parcourir(pas) {
+    const suivant = pas(historique);
+    if (suivant === historique) return;
+    historique = suivant;
+    champ.setValue(historique.present, { silenceNotifications: true });
+    $("source").value = historique.present;
+    marquerHistorique();
+    changer("latex", historique.present);
+    if (document.activeElement !== $("source")) champ.focus();
+  }
+
+  for (const [id, pas] of [["b-defaire", H.defaire], ["b-refaire", H.refaire]]) {
+    $(id).addEventListener("mousedown", (e) => e.preventDefault());
+    $(id).addEventListener("click", () => parcourir(pas));
+  }
+
+  // En capture, avant MathLive et la zone de texte. `key` et non `code` : en AZERTY, Z est à la place de W. Pas AltGr.
+  window.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey) return;
+    const touche = e.key.toLowerCase();
+    const pas = touche === "y" || (touche === "z" && e.shiftKey) ? H.refaire : touche === "z" ? H.defaire : null;
+    if (!pas) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    parcourir(pas);
+  }, true);
+
+  // ───────────── actions ─────────────
+  let nMessage = 0;
+  function message(texte) {
+    $("message").textContent = texte;
+    const n = ++nMessage;
+    setTimeout(() => { if (n === nMessage) $("message").textContent = ""; }, 6000);
+  }
+
+  async function deposer(route, corps) {
+    await fetch(CANAL + route, { method: "POST", body: typeof corps === "string" ? new TextEncoder().encode(corps) : corps });
+  }
+
+  async function enPng() {
+    const img = new Image();
+    img.src = adresse(image.svg);
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = image.largeur; c.height = image.hauteur;
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    if (!blob) throw new Error("image trop grande");
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  const RIEN = "Rien à enregistrer : écrivez d'abord une équation.";
+
+  async function copierImage() {
+    if (!image) return message(RIEN);
+    try { await deposer("equations/image", await enPng()); go("copier-image"); }
+    catch (e) { journal("copie image : " + e.message); message("La copie a échoué."); }
+  }
+
+  async function copierSvg() {
+    if (!image) return message(RIEN);
+    try { await deposer("equations/svg", image.svg); go("copier-svg"); }
+    catch (e) { journal("copie SVG : " + e.message); message("La copie a échoué."); }
+  }
+
+  async function enregistrerFichier(format) {
+    if (!image) return message(RIEN);
+    try {
+      await deposer("equations/export", format === "svg" ? image.svg : await enPng());
+      go("enregistrer", format);
+    } catch (e) { journal("export : " + e.message); message("L'export a échoué."); }
+  }
+
+  async function copierTexte(genre) {
+    const latex = E.preparer(reglages.latex);
+    if (!latex) return message(RIEN);
+    try {
+      await deposer("equations/copie", genre === "mathml" ? MathJax.tex2mml(latex, { display: true }) : reglages.latex);
+      go("copier-texte");
+    } catch (e) { journal("copie texte : " + e.message); message("La copie a échoué."); }
+  }
+
+  function effacer() {
+    champ.setValue("", { silenceNotifications: true });
+    $("source").value = "";
+    saisir("");
+    champ.focus();
+  }
+
+  // Fermer par ✕ ne doit pas perdre les 400 dernières millisecondes de saisie : les réglages sont déposés, puis UN SEUL
+  // ordre part (deux navigations rapprochées se télescopent) — Rust les retient avant de fermer.
+  const fermer = async () => {
+    clearTimeout(minuterie);
+    try { await deposer("equations/reglages", JSON.stringify(reglages)); }
+    catch (e) { journal("réglages : " + e.message); }
+    go("close");
+  };
+  document.querySelector(".close-btn").onclick = fermer;
+
+  // ───────────── appelé par Rust ─────────────
+  window.equations = { message };
+
+  window.setState = function (etat) {
+    document.documentElement.style.setProperty("--text-scale", etat.contentScale || 1);
+    if (!initialise) {
+      initialise = true;
+      reglages = { ...reglages, ...etat.reglages };
+      historique = H.creer(reglages.latex);
+      champ.setValue(reglages.latex, { silenceNotifications: true });
+      $("source").value = reglages.latex;
+      marquer();
+      montrerLaPalette();
+      dessiner();
+      champ.focus();
+    }
+  };
+
+  // ───────────── démarrage ─────────────
+  for (const nom of Object.keys(PALETTE)) bouton($("categories"), nom, () => changer("categorie", nom)).dataset.v = nom;
+  for (const couleur of E.COULEURS) {
+    const b = bouton($("g-couleur"), "", () => changer("couleur", couleur));
+    b.className = "pastille"; b.dataset.v = couleur; b.style.background = couleur;
+  }
+  for (const [fond, nom] of [["transparent", "Aucun"], ["#ffffff", "Blanc"], ["#000000", "Noir"]]) {
+    bouton($("g-fond"), nom, () => changer("fond", fond)).dataset.v = fond;
+  }
+  $("r-taille").addEventListener("input", (e) => changer("taille", Number(e.target.value)));
+  marquer();
+  MathJax.startup.promise.then(() => { montrerLaPalette(); dessiner(); go("ready"); });
+</script>
+</body>
+</html>

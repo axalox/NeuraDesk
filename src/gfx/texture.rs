@@ -263,6 +263,9 @@ pub(crate) const RSS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/rss.png
 /// L'applet « Gestionnaire de tâches » : une liste à cocher (`TopbarIcons/taches.png`, SVG Keyline `list-checks`, voir `TopbarIcons/SOURCE.md`).
 pub(crate) const TACHES_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/taches.png");
 
+/// L'applet « Équations » : un sigma (`TopbarIcons/equations.png`, SVG Keyline `sigma`, voir `TopbarIcons/SOURCE.md`).
+pub(crate) const EQUATIONS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/equations.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

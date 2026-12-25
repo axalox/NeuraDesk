@@ -5106,3 +5106,32 @@ Remettre les couleurs, tailles, effets et barres à leur état d'origine, puis r
 Les notes, icônes, zones et thèmes enregistrés sont conservés. L'apparence actuelle est mise de côté dans le dossier de configuration.	Notes, icons, zones and saved themes are kept. The current appearance is set aside in the configuration folder.
 Décalage de l'applet multimédia vers la droite	Shift the media applet to the right
 Déplace les boutons et le titre de la lecture en cours, sur tous les écrans.	Moves the playback buttons and title, on all screens.
+# == equations.html (et src/win32/cef_equations.rs)
+Équations	Equations
+Équation	Equation
+Code LaTeX	LaTeX code
+L'image apparaît ici.	The image appears here.
+Copier l'image	Copy image
+Enregistrer en PNG…	Save as PNG…
+Enregistrer en SVG…	Save as SVG…
+Copier le LaTeX	Copy LaTeX
+Copier le MathML	Copy MathML
+Word colle ce texte en équation modifiable	Word pastes this text as an editable equation
+Bases	Basics
+Matrices	Matrices
+Grec	Greek
+Relations	Relations
+Rien à enregistrer : écrivez d'abord une équation.	Nothing to save: write an equation first.
+La copie a échoué.	Copying failed.
+LaTeX non reconnu : {}	Unrecognised LaTeX: {}
+Image copiée.	Image copied.
+Image illisible.	Unreadable image.
+Le presse-papiers est occupé, réessayez.	The clipboard is busy, try again.
+Enregistré : {}	Saved: {}
+Impossible d'enregistrer le fichier.	Could not save the file.
+↶ Défaire	↶ Undo
+↷ Refaire	↷ Redo
+Copier en PNG	Copy as PNG
+Copier en SVG	Copy as SVG
+Image vectorielle, pour Office et les logiciels de dessin	Vector image, for Office and drawing programs
+Image SVG copiée.	SVG image copied.

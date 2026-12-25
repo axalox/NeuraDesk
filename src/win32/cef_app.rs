@@ -944,6 +944,14 @@ pub struct CefBrowserSurface {
     state: Rc<RefCell<RenderState>>,
 }
 
+/// La touche PHYSIQUE telle que CEF l'attend dans `native_key_code` : le code de
+/// balayage du `lparam` (bits 16-23), préfixé `0xE000` pour une touche étendue
+/// (bit 24 : flèches, Suppr, Début…). Le `lparam` entier donne un `event.code` vide.
+fn code_physique(lparam: isize) -> i32 {
+    let balayage = ((lparam >> 16) & 0xFF) as i32;
+    if lparam & (1 << 24) != 0 { 0xE000 | balayage } else { balayage }
+}
+
 impl CefBrowserSurface {
     /// `device` : le `ID3D11Device` DANS LEQUEL la texture partagée sera
     /// importée à chaque frame (voir `gfx::cef_texture`) — DOIT être celui
@@ -1162,11 +1170,16 @@ impl CefBrowserSurface {
     /// (`win32::cef_voicemeeter`) ou de taille (`win32::cef_spacer_size`)
     /// en profite aussi gratuitement (flèches gauche/droite quand il a le
     /// focus, comportement natif du navigateur).
-    pub fn on_key_down(&self, vk: i32, modifiers: u32, is_system_key: bool) {
+    ///
+    /// `lparam` : celui du message Win32, qui porte la touche PHYSIQUE. Sans
+    /// lui `event.code` est vide dans la page, et les raccourcis écrits contre
+    /// ce code (MathLive : Retour arrière, Suppr, flèches) ne répondent pas.
+    pub fn on_key_down(&self, vk: i32, lparam: isize, modifiers: u32, is_system_key: bool) {
         if let Some(host) = self.browser.host() {
             let event = cef::KeyEvent {
                 type_: cef::KeyEventType::RAWKEYDOWN,
                 windows_key_code: vk,
+                native_key_code: code_physique(lparam),
                 modifiers,
                 is_system_key: is_system_key as _,
                 ..Default::default()
@@ -1175,11 +1188,12 @@ impl CefBrowserSurface {
         }
     }
 
-    pub fn on_key_up(&self, vk: i32, modifiers: u32, is_system_key: bool) {
+    pub fn on_key_up(&self, vk: i32, lparam: isize, modifiers: u32, is_system_key: bool) {
         if let Some(host) = self.browser.host() {
             let event = cef::KeyEvent {
                 type_: cef::KeyEventType::KEYUP,
                 windows_key_code: vk,
+                native_key_code: code_physique(lparam),
                 modifiers,
                 is_system_key: is_system_key as _,
                 ..Default::default()
@@ -1259,5 +1273,18 @@ mod tests_edition {
         for commande in COMMANDES_EDITION {
             assert!(corps.contains(&format!("\"{commande}\" =>")), "`editer` ne traite pas {commande}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_code_physique {
+    #[test]
+    fn le_code_physique_est_le_balayage_et_son_prefixe() {
+        // Retour arrière, relâchement compris : les bits d'état ne comptent pas.
+        assert_eq!(super::code_physique(0x000E_0001), 0x0E);
+        assert_eq!(super::code_physique(0xC00E_0001u32 as i32 as isize), 0x0E);
+        // Flèche gauche (étendue) et le 4 du pavé numérique partagent le balayage.
+        assert_eq!(super::code_physique(0x014B_0001), 0xE04B);
+        assert_eq!(super::code_physique(0x004B_0001), 0x4B);
     }
 }
