@@ -15,6 +15,8 @@
 //! - `calculer/<expression>`
 //! - `angle/<deg|rad|grad|turn>`
 //! - `chiffres/<n>`, `notation/<auto|sci|ing>`, `base/<dec|hex|oct|bin>`
+//! - `carre-graphe/<0|1>` — zone de dessin carrée
+//! - `fond-graphe/<n>` — fond du graphique (-1 : thème, 0 à 11 : du blanc au noir)
 //! - `tracer/<xmin>/<xmax>/<expression>[/<expression>…]` (jusqu'à 6 courbes)
 //! - `oublier/<nom>` (une variable ou une fonction de l'utilisateur)
 //! - `historique-supprimer/<index>`, `historique-vider`
@@ -140,6 +142,8 @@ fn etat_json(c: &Calculatrice) -> serde_json::Value {
         "notation": c.reglages.notation.nom(),
         "base": c.reglages.base.nom(),
         "angle": c.angle.nom(),
+        "carreGraphe": c.graphe_carre,
+        "fondGraphe": c.fond_graphe.map_or(-1, i64::from),
         "dernier": dernier,
         "contentScale": CONTENT_SCALE.with(Cell::get),
     })
@@ -163,6 +167,7 @@ pub fn dispatch_actions() {
         };
         let parts: Vec<String> = reste.split('/').map(crate::win32::cef_app::percent_decode).collect();
         match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["capture-zone"] => crate::win32::cef_capture::demander_zone_sur_place(),
             ["ready"] => PAYLOAD.with(|c| *c.borrow_mut() = None),
             ["close"] => cef_popup::fermer_par_geste(&SLOT),
             // La page encode le « / » d'une division ; s'il arrivait décodé en
@@ -186,6 +191,14 @@ pub fn dispatch_actions() {
             ["base", nom] => match Base::depuis_nom(nom) {
                 Some(base) => calculatrice::modifier(|c| c.reglages.base = base),
                 None => crate::diag!("[calculatrice] base inconnue : {nom:?}"),
+            },
+            ["carre-graphe", n] => {
+                let carre = *n == "1";
+                calculatrice::modifier(|c| c.graphe_carre = carre);
+            }
+            ["fond-graphe", n] => match n.parse::<i64>() {
+                Ok(n) => calculatrice::modifier(|c| c.fond_graphe = calculatrice::fond_valide(n)),
+                Err(_) => crate::diag!("[calculatrice] fond illisible : {n:?}"),
             },
             ["tracer", xmin, xmax, expressions @ ..] if !expressions.is_empty() => {
                 match (xmin.parse::<f64>(), xmax.parse::<f64>()) {

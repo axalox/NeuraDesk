@@ -24614,6 +24614,7 @@ fn hide_overlay_windows() {
     crate::win32::cef_textures::hide_if_visible();
     crate::win32::cef_moniteur::hide_if_visible();
     crate::win32::cef_calculatrice::hide_if_visible();
+    crate::win32::cef_equations::hide_if_visible();
     crate::win32::cef_recherche::hide_if_visible();
     crate::win32::cef_automatisations::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();

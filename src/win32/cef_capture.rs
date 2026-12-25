@@ -895,6 +895,13 @@ fn webcam_choisie(c: &Choix) -> Option<String> {
     p.webcams.first().map(|w| w.nom.clone())
 }
 
+/// Une capture de zone demandée par un AUTRE panneau (les graphiques) : l'interface est gardée,
+/// sinon le panneau qu'on veut photographier s'effacerait avant le gel.
+pub fn demander_zone_sur_place() {
+    GARDER_INTERFACE.with(|g| g.set(true));
+    DEMANDES.with(|d| d.borrow_mut().push(Demande::Zone));
+}
+
 /// Les demandes en attente — `app::run` les consomme une par frame.
 pub fn prendre_demande() -> Option<Demande> {
     DEMANDES.with(|d| {

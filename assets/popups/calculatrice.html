@@ -27,6 +27,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="style.css">
+<script src="courbes.js"></script>
 <script src="menu_contextuel.js"></script>
 <style>
   html { --text-scale: 1; font-family: var(--nd-police); }
@@ -159,6 +160,18 @@
   .entree .suppr:hover { background: none; opacity: 1; }
   .vide { opacity: calc(.55 * max(1, var(--popup-alpha, 1))); font-style: italic; }
   .aide { font-size: 12px; opacity: calc(.55 * max(1, var(--popup-alpha, 1))); margin-top: 8px; }
+  .fonds-graphe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .fonds-graphe button { padding: 2px 8px; font-size: 12px; }
+  .fonds-graphe button.nuance { width: 20px; height: 20px; padding: 0; border: 1px solid rgba(128, 128, 128, .8); border-radius: 4px; }
+  .fonds-graphe button.actif { box-shadow: 0 0 0 2px rgb(var(--popup-accent-solid-rgb)); }
+  .repere-graphe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+  .repere-graphe label { display: inline-flex; align-items: center; gap: 4px; }
+  .repere-graphe input { width: 76px; font: inherit; color: inherit; background: rgba(128, 128, 128, .14); border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; }
+  .repere-graphe input.invalide { border-color: #d33; }
+  #zone-toile { container-type: size; }
+  #zone-toile.carre { display: flex; justify-content: center; align-items: center; }
+  #zone-toile.carre > #toile { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); flex: none; }
+  .repere-graphe button.actif { box-shadow: 0 0 0 2px rgb(var(--popup-accent-solid-rgb)); }
 </style>
 </head>
 <body>
@@ -229,6 +242,8 @@
     <button id="graph-reset" title="Recentrer la vue">Recentrer</button>
   </div>
   <div id="graph-champs"></div>
+  <div style="display: flex; align-items: center; gap: 6px"><span style="font-size: 12px; opacity: .75">Fond</span><span id="graph-fonds"></span></div>
+  <div><span id="graph-repere"></span></div>
   <div id="zone-toile"><canvas id="toile"></canvas></div>
   <div id="separateur" title="Glisser pour agrandir ou réduire la zone de dessin"></div>
   <div class="aide" style="margin-top: 0">Molette : zoom · glisser : déplacer · « diff(x^2; x) » se trace aussi · fonctions définies : f(x)</div>
@@ -392,12 +407,30 @@
     const l = DEMI_LARGEUR[state.angle] || 10;
     return { xmin: -l, xmax: l, ymin: -6, ymax: 6 };
   }
-  const vue = { xmin: -10, xmax: 10, ymin: -6, ymax: 6 };
   const onCourbes = () => !vueCourbes.classList.contains("cache");
   let ajusterY = true;
-  let trace = null;
   let minuteur = null;
   let champsUtilises = [];
+  // Les pastilles des champs montrent la couleur de leur courbe : elle change avec le fond.
+  let graphePret = null;
+  function colorerPastilles() {
+    if (graphePret) entrees.forEach((e, k) => { e.pastille.style.background = graphePret.couleurs().courbes[k % 6]; });
+  }
+  const graphe = NDCourbes.creer(toile, {
+    visible: () => onCourbes(),
+    rang: (k) => champsUtilises[k] ?? k,
+    choix: document.getElementById("graph-fonds"),
+    repere: document.getElementById("graph-repere"),
+    surCapture: () => go("capture-zone"),
+    surCarre: (oui) => go("carre-graphe", oui ? "1" : "0"),
+    surFond: (n) => go("fond-graphe", String(n)),
+    surCouleurs: () => colorerPastilles(),
+    largeurDefaut: () => vueParDefaut().xmax * 2,
+    surGeste: () => { ajusterY = false; },
+    redemander: (delai) => demanderTrace(delai),
+  });
+  graphePret = graphe;
+  const vue = graphe.vue;
   const CHAMPS_DEFAUT = ["sin(x)", "", "", "", "", ""];
   const entrees = CHAMPS_DEFAUT.map((valeur, i) => {
     const input = el("input", { type: "text", spellcheck: "false", placeholder: i === 0 ? "f(x), par exemple x^2" : "autre courbe" });
@@ -413,221 +446,33 @@
     return { input, pastille, erreur };
   });
 
-  function couleurs() {
-    const style = getComputedStyle(document.documentElement);
-    const lire = (nom, defaut) => (style.getPropertyValue(nom).trim() || defaut);
-    const accent = lire("--popup-accent-solid-rgb", "120, 160, 255");
-    return { fg: lire("--popup-fg-rgb", "255, 255, 255"), courbes: [`rgb(${accent})`, "#ffb347", "#6ee7a0", "#f0709a", "#b48cf5", "#e8e06a"] };
-  }
-
   function demanderTrace(delai) {
     clearTimeout(minuteur);
     minuteur = setTimeout(() => {
       champsUtilises = [];
       const expressions = [];
       entrees.forEach((e, k) => { const v = e.input.value.trim(); if (v) { champsUtilises.push(k); expressions.push(v); } });
-      if (!expressions.length) { trace = null; dessiner(); return; }
+      if (!expressions.length) { graphe.montrer(null); return; }
       go("tracer", String(vue.xmin), String(vue.xmax), ...expressions);
     }, delai);
   }
 
-  // Un pas « rond » (1, 2, 5 × 10ⁿ) pour une graduation.
-  function pasRond(etendue, cibles) {
-    const brut = etendue / cibles;
-    const puissance = Math.pow(10, Math.floor(Math.log10(brut)));
-    const m = brut / puissance;
-    return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * puissance;
-  }
-
-  function nombreCourt(v) {
-    if (Math.abs(v) < 1e-12) return "0";
-    const t = Math.abs(v) >= 1e6 || Math.abs(v) < 1e-4 ? v.toExponential(1) : String(Number(v.toPrecision(6)));
-    return t.replace(".", ",");
-  }
-
-  function dessiner() {
-    if (!onCourbes()) return;
-    const W = toile.clientWidth;
-    const H = toile.clientHeight;
-    if (!W || !H) return;
-    // ⚠️ `zoom` du corps : la taille VISUELLE (rect) n'est pas la taille de mise en page.
-    const rect = toile.getBoundingClientRect();
-    const f = (rect.width * (window.devicePixelRatio || 1)) / W;
-    toile.width = Math.max(1, Math.round(W * f));
-    toile.height = Math.max(1, Math.round(H * f));
-    const c = toile.getContext("2d");
-    c.setTransform(f, 0, 0, f, 0, 0);
-    c.clearRect(0, 0, W, H);
-    const { fg, courbes } = couleurs();
-    const sx = (x) => ((x - vue.xmin) / (vue.xmax - vue.xmin)) * W;
-    const sy = (y) => H - ((y - vue.ymin) / (vue.ymax - vue.ymin)) * H;
-
-    c.font = "11px sans-serif";
-    c.lineWidth = 1;
-    const pasX = pasRond(vue.xmax - vue.xmin, 8);
-    const pasY = pasRond(vue.ymax - vue.ymin, 6);
-    const axeX = Math.min(Math.max(sy(0), 0), H);
-    const axeY = Math.min(Math.max(sx(0), 0), W);
-    for (let x = Math.ceil(vue.xmin / pasX) * pasX; x <= vue.xmax; x += pasX) {
-      const px = Math.round(sx(x)) + 0.5;
-      c.strokeStyle = `rgba(${fg}, 0.10)`;
-      c.beginPath(); c.moveTo(px, 0); c.lineTo(px, H); c.stroke();
-      if (Math.abs(x) > pasX / 2 && px > 18 && px < W - 18) {
-        c.fillStyle = `rgba(${fg}, 0.6)`;
-        c.textAlign = "center";
-        c.fillText(nombreCourt(x), px, axeX + 13 > H - 3 ? axeX - 5 : axeX + 13);
-      }
-    }
-    for (let y = Math.ceil(vue.ymin / pasY) * pasY; y <= vue.ymax; y += pasY) {
-      const py = Math.round(sy(y)) + 0.5;
-      c.strokeStyle = `rgba(${fg}, 0.10)`;
-      c.beginPath(); c.moveTo(0, py); c.lineTo(W, py); c.stroke();
-      if (Math.abs(y) > pasY / 2 && py > 12 && py < H - 4) {
-        c.fillStyle = `rgba(${fg}, 0.6)`;
-        c.textAlign = axeY > W - 40 ? "right" : "left";
-        c.fillText(nombreCourt(y), axeY > W - 40 ? axeY - 4 : axeY + 4, py - 3);
-      }
-    }
-    c.strokeStyle = `rgba(${fg}, 0.45)`;
-    c.beginPath(); c.moveTo(0, Math.round(axeX) + 0.5); c.lineTo(W, Math.round(axeX) + 0.5); c.stroke();
-    c.beginPath(); c.moveTo(Math.round(axeY) + 0.5, 0); c.lineTo(Math.round(axeY) + 0.5, H); c.stroke();
-
-    if (!trace) return;
-    c.lineWidth = 2;
-    c.lineJoin = "round";
-    trace.courbes.forEach((courbe, k) => {
-      const n = courbe.y.length;
-      if (n < 2) return;
-      c.strokeStyle = courbes[(champsUtilises[k] ?? k) % courbes.length];
-      c.beginPath();
-      // Les ASYMPTOTES (tan, 1/x) viennent de Rust (`poles`, repérés par bisection : un vrai pôle,
-      // pas une pente raide ni un zéro) : la branche file jusqu'au bord, la suivante en repart.
-      const poles = new Set(courbe.poles || []);
-      const BORD = 6;
-      let stylo = false;
-      let yAvant = 0;
-      let pxAvant = 0;
-      let pendantPole = false;
-      for (let i = 0; i < n; i++) {
-        const y = courbe.y[i];
-        if (y === null) { if (!poles.has(i - 1)) { stylo = false; } else { pendantPole = true; } continue; }
-        const px = sx(courbe.x[i]);
-        const py = Math.max(-BORD * 4, Math.min(H + BORD * 4, sy(y)));
-        if (stylo && (poles.has(i - 1) || (pendantPole && poles.has(i - 2)))) {
-          // Le signe de y avant le pôle donne le bord vers lequel la branche s'enfuit.
-          const monte = yAvant > 0;
-          const milieu = (pxAvant + px) / 2;
-          c.lineTo(milieu, monte ? -BORD : H + BORD);
-          c.moveTo(milieu, monte ? H + BORD : -BORD);
-          c.lineTo(px, py);
-        } else if (stylo) {
-          c.lineTo(px, py);
-        } else {
-          c.moveTo(px, py);
-        }
-        pendantPole = false;
-        stylo = true;
-        pxAvant = px;
-        yAvant = y;
-      }
-      c.stroke();
-    });
-  }
-
-  // L'échelle verticale s'ajuste sur les valeurs reçues (les 3 % extrêmes écartés :
-  // `1/x` ne doit pas écraser le reste).
-  function ajusterEchelleY() {
-    // Un intervalle par courbe (3 % extrêmes écartés), puis l'union de ceux qui ne sont pas
-    // 20 fois plus étendus que l'étendue MÉDIANE : `x^2/50` ne doit pas écraser `sin(x)`.
-    const intervalles = [];
-    for (const courbe of trace.courbes) {
-      const v = courbe.y.filter((y) => y !== null).sort((a, b) => a - b);
-      if (!v.length) continue;
-      const bas = v[Math.floor(v.length * 0.03)];
-      const haut = v[Math.ceil(v.length * 0.97) - 1];
-      intervalles.push([bas, haut > bas ? haut : bas + 1]);
-    }
-    if (!intervalles.length) return;
-    const etendues = intervalles.map(([b, h]) => h - b).sort((a, b) => a - b);
-    const mediane = etendues[Math.floor(etendues.length / 2)];
-    const retenus = intervalles.filter(([b, h]) => h - b <= mediane * 20);
-    let bas = Math.min(...retenus.map(([b]) => b));
-    let haut = Math.max(...retenus.map(([, h]) => h));
-    const marge = (haut - bas) * 0.15;
-    vue.ymin = bas - marge;
-    vue.ymax = haut + marge;
-  }
-
   function appliquerTrace(t) {
-    trace = t;
     entrees.forEach((e) => { e.erreur.textContent = ""; });
     t.courbes.forEach((courbe, k) => {
       const champ = entrees[champsUtilises[k]];
       if (champ) champ.erreur.textContent = courbe.erreur || "";
     });
-    if (ajusterY) { ajusterEchelleY(); ajusterY = false; }
-    dessiner();
-  }
-
-  function positionDansLaToile(e) {
-    const rect = toile.getBoundingClientRect();
-    return [((e.clientX - rect.left) * toile.clientWidth) / rect.width, ((e.clientY - rect.top) * toile.clientHeight) / rect.height];
-  }
-
-  let saisie = null;
-  toile.addEventListener("pointerdown", (e) => {
-    toile.setPointerCapture(e.pointerId);
-    toile.classList.add("saisie");
-    const [px, py] = positionDansLaToile(e);
-    saisie = { px, py };
-  });
-  toile.addEventListener("pointermove", (e) => {
-    if (!saisie) return;
-    const [px, py] = positionDansLaToile(e);
-    const W = toile.clientWidth;
-    const H = toile.clientHeight;
-    const dx = ((px - saisie.px) / W) * (vue.xmax - vue.xmin);
-    const dy = ((py - saisie.py) / H) * (vue.ymax - vue.ymin);
-    vue.xmin -= dx; vue.xmax -= dx;
-    vue.ymin += dy; vue.ymax += dy;
-    saisie = { px, py };
+    graphe.montrer(t, ajusterY);
     ajusterY = false;
-    dessiner();
-  });
-  const finDeSaisie = () => {
-    if (!saisie) return;
-    saisie = null;
-    toile.classList.remove("saisie");
-    demanderTrace(0);
-  };
-  toile.addEventListener("pointerup", finDeSaisie);
-  toile.addEventListener("pointercancel", finDeSaisie);
-  toile.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const [px, py] = positionDansLaToile(e);
-    const facteur = Math.exp(Math.max(-200, Math.min(200, e.deltaY)) * 0.0015);
-    const x = vue.xmin + (px / toile.clientWidth) * (vue.xmax - vue.xmin);
-    const y = vue.ymax - (py / toile.clientHeight) * (vue.ymax - vue.ymin);
-    // Bornes du zoom : au-delà de ~10 fois la fenêtre par défaut, 601 points échantillonnent
-    // une courbe périodique en bouillie (tan(x) sur ±100000°) ; en deçà, les flottants s'écrasent.
-    const largeurDefaut = vueParDefaut().xmax * 2;
-    const largeur = (vue.xmax - vue.xmin) * facteur;
-    if (largeur > largeurDefaut * 10 || largeur < largeurDefaut * 1e-9) return;
-    const hauteur = (vue.ymax - vue.ymin) * facteur;
-    if (hauteur > 1e9 || hauteur < 1e-12) return;
-    vue.xmin = x - (x - vue.xmin) * facteur; vue.xmax = x + (vue.xmax - x) * facteur;
-    vue.ymin = y - (y - vue.ymin) * facteur; vue.ymax = y + (vue.ymax - y) * facteur;
-    ajusterY = false;
-    dessiner();
-    demanderTrace(150);
-  }, { passive: false });
+  }
 
   function choisirOnglet(courbes) {
     vueCourbes.classList.toggle("cache", !courbes);
     vueCalcul.classList.toggle("cache", courbes);
     document.getElementById("onglet-courbes").classList.toggle("actif", courbes);
     document.getElementById("onglet-calcul").classList.toggle("actif", !courbes);
-    if (courbes) { Object.assign(vue, vueParDefaut()); ajusterY = true; demanderTrace(0); }
+    if (courbes) { if (!graphe.fixe()) Object.assign(vue, vueParDefaut()); ajusterY = true; demanderTrace(0); }
     else champ.focus();
   }
   document.getElementById("onglet-calcul").addEventListener("click", () => choisirOnglet(false));
@@ -678,13 +523,13 @@
     try { localStorage.removeItem(CLE_HAUTEUR); } catch (_) { /* tant pis */ }
   });
   document.getElementById("graph-reset").addEventListener("click", () => {
+    graphe.liberer();
     Object.assign(vue, vueParDefaut());
     ajusterY = true;
     demanderTrace(0);
   });
   document.getElementById("graph-reset").addEventListener("mousedown", (e) => e.preventDefault());
-  new ResizeObserver(() => dessiner()).observe(toile);
-  entrees.forEach((e, k) => { e.pastille.style.background = couleurs().courbes[k % 6]; });
+  colorerPastilles();
 
   function renderDefinitions() {
     const zone = document.getElementById("definitions");
@@ -815,11 +660,14 @@
       document.getElementById(`g-angle-${valeur}`).classList.toggle("actif", state.angle === valeur);
     }
     if (angleVu !== undefined && angleVu !== state.angle && onCourbes()) {
+      graphe.liberer();
       Object.assign(vue, vueParDefaut());
       ajusterY = true;
       demanderTrace(0);
     }
     angleVu = state.angle;
+    graphe.choisirFond(state.fondGraphe);
+    graphe.choisirCarre(state.carreGraphe);
     if (state.trace && numeroTrace !== traceVue && onCourbes()) appliquerTrace(state.trace);
     traceVue = numeroTrace;
     renderHistorique();

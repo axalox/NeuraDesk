@@ -110,6 +110,27 @@ pub struct Trace {
     pub courbes: Vec<Courbe>,
 }
 
+/// Les points de chaque expression (au plus `COURBES_MAX`), sans toucher à aucun état : la calculatrice et l'applet
+/// « Équations » tracent avec le même moteur.
+pub fn courbes_de(angle: Angle, definitions: &Definitions, xmin: f64, xmax: f64, expressions: &[String]) -> Vec<Courbe> {
+    expressions
+        .iter()
+        .map(|e| e.trim())
+        .filter(|e| !e.is_empty())
+        .take(COURBES_MAX)
+        .map(|expression| {
+            let resolue = match formule_de(expression, angle, definitions) {
+                Some(formule) => formule,
+                None => Ok(expression.to_string()),
+            };
+            match resolue.and_then(|e| echantillonner(&e, angle, definitions, xmin, xmax, POINTS_TRACE)) {
+                Ok(e) => Courbe { expression: expression.to_string(), x: e.x, y: e.y, poles: e.poles, erreur: None },
+                Err(erreur) => Courbe { expression: expression.to_string(), x: Vec::new(), y: Vec::new(), poles: Vec::new(), erreur: Some(erreur) },
+            }
+        })
+        .collect()
+}
+
 /// ⚠️ SANS les points : `cef_calculatrice::push_state` formate `{c:?}` à chaque
 /// image pour savoir si l'état a changé.
 impl std::fmt::Debug for Trace {
@@ -129,6 +150,10 @@ pub struct Calculatrice {
     /// La valeur de `ans` — le dernier résultat RÉUSSI, à pleine précision.
     pub ans: String,
     pub reglages: Reglages,
+    /// Le fond du graphique : `None` = celui du thème, 0 à 11 = du blanc au noir (`courbes.js`).
+    pub fond_graphe: Option<u8>,
+    /// La zone de dessin des courbes est carrée.
+    pub graphe_carre: bool,
     pub definitions: Definitions,
 }
 
@@ -141,6 +166,8 @@ impl Default for Calculatrice {
             dernier: None,
             ans: "0".into(),
             reglages: Reglages::nouveau(),
+            fond_graphe: None,
+            graphe_carre: false,
             definitions: Definitions::default(),
         }
     }
@@ -192,23 +219,7 @@ impl Calculatrice {
     /// (`diff(x^2; x)`) est d'abord réduite, puis tracée.
     pub fn tracer(&mut self, xmin: f64, xmax: f64, expressions: &[String]) {
         let numero = self.trace.as_ref().map_or(1, |t| t.numero + 1);
-        let courbes = expressions
-            .iter()
-            .map(|e| e.trim())
-            .filter(|e| !e.is_empty())
-            .take(COURBES_MAX)
-            .map(|expression| {
-                let resolue = match formule_de(expression, self.angle, &self.definitions) {
-                    Some(formule) => formule,
-                    None => Ok(expression.to_string()),
-                };
-                let y = resolue.and_then(|e| echantillonner(&e, self.angle, &self.definitions, xmin, xmax, POINTS_TRACE));
-                match y {
-                    Ok(e) => Courbe { expression: expression.to_string(), x: e.x, y: e.y, poles: e.poles, erreur: None },
-                    Err(erreur) => Courbe { expression: expression.to_string(), x: Vec::new(), y: Vec::new(), poles: Vec::new(), erreur: Some(erreur) },
-                }
-            })
-            .collect();
+        let courbes = courbes_de(self.angle, &self.definitions, xmin, xmax, expressions);
         self.trace = Some(Trace { numero, xmin, xmax, courbes });
     }
 
@@ -282,7 +293,14 @@ fn depuis_toml(texte: &str) -> Calculatrice {
         }
     }
     let ans = texte_de("ans").unwrap_or("0").to_string();
-    Calculatrice { trace: None, historique, angle, dernier: None, ans, reglages, definitions }
+    let fond_graphe = table.get("fond_graphe").and_then(|v| v.as_integer()).and_then(fond_valide);
+    let graphe_carre = table.get("graphe_carre").and_then(|v| v.as_bool()).unwrap_or(false);
+    Calculatrice { trace: None, historique, angle, dernier: None, ans, reglages, fond_graphe, graphe_carre, definitions }
+}
+
+/// Un numéro de nuance, ou rien.
+pub fn fond_valide(n: i64) -> Option<u8> {
+    u8::try_from(n).ok().filter(|n| *n < 12)
 }
 
 fn vers_toml(c: &Calculatrice) -> String {
@@ -293,6 +311,10 @@ fn vers_toml(c: &Calculatrice) -> String {
     table.insert("notation".into(), Value::String(c.reglages.notation.nom().into()));
     table.insert("base".into(), Value::String(c.reglages.base.nom().into()));
     table.insert("ans".into(), Value::String(c.ans.clone()));
+    table.insert("graphe_carre".into(), Value::Boolean(c.graphe_carre));
+    if let Some(n) = c.fond_graphe {
+        table.insert("fond_graphe".into(), Value::Integer(n.into()));
+    }
     let entrees = c
         .historique
         .iter()
@@ -765,6 +787,8 @@ mod tests {
         c.regler_chiffres(30);
         c.reglages.notation = Notation::Ingenieur;
         c.reglages.base = Base::Hexa;
+        c.fond_graphe = Some(8);
+        c.graphe_carre = true;
         c.calculer("v = 1/3");
         c.calculer("h(t) = t*v");
         c.calculer("6*7");
@@ -774,6 +798,9 @@ mod tests {
         assert_eq!(relu.reglages.chiffres, 30);
         assert_eq!(relu.reglages.notation, Notation::Ingenieur);
         assert_eq!(relu.reglages.base, Base::Hexa);
+        assert_eq!(relu.fond_graphe, Some(8));
+        assert!(relu.graphe_carre);
+        assert_eq!((fond_valide(-1), fond_valide(11), fond_valide(12)), (None, Some(11), None));
         assert_eq!(relu.definitions, c.definitions);
         assert_eq!(relu.ans, c.ans);
         assert!(depuis_toml("n'importe quoi").historique.is_empty());

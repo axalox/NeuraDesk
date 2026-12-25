@@ -10,7 +10,7 @@
 
   ÉTAT REÇU (window.setState) : { reglages: { latex, couleur, fond, taille, categorie }, contentScale }
   ⚠️ Les réglages ne sont appliqués qu'au PREMIER état reçu : sinon le curseur d'écriture sauterait à chaque envoi.
-  APPELÉ PAR RUST : window.equations.message(texte).
+  APPELÉ PAR RUST : window.equations.message(texte), window.equations.trace({ numero, courbes }).
 -->
 <html lang="fr">
 <head>
@@ -29,6 +29,8 @@
 <script src="equations/mathlive.min.js"></script>
 <script src="equations_export.js"></script>
 <script src="equations_historique.js"></script>
+<script src="equations_fonction.js"></script>
+<script src="courbes.js"></script>
 <style>
   html { --text-scale: 1; font-family: var(--nd-police); }
   body {
@@ -83,6 +85,24 @@
   }
   #apercu img { margin: auto; max-width: 100%; height: auto; }
   #apercu span { margin: auto; color: #222; text-align: center; }
+  .fonds-graphe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .fonds-graphe button { padding: 2px 8px; font-size: 12px; }
+  .fonds-graphe button.nuance { width: 20px; height: 20px; padding: 0; border: 1px solid rgba(128, 128, 128, .8); border-radius: 4px; }
+  .fonds-graphe button.actif { box-shadow: 0 0 0 2px rgb(var(--popup-accent-solid-rgb)); }
+  .repere-graphe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+  .repere-graphe label { display: inline-flex; align-items: center; gap: 4px; }
+  .repere-graphe input { width: 76px; font: inherit; color: inherit; background: rgba(128, 128, 128, .14); border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; }
+  .repere-graphe input.invalide { border-color: #d33; }
+  #zone-toile { flex: 1; min-height: 0; }
+  #zone-toile { container-type: size; }
+  #zone-toile.carre { display: flex; justify-content: center; align-items: center; }
+  #zone-toile.carre > #toile { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); flex: none; }
+  .repere-graphe button.actif { box-shadow: 0 0 0 2px rgb(var(--popup-accent-solid-rgb)); }
+  .cache { display: none !important; }
+  #courbe { flex: 1; min-height: 120px; margin: 0 16px 8px; display: flex; flex-direction: column; gap: 4px; }
+  #toile { display: block; width: 100%; height: 100%; border-radius: var(--nd-rayon-controle); background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.05 * var(--popup-fond-alpha, 1))); touch-action: none; cursor: grab; }
+  #toile.saisie { cursor: grabbing; }
+  #courbe .ligne > span:not(.fonds-graphe):not(#repere) { font-size: 12px; opacity: .8; }
   input[type=range] { width: 150px; accent-color: rgb(var(--popup-accent-solid-rgb)); }
   output { min-width: 110px; font-variant-numeric: tabular-nums; opacity: .8; font-size: 12px; }
   .pastille { width: 24px; height: 24px; padding: 0; border: 2px solid rgba(var(--popup-fg-rgb, 255, 255, 255), .35); }
@@ -98,8 +118,17 @@
 </div>
 <div class="zone"><math-field id="champ" aria-label="Équation"></math-field></div>
 <div class="zone"><textarea id="source" spellcheck="false" placeholder="Code LaTeX"></textarea></div>
-<div id="apercu"><span>L'image apparaît ici.</span></div>
 <div class="zone ligne">
+  <button id="v-image" class="actif">Image</button>
+  <button id="v-courbe" title="Tracer l'équation, fonction de x">Courbe</button>
+</div>
+<div id="apercu"><span>L'image apparaît ici.</span></div>
+<div id="courbe" class="cache">
+  <div id="zone-toile"><canvas id="toile"></canvas></div>
+  <div class="ligne"><button id="recentrer">Recentrer</button><span>x en radians</span><label>Fond</label><span id="fonds"></span><span id="etat-courbe"></span></div>
+  <div class="ligne"><span id="repere"></span></div>
+</div>
+<div class="zone ligne pour-image">
   <label>Encre</label><span class="ligne" id="g-couleur"></span>
   <label>Fond</label><span class="ligne" id="g-fond"></span>
   <label>Taille</label><input type="range" id="r-taille" min="16" max="200" step="2"><output id="o-taille"></output>
@@ -107,10 +136,10 @@
 <div class="zone ligne">
   <button id="b-defaire" title="Ctrl+Z" disabled>↶ Défaire</button>
   <button id="b-refaire" title="Ctrl+Y" disabled>↷ Refaire</button>
-  <button onclick="copierImage()">Copier en PNG</button>
-  <button onclick="copierSvg()" title="Image vectorielle, pour Office et les logiciels de dessin">Copier en SVG</button>
-  <button onclick="enregistrerFichier('png')">Enregistrer en PNG…</button>
-  <button onclick="enregistrerFichier('svg')">Enregistrer en SVG…</button>
+  <button class="pour-image" onclick="copierImage()">Copier en PNG</button>
+  <button class="pour-image" onclick="copierSvg()" title="Image vectorielle, pour Office et les logiciels de dessin">Copier en SVG</button>
+  <button class="pour-image" onclick="enregistrerFichier('png')">Enregistrer en PNG…</button>
+  <button class="pour-image" onclick="enregistrerFichier('svg')">Enregistrer en SVG…</button>
   <button onclick="copierTexte('latex')">Copier le LaTeX</button>
   <button onclick="copierTexte('mathml')" title="Word colle ce texte en équation modifiable">Copier le MathML</button>
   <button onclick="effacer()">Effacer</button>
@@ -119,8 +148,18 @@
 
 <script>
   // `go` — le MÊME canal que les autres pages : segments ENCODÉS un par un.
+  // ⛔ Les ordres sont ESPACÉS : deux navigations rapprochées se télescopent (réglages retenus et tracé demandé).
+  const ordres = [];
+  let envoi = false;
+  function envoyer() {
+    envoi = ordres.length > 0;
+    if (!envoi) return;
+    location.href = ordres.shift();
+    setTimeout(envoyer, 80);
+  }
   function go(...segments) {
-    location.href = "neuradesk://equations/" + segments.map(encodeURIComponent).join("/");
+    ordres.push("neuradesk://equations/" + segments.map(encodeURIComponent).join("/"));
+    if (!envoi) envoyer();
   }
   const CANAL = "http://neuradesk-data.invalid/";
   const E = window.NDEquations;
@@ -153,6 +192,8 @@
   champ.mathVirtualKeyboardPolicy = "manual";
   champ.smartFence = true;
   champ.menuItems = [];
+  // « log » ouvrait d'office un indice : « log(x) » y finissait en BASE. La base se tape avec « _ ».
+  champ.inlineShortcuts = { ...champ.inlineShortcuts, log: "\\log" };
   champ.addEventListener("input", () => {
     $("source").value = champ.getValue("latex-expanded");
     saisir($("source").value, { frappe: true });
@@ -251,6 +292,7 @@
     if (cle === "categorie") return montrerLaPalette();
     marquer();
     dessiner();
+    if (cle === "latex") { ajuster = true; demanderTrace(250); }
   }
 
   // ───────────── défaire / refaire ─────────────
@@ -292,6 +334,68 @@
     e.stopImmediatePropagation();
     parcourir(pas);
   }, true);
+
+  // ───────────── la courbe ─────────────
+  const F = window.NDFonction;
+  const PAR_DEFAUT = { xmin: -10, xmax: 10, ymin: -6, ymax: 6 };
+  let enCourbe = false;
+  let ajuster = true;       // l'échelle verticale suit les valeurs tant qu'on n'a ni déplacé ni zoomé
+  let numero = 0;
+  let minuterieTrace = 0;
+  const graphe = NDCourbes.creer($("toile"), {
+    visible: () => enCourbe,
+    rang: (k) => k,
+    choix: $("fonds"),
+    repere: $("repere"),
+    surCapture: () => go("capture-zone"),
+    surCarre: (oui) => changer("carreCourbe", oui),
+    surFond: (n) => changer("fondCourbe", n),
+    largeurDefaut: () => PAR_DEFAUT.xmax - PAR_DEFAUT.xmin,
+    surGeste: () => { ajuster = false; },
+    redemander: (delai) => demanderTrace(delai),
+  });
+
+  function demanderTrace(delai) {
+    if (!enCourbe) return;
+    clearTimeout(minuterieTrace);
+    minuterieTrace = setTimeout(() => {
+      const r = F.fonctions(E.preparer(reglages.latex));
+      numero += 1; // une réponse encore en route est périmée
+      $("etat-courbe").textContent = r.erreur || "";
+      if (r.erreur) return graphe.montrer(null);
+      go("tracer", String(numero), String(graphe.vue.xmin), String(graphe.vue.xmax), ...r.courbes);
+    }, delai);
+  }
+
+  function recevoirTrace(trace) {
+    if (trace.numero !== numero) return;
+    const erreur = trace.courbes.find((c) => c.erreur);
+    $("etat-courbe").textContent = erreur ? erreur.erreur : "";
+    graphe.montrer(trace, ajuster);
+    ajuster = false;
+  }
+
+  function recentrer() {
+    graphe.liberer();
+    Object.assign(graphe.vue, PAR_DEFAUT);
+    ajuster = true;
+    demanderTrace(0);
+  }
+
+  function choisirVue(courbe) {
+    enCourbe = courbe;
+    $("courbe").classList.toggle("cache", !courbe);
+    $("apercu").classList.toggle("cache", courbe);
+    for (const element of document.querySelectorAll(".pour-image")) element.classList.toggle("cache", courbe);
+    $("v-image").classList.toggle("actif", !courbe);
+    $("v-courbe").classList.toggle("actif", courbe);
+    // Un repère saisi à la main survit au passage par la vue « Image ».
+    if (courbe) { if (graphe.fixe()) demanderTrace(0); else recentrer(); }
+  }
+
+  $("v-image").addEventListener("click", () => choisirVue(false));
+  $("v-courbe").addEventListener("click", () => choisirVue(true));
+  $("recentrer").addEventListener("click", recentrer);
 
   // ───────────── actions ─────────────
   let nMessage = 0;
@@ -366,7 +470,7 @@
   document.querySelector(".close-btn").onclick = fermer;
 
   // ───────────── appelé par Rust ─────────────
-  window.equations = { message };
+  window.equations = { message, trace: recevoirTrace };
 
   window.setState = function (etat) {
     document.documentElement.style.setProperty("--text-scale", etat.contentScale || 1);
@@ -375,6 +479,8 @@
       reglages = { ...reglages, ...etat.reglages };
       historique = H.creer(reglages.latex);
       champ.setValue(reglages.latex, { silenceNotifications: true });
+      graphe.choisirFond(reglages.fondCourbe);
+      graphe.choisirCarre(reglages.carreCourbe);
       $("source").value = reglages.latex;
       marquer();
       montrerLaPalette();

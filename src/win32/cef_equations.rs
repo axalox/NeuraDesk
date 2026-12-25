@@ -9,6 +9,7 @@
 //! - `ready`, `close`
 //! - `copier-texte` — LaTeX ou MathML (route `equations/copie`)
 //! - `copier-image` — PNG (route `equations/image`)
+//! - `tracer/<numero>/<xmin>/<xmax>/<fonction>…` — points calculés par le moteur de la calculatrice, en RADIANS
 //! - `copier-svg` — image vectorielle (route `equations/svg`)
 //! - `enregistrer/<png|svg>` — le fichier (route `equations/export`)
 //! - `reglages` — `equations_reglages.json` (route `equations/reglages`, assaini ici)
@@ -23,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::calculatrice::{self, Angle};
 use crate::win32::{cef_data, clipboard, file_dialog};
 
 thread_local! {
@@ -110,6 +112,9 @@ fn assainir(brut: &Value) -> Value {
         "fond": texte("fond", 11, "transparent"),
         "taille": taille,
         "categorie": texte("categorie", 20, "Bases"),
+        // -1 : le fond du thème ; 0 à 11 : du blanc au noir (`courbes.js`).
+        "carreCourbe": brut.get("carreCourbe").and_then(Value::as_bool).unwrap_or(false),
+        "fondCourbe": brut.get("fondCourbe").and_then(Value::as_i64).filter(|n| (0..12).contains(n)).unwrap_or(-1),
     })
 }
 
@@ -181,6 +186,22 @@ fn copier_le_svg() {
     }
 }
 
+/// Les fonctions sont écrites par la page (`equations_fonction.js`). La réponse porte `numero` : la page ignore les
+/// tracés périmés. Radians et aucune définition : le réglage d'angle de la calculatrice ne change pas la courbe.
+fn tracer(numero: &str, xmin: &str, xmax: &str, fonctions: &[&str]) {
+    let (Ok(numero), Ok(a), Ok(b)) = (numero.parse::<u64>(), xmin.parse::<f64>(), xmax.parse::<f64>()) else { return };
+    if !(a.is_finite() && b.is_finite() && a < b) {
+        return;
+    }
+    let fonctions: Vec<String> = fonctions.iter().map(|f| f.to_string()).collect();
+    let courbes: Vec<_> = calculatrice::courbes_de(Angle::Radians, &Default::default(), a, b, &fonctions)
+        .iter()
+        .map(|k| json!({ "x": k.x, "y": k.y, "poles": k.poles, "erreur": k.erreur }))
+        .collect();
+    let reponse = json!({ "numero": numero, "courbes": courbes });
+    cef_popup::execute_js(&SLOT, &format!("window.equations && window.equations.trace({reponse})"));
+}
+
 /// `(extension, libellé du filtre)` — la page n'est jamais crue sur ce qu'on écrit.
 fn format_d_export(format: &str) -> Option<(&'static str, &'static str)> {
     match format {
@@ -215,6 +236,7 @@ pub fn dispatch_actions() {
         let parts: Vec<String> = reste.split('/').map(crate::win32::cef_app::percent_decode).collect();
         match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
             // La page vient de (re)charger : il faut lui repousser l'état.
+            ["capture-zone"] => crate::win32::cef_capture::demander_zone_sur_place(),
             ["ready"] => PAYLOAD.with(|c| *c.borrow_mut() = None),
             ["close"] => {
                 // La page a déposé sa dernière saisie juste avant.
@@ -224,6 +246,7 @@ pub fn dispatch_actions() {
             ["copier-texte"] => copier_le_texte(),
             ["copier-image"] => copier_l_image(),
             ["copier-svg"] => copier_le_svg(),
+            ["tracer", numero, xmin, xmax, fonctions @ ..] => tracer(numero, xmin, xmax, fonctions),
             ["enregistrer", format] => enregistrer(format),
             ["reglages"] => retenir_les_reglages(),
             ["journal", texte] => crate::diag!("[equations] page : {}", texte.chars().take(300).collect::<String>()),
@@ -333,5 +356,29 @@ mod tests {
             assert!(racine.join(fichier).is_file(), "{fichier} manque");
         }
         assert!(racine.join("equations/fonts/KaTeX_Main-Regular.woff2").is_file());
+    }
+
+    /// Les fonctions que la page écrit sont lues par le moteur comme elle les entend : mêmes cas que
+    /// `tools/equations_fonction_test.cjs`, évalués ici.
+    #[test]
+    fn le_fond_du_graphique_est_borne() {
+        for (lu, attendu) in [(json!(11), 11), (json!(12), -1), (json!(-7), -1), (json!("5"), -1), (Value::Null, -1)] {
+            assert_eq!(assainir(&json!({ "fondCourbe": lu }))["fondCourbe"], json!(attendu), "{lu}");
+        }
+    }
+
+    #[test]
+    fn le_moteur_lit_les_fonctions_de_la_page() {
+        use crate::win32::calcul_eval::echantillonner;
+        let cas: serde_json::Value = serde_json::from_str(include_str!("../../tools/equations_fonction_cas.json")).unwrap();
+        for c in cas.as_array().unwrap() {
+            let x = c["x"].as_f64().unwrap();
+            for (f, y) in c["courbes"].as_array().unwrap().iter().zip(c["y"].as_array().unwrap()) {
+                let f = f.as_str().unwrap();
+                let e = echantillonner(f, Angle::Radians, &Default::default(), x, x + 1.0, 2).unwrap_or_else(|e| panic!("{f} : {e}"));
+                let obtenu = e.y[0].unwrap_or_else(|| panic!("{f} : pas de valeur en {x}"));
+                assert!((obtenu - y.as_f64().unwrap()).abs() < 1e-8, "{f} en {x} : {obtenu} au lieu de {y}");
+            }
+        }
     }
 }
