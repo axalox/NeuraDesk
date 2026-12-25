@@ -318,7 +318,8 @@ pub fn convertir(relatif: &str, contenu: &str, f: Facteurs) -> Option<String> {
         "bar_thicknesses.txt" | "icon_gap.txt" | "icon_gap_barres.txt" | "icon_margin.txt" | "zone_cell_margin.txt"
         | "running_dot_size.txt" | "running_dot_offset.txt" | "separator_size.txt" | "desktop_dot_size.txt"
         | "topbar_text_size.txt" | "zone_label_font.txt" | "fondu_haut_gauche.txt" | "fondu_haut_droite.txt"
-        | "ombre_barre_haut.txt" | "preview_thumb_width.txt" | "desktop_preview_width.txt" | "menu_corner_radius.txt" => {
+        | "ombre_barre_haut.txt" | "preview_thumb_width.txt" | "desktop_preview_width.txt" | "menu_corner_radius.txt"
+        | "media_decalage.txt" => {
             champs(contenu, tout, |v| longueur(v, p))
         }
         // « nom,largeur,largeur… » : tout sauf le nom.
@@ -371,6 +372,7 @@ const CONVERTIS: &[&str] = &[
     "preview_thumb_width.txt",
     "desktop_preview_width.txt",
     "menu_corner_radius.txt",
+    "media_decalage.txt",
     "top_slots.txt",
     "ombre_cotes.txt",
     "ombre_couleur.txt",
@@ -678,6 +680,11 @@ pub fn au_lancement() {
     }
     let marque = dossier.join(A_ADAPTER);
     let resultat = match fs::read_to_string(&marque) {
+        // Seuls les fichiers reposés sont convertis : ce que la réinitialisation a
+        // gardé est déjà à la taille de cet écran.
+        Ok(sorte) if sorte.trim() == "reinitialisation" => {
+            adapter_dossier(&dossier, actuel, crate::win32::reinit_apparence::est_a_reinitialiser)
+        }
         Ok(sorte) if sorte.trim() == "apparence" => adapter_dossier(&dossier, actuel, crate::sauvegarde_config::est_apparence),
         Ok(_) => adapter_dossier(&dossier, actuel, |_| true),
         // Ni semis ni import : la référence n'est écrite que si elle manque.

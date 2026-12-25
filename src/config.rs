@@ -4170,6 +4170,15 @@ pub fn save_desktop_dot_size(size: f32) {
     write_config("desktop_dot_size.txt", size.to_string());
 }
 
+/// Décalage du bloc média vers la droite (voir `ui::topbar::media_group_left`).
+pub fn load_media_decalage() -> Option<f32> {
+    read_config_floats("media_decalage.txt")?.first().copied()
+}
+
+pub fn save_media_decalage(px: f32) {
+    write_config("media_decalage.txt", px.to_string());
+}
+
 /// Marge laissée DANS LA CASE d'une icône de zone, en pixels — DEMANDE
 /// EXPLICITE : « on pourrait essayer 8 pixels ou mieux que ce soit
 /// paramétrable ». `None` tant que rien n'a été enregistré : c'est

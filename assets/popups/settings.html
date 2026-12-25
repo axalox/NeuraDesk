@@ -5633,6 +5633,8 @@
         // plancher de lisibilité de leurs numéros (ui::desktop_labels).
         slider(box, { label: "Taille des pastilles de bureaux virtuels", min: 8, max: 108, value: state.desktopDotSize, valueLabel: (v) => v + "px", dataKey: "desktop-dot-size", onInput: (v) => go("desktop-dot-size", v) });
         box.appendChild(el("p", { class: "hint" }, ["100 % : la taille déduite de l'épaisseur de la barre. Agrandie, une icône ne dépasse jamais la barre. Le minimum des pastilles est un plancher de lisibilité."]));
+        slider(box, { label: "Décalage de l'applet multimédia vers la droite", min: 0, max: 600, value: state.mediaDecalage, valueLabel: (v) => v + "px", dataKey: "media-decalage", onInput: (v) => go("media-decalage", v) });
+        box.appendChild(el("p", { class: "hint" }, ["Déplace les boutons et le titre de la lecture en cours, sur tous les écrans."]));
         box.appendChild(el("div", { class: "small-label" }, ["Espacement"]));
         // Une barre à la fois — DEMANDE EXPLICITE (2026-10-18) : « que
         // l'écartement des icônes puisse être réglé individuellement pour chaque

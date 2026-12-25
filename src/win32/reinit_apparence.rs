@@ -48,14 +48,15 @@ const HORS_EXPORT: &[&str] = &[
     "survol_fond.txt",
     "survol_fond_taille.txt",
     "menu_corner_radius.txt",
-    "top_slots.txt",
     "tailles_menus.txt",
-    "secondary_screen_slot_widths.txt",
 ];
 
+/// La TAILLE des séparateurs est gardée (leur couleur, elle, revient à l'origine).
+const TAILLES_DES_SEPARATEURS: &[&str] = &["separator_size.txt", "secondary_screen_separator_sizes.txt"];
+
 /// `relatif` en `/`. Les sous-dossiers (palettes, textures…) sont des créations.
-fn est_a_reinitialiser(relatif: &str) -> bool {
-    if relatif.contains('/') || CREATIONS.contains(&relatif) || relatif == crate::config_initiale::REFERENCE {
+pub(crate) fn est_a_reinitialiser(relatif: &str) -> bool {
+    if relatif.contains('/') || CREATIONS.contains(&relatif) || TAILLES_DES_SEPARATEURS.contains(&relatif) || relatif == crate::config_initiale::REFERENCE {
         return false;
     }
     HORS_EXPORT.contains(&relatif) || relatif.ends_with("_menu_color.txt") || est_apparence(relatif)
@@ -98,7 +99,7 @@ fn semer_l_apparence(dossier: &Path, initiale: &Path, rangement: &Path) -> io::R
         fs::copy(dossier.join(reference), rangement.join(reference))?;
     }
     fs::copy(initiale.join(reference), dossier.join(reference))?;
-    fs::write(dossier.join(crate::config_initiale::A_ADAPTER), "apparence")
+    fs::write(dossier.join(crate::config_initiale::A_ADAPTER), "reinitialisation")
 }
 
 /// Sans marque, ne fait rien. La marque n'est retirée qu'une fois, réussite ou non.
@@ -196,6 +197,11 @@ mod tests {
             "notes.toml",
             "zones.toml",
             "icon_order.txt",
+            "top_slots.txt",
+            "media_decalage.txt",
+            "separator_size.txt",
+            "secondary_screen_separator_sizes.txt",
+            "secondary_screen_slot_widths.txt",
             "reference_ecran.txt",
         ];
         for relatif in actifs.iter().chain(&gardes) {
@@ -206,6 +212,7 @@ mod tests {
         let n = appliquer_en_attente(&dossier, None, "date").unwrap().unwrap();
 
         assert_eq!(n, actifs.len());
+        assert!(!est_apparence("media_decalage.txt"));
         for relatif in actifs {
             assert!(!vers_disque(&dossier, relatif).exists(), "{relatif} devait partir");
             assert!(dossier.join("avant-reinitialisation-date").join(relatif).is_file());
@@ -242,7 +249,7 @@ mod tests {
 
         assert_eq!(fs::read_to_string(dossier.join("color.txt")).unwrap(), "origine");
         assert!(!dossier.join("notes.toml").exists());
-        assert_eq!(fs::read_to_string(dossier.join(crate::config_initiale::A_ADAPTER)).unwrap(), "apparence");
+        assert_eq!(fs::read_to_string(dossier.join(crate::config_initiale::A_ADAPTER)).unwrap(), "reinitialisation");
         let _ = fs::remove_dir_all(dossier);
         let _ = fs::remove_dir_all(initiale);
     }

@@ -1399,7 +1399,24 @@ pub const MEDIA_PAUSE_GLYPH: &str = "\u{E769}";
 /// « je n'y arrive toujours pas », et le journal de diagnostic a montré une cible
 /// 220 px trop à gauche, c'est-à-dire au milieu des pastilles.
 pub fn media_group_left(left_offset: f32) -> f32 {
-    MEDIA_GROUP_MARGIN_LEFT + left_offset
+    MEDIA_GROUP_MARGIN_LEFT + left_offset + media_decalage()
+}
+
+/// Bornes du décalage réglable du bloc média vers la droite, en pixels.
+pub const MEDIA_DECALAGE_MAX: f32 = 600.0;
+
+thread_local! {
+    /// Le même pour tous les écrans. Lu et écrit par le seul fil principal.
+    static MEDIA_DECALAGE: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+pub fn media_decalage() -> f32 {
+    MEDIA_DECALAGE.with(std::cell::Cell::get)
+}
+
+pub fn poser_media_decalage(px: f32) {
+    let px = if px.is_finite() { px.clamp(0.0, MEDIA_DECALAGE_MAX) } else { 0.0 };
+    MEDIA_DECALAGE.with(|d| d.set(px));
 }
 
 fn media_button_rect(layout: &DockLayout, index: usize, left_offset: f32) -> [f32; 4] {
@@ -1477,6 +1494,19 @@ pub fn media_title_instance(layout: &DockLayout, text_w: f32, text_h: f32, color
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn le_decalage_du_bloc_media_est_borne_et_s_ajoute_a_l_ancre() {
+        let sans = super::media_group_left(100.0);
+        super::poser_media_decalage(50.0);
+        assert_eq!(super::media_group_left(100.0), sans + 50.0);
+        super::poser_media_decalage(-30.0);
+        assert_eq!(super::media_group_left(100.0), sans);
+        super::poser_media_decalage(10_000.0);
+        assert_eq!(super::media_group_left(100.0), sans + super::MEDIA_DECALAGE_MAX);
+        super::poser_media_decalage(f32::NAN);
+        assert_eq!(super::media_group_left(100.0), sans);
+    }
+
     use super::*;
 
     /// Disposition de référence — mêmes valeurs que `ui::dock::geometry_layout` :

@@ -4494,6 +4494,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // réglages — DEMANDE EXPLICITE. `DEFAULT_DESKTOP_DOT_SIZE` par défaut,
     // comme avant que ce choix n'existe.
     dock.set_desktop_dot_size(config::load_desktop_dot_size().unwrap_or(topbar::DEFAULT_DESKTOP_DOT_SIZE));
+    topbar::poser_media_decalage(config::load_media_decalage().unwrap_or(0.0));
     // Taille de police des textes de la barre du haut de la barre PRIMAIRE (voir
     // `ui::dock::Dock::topbar_text_size`), réglable dans le panneau de réglages
     // — DEMANDE EXPLICITE (2026-09-23), avec le choix entre réglage automatique

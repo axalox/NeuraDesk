@@ -2352,6 +2352,13 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     config::save_icon_gaps_barres(&gaps);
                 }
             }
+            // "settings/media-decalage/<px>" — voir `ui::topbar::media_group_left`.
+            ["media-decalage", px] => {
+                if let Ok(px) = px.parse::<f32>() {
+                    crate::ui::topbar::poser_media_decalage(px);
+                    config::save_media_decalage(crate::ui::topbar::media_decalage());
+                }
+            }
             // "settings/desktop-dot-size/<px>" — taille des pastilles de
             // bureaux virtuels de la barre PRIMAIRE (voir `ui::dock::Dock::
             // desktop_dot_size`), DEMANDE EXPLICITE. Même principe que
@@ -6171,6 +6178,7 @@ fn push_state(refs: &mut SettingsRefs) {
             json!(menu::MENU_COLOR_KEYS.iter().filter(|k| menu::menu_color(k).is_some()).map(|k| k.to_string()).collect::<Vec<_>>()),
         );
         objet.insert("iconGapsBarres".into(), json!([0, 1, 2, 3].map(|b| refs.dock.icon_gap_barre(b).round() as i32)));
+        objet.insert("mediaDecalage".into(), json!(crate::ui::topbar::media_decalage().round() as i32));
         objet.insert("leftIconScale".into(), json!((crate::ui::dock::left_icon_scale() * 100.0).round() as i32));
         // Le BAS a sa propre borne haute, le triple (voir `MAX_BOTTOM_ICON_SCALE`).
         objet.insert(
