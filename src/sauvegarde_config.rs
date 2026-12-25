@@ -215,7 +215,7 @@ fn est_une_copie_de_securite(nom: &str) -> bool {
 }
 
 /// Les chemins relatifs de `dossier` que `garde` retient, triés.
-fn lister(dossier: &Path, garde: fn(&str) -> bool) -> io::Result<Vec<String>> {
+pub(crate) fn lister(dossier: &Path, garde: fn(&str) -> bool) -> io::Result<Vec<String>> {
     let mut chemins = Vec::new();
     for entree in fs::read_dir(dossier)? {
         let entree = entree?;
@@ -237,7 +237,7 @@ fn lister(dossier: &Path, garde: fn(&str) -> bool) -> io::Result<Vec<String>> {
     Ok(chemins)
 }
 
-fn vers_disque(dossier: &Path, relatif: &str) -> PathBuf {
+pub(crate) fn vers_disque(dossier: &Path, relatif: &str) -> PathBuf {
     relatif.split('/').fold(dossier.to_path_buf(), |chemin, morceau| chemin.join(morceau))
 }
 
@@ -434,6 +434,7 @@ pub fn maintenant(pour_un_nom: bool) -> String {
 /// lancer le remplaçant (voir la doc de module).
 pub fn appliquer_si_confirme() {
     let Some(dossier) = crate::config::config_dir() else { return };
+    crate::win32::reinit_apparence::appliquer_si_confirme(&dossier);
     match appliquer_import_en_attente(&dossier, &maintenant(true)) {
         None => {}
         Some(Ok(n)) => crate::diag!("[sauvegarde] import appliqué : {n} fichier(s), l'ancienne configuration est rangée"),

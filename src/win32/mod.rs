@@ -148,6 +148,7 @@ pub mod batterie_lecteur;
 pub mod batterie_reglages;
 /// Alt + Espace ouvre la recherche (raccourci global).
 pub mod raccourci_reglages;
+pub mod reinit_apparence;
 pub mod raccourci_recherche;
 /// La recherche unique : calcul, applis, réglages et commandes au-dessus des fichiers.
 pub mod recherche_contenu;

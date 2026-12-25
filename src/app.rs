@@ -8130,7 +8130,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 Some("cef-test") => {
-                    let (bw, bh) = (660, crate::win32::cef_popup::button_list_height(11, 2, 1));
+                    let (bw, bh) = (660, crate::win32::cef_popup::button_list_height(12, 2, 1));
                     let s = menu_scale_qui_tient(bw, bh, echelle_debug, room);
                     crate::win32::cef_test_window::toggle(menu_rect((100, 100), bw, bh, s, room), &gfx, s)
                 }
@@ -9731,7 +9731,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 // sert DEUX fois — à l'échelle effective et au
                                 // rectangle (voir `menu_scale_qui_tient`).
                                 let room = menu_room(origin, active_layout, screen);
-                                let base_h = crate::win32::cef_popup::button_list_height(11, 2, 1);
+                                let base_h = crate::win32::cef_popup::button_list_height(12, 2, 1);
                                 let s = menu_scale_qui_tient(660, base_h, content_scale, room);
                                 crate::win32::cef_test_window::toggle(
                                     menu_rect(anchor, 660, base_h, s, room),
@@ -22806,6 +22806,11 @@ fn dispatch_power_or_quit_action(action: &str, hwnd: windows::Win32::Foundation:
             crate::win32::cef_context::hide_if_visible();
             crate::win32::cef_test_window::hide_if_visible();
             crate::win32::raccourci_reglages::demander();
+        }
+        "app/apparence" => {
+            crate::win32::cef_context::hide_if_visible();
+            crate::win32::cef_test_window::hide_if_visible();
+            crate::win32::reinit_apparence::demander();
         }
         "app/reload" => {
             // Voir `RELOAD_REQUESTED`/`reload_was_requested` : PAS de

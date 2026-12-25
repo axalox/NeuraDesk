@@ -991,6 +991,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
         let parts: Vec<&str> = rest.split('/').collect();
         match parts.as_slice() {
             ["close"] => cef_popup::fermer_par_geste(&SLOT),
+            ["apparence-retablir"] => crate::win32::reinit_apparence::demander(),
             // ---- SAUVEGARDE DE LA CONFIGURATION (voir `sauvegarde_config`) ----
             ["config-exporter"] => exporter_la_configuration(crate::sauvegarde_config::Sorte::Complete),
             ["config-exporter-apparence"] => exporter_la_configuration(crate::sauvegarde_config::Sorte::Apparence),
