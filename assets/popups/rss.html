@@ -104,6 +104,8 @@
   #actions input { width: 110px; }
   .puce { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 10px; background: rgba(var(--popup-accent-rgb), .3); font-size: 11px; }
   .puce b { cursor: pointer; font-weight: 400; opacity: .8; }
+  /* Un résumé long défile dans SA boîte : sans borne, il dépassait de la colonne sans barre. */
+  #synthese, #digest { flex: 0 1 auto; min-height: 0; max-height: 65%; overflow-y: auto; overscroll-behavior: contain; }
   #cadre { flex: 1 1 0; min-height: 0; width: 100%; border: 0; background: transparent; }
   #accueil { flex: 1; display: flex; align-items: center; justify-content: center; opacity: .55; text-align: center; padding: 20px; }
 
