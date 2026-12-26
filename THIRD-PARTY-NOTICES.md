@@ -323,10 +323,10 @@ Livrés dans `assets/popups/equations/`, avec leurs licences.
   Ses polices `KaTeX_*.woff2` viennent de KaTeX (MIT).
 - **MathJax** 3.2.2 (`tex-svg-full.js`), image des équations — Apache-2.0. <https://github.com/mathjax/MathJax>.
 
-### Smooth (codes de connexion, ajout rapide, alimentation, aperçus, désinstallation)
+### Smooth (codes de connexion, ajout rapide, alimentation, aperçus, désinstallation, limites IA)
 
 `src/win32/codes_connexion.rs`, `saisie_rapide.rs`, `alim_ecran.rs`,
-`glisser_apercu.rs` et `desinstaller.rs` sont **adaptés** de **Smooth**,
+`glisser_apercu.rs`, `limites_ia.rs` et `desinstaller.rs` sont **adaptés** de **Smooth**,
 <https://github.com/fursonek/smooth>, licence **GPL-3.0** ; réécrits pour
 NeuraDesk. L'idée du temps d'écran (`temps_ecran.rs`), le relais de la zone de
 notification (`tray_flux.rs`) et l'inscription des barres depuis un autre

@@ -579,6 +579,26 @@
     const image = document.createElement("img");
     image.id = "apercu";
     image.alt = "";
+    // Tirer l'aperçu hors de la fenêtre dépose la capture comme un fichier.
+    image.draggable = false;
+    image.title = "Faire glisser vers un courriel ou une conversation";
+    image.style.cursor = "grab";
+    image.onmousedown = function (e) {
+      if (e.button !== 0) return;
+      const x = e.clientX, y = e.clientY;
+      const bouger = function (m) {
+        if (Math.abs(m.clientX - x) < 6 && Math.abs(m.clientY - y) < 6) return;
+        fin();
+        go("glisser");
+      };
+      const fin = function () {
+        window.removeEventListener("mousemove", bouger);
+        window.removeEventListener("mouseup", fin);
+      };
+      window.addEventListener("mousemove", bouger);
+      window.addEventListener("mouseup", fin);
+      e.preventDefault();
+    };
     cadre.appendChild(image);
     apercu.appendChild(cadre);
     apercu.appendChild(el("p", "note", r.largeur + " × " + r.hauteur));

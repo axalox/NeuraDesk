@@ -46,6 +46,8 @@ pub mod codes_connexion;
 pub mod saisie_rapide;
 pub mod alim_ecran;
 pub mod glisser_apercu;
+pub mod glisser_fichier;
+pub mod limites_ia;
 pub mod temps_ecran;
 pub mod desinstaller;
 pub mod demande_droits;

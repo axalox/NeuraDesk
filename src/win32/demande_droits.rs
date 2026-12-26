@@ -13,11 +13,11 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use windows::core::{w, BOOL};
+use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsWindow, MessageBoxW, SetForegroundWindow, IDOK, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
+    FindWindowW, GetClassNameW, IsWindow, MessageBoxW, SetForegroundWindow, IDOK, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
     MB_TOPMOST,
 };
 
@@ -67,8 +67,29 @@ thread_local! {
     static SONDE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
+const CLASSE: PCWSTR = w!("$$$Secure UAP Dummy Window Class For Interim Dialog");
+
 fn attente() -> Option<HWND> {
-    unsafe { FindWindowW(w!("$$$Secure UAP Dummy Window Class For Interim Dialog"), None) }.ok()
+    unsafe { FindWindowW(CLASSE, None) }.ok()
+}
+
+fn classe_d_attente(classe: &[u16]) -> bool {
+    classe == unsafe { CLASSE.as_wide() }
+}
+
+/// Cette fenêtre est-elle une demande en attente ? La barre la montre
+/// (`app_identity`) et un clic la fait venir (`appicon::focus_window`).
+pub fn est_la_fenetre(hwnd: HWND) -> bool {
+    let mut tampon = [0u16; 80];
+    let n = unsafe { GetClassNameW(hwnd, &mut tampon) };
+    classe_d_attente(&tampon[..n.max(0) as usize])
+}
+
+/// L'identité affichée : `consent.exe` tourne en système, son processus ne se
+/// laisse pas lire.
+pub fn executable() -> (String, String) {
+    let racine = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    ("consent.exe".into(), format!(r"{racine}\System32\consent.exe"))
 }
 
 /// Faux quand l'écran d'approbation (le « bureau sécurisé ») est ouvert.
@@ -82,7 +103,7 @@ fn bureau_ordinaire() -> bool {
     }
 }
 
-fn montrer(fenetre: HWND) {
+pub fn montrer(fenetre: HWND) {
     let pris = unsafe { SetForegroundWindow(fenetre) }.as_bool();
     if !pris {
         unsafe { SwitchToThisWindow(fenetre, true.into()) };
@@ -146,6 +167,14 @@ mod tests {
         assert_eq!(decider(s, Some(1), true, t + DELAI * 9).1, Geste::Rien, "une seule boîte");
         assert_eq!(decider(s, Some(2), true, t + DELAI * 9).1, Geste::Montrer, "une autre demande");
         assert_eq!(decider(s, None, true, t).0, None);
+    }
+
+    #[test]
+    fn la_classe_d_attente_est_reconnue_en_entier() {
+        let entiere: Vec<u16> = "$$$Secure UAP Dummy Window Class For Interim Dialog".encode_utf16().collect();
+        assert!(classe_d_attente(&entiere));
+        assert!(!classe_d_attente(&entiere[..10]));
+        assert!(!classe_d_attente(&[]));
     }
 
     #[test]

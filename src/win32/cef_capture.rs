@@ -775,6 +775,7 @@ pub fn dispatch_actions() {
                 }
             }
             "enregistrer" => enregistrer_le_resultat(),
+            "glisser" => glisser_le_resultat(),
             // L'aperçu, à la demande de la page — voir `etat_json` (hors du JSON).
             "apercu" => {
                 if let Some(uri) = avec_image(|i| i.apercu.clone()).filter(|u| !u.is_empty()) {
@@ -856,6 +857,22 @@ fn capturer() {
             poser_l_erreur(None);
             prendre_la_photo(nom);
         }
+    }
+}
+
+/// L'aperçu tiré hors de la fenêtre : la capture part comme un fichier.
+fn glisser_le_resultat() {
+    let Some(png) = avec_image(|i| i.png.clone()) else { return };
+    if let Err(erreur) = crate::win32::glisser_fichier::glisser(&png, &nom_de_capture()) {
+        crate::diag!("[capture-applet] glisser impossible : {erreur}");
+        poser_le_statut("Impossible de glisser la capture");
+    }
+    // La boucle du glisser a gardé le relâchement : le rendre à la page, qui
+    // croirait sinon le bouton encore enfoncé.
+    if let Some(hwnd) = cef_popup::hwnd(&SLOT) {
+        let dehors = windows::Win32::Foundation::LPARAM(-1);
+        let message = windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(hwnd), message, Default::default(), dehors) };
     }
 }
 
@@ -1190,8 +1207,8 @@ mod tests {
     /// son bras, et chaque bras est appelé par la page.
     #[test]
     fn les_verbes_de_la_page_sont_exactement_ceux_du_dispatch() {
-        const VERBES: [&str; 13] = [
-            "deplacer", "fermer", "epingler", "choisir", "actualiser", "capturer", "copier", "enregistrer", "apercu",
+        const VERBES: [&str; 14] = [
+            "deplacer", "fermer", "epingler", "choisir", "actualiser", "capturer", "copier", "enregistrer", "apercu", "glisser",
             "annoter", "texte", "epingler-capture", "ready",
         ];
         let mut vus: Vec<String> = Vec::new();

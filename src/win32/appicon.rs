@@ -307,6 +307,11 @@ pub fn open_as_admin(target: &str) {
 /// a rien à choisir, seulement à activer. C'est le geste du clic sur une
 /// vignette d'aperçu (voir `win32::window_previews`).
 pub fn focus_window(hwnd: HWND) {
+    // Une demande de droits en attente : la faire venir, sans la « restaurer ».
+    if crate::win32::demande_droits::est_la_fenetre(hwnd) {
+        crate::win32::demande_droits::montrer(hwnd);
+        return;
+    }
     unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);

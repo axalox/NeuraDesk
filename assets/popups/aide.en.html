@@ -332,6 +332,9 @@
     <li><b>Move a window by its preview</b> — drag the preview out of the panel and drop it: the window goes there, on this screen or another.</li>
     <li><b>Screen time</b> — Settings, off by default: time spent in each program, today and over seven days. Nothing leaves the computer.</li>
     <li><b>Permission requests</b> — when a program asks for administrator rights from the background, NeuraDesk shows the request at once; if Windows refuses, a box offers to do it. Settings ▸ Permission requests.</li>
+      <li><b>AI plan limits</b> — a setting shows in the bar of your choice (top by default; at the bottom, left of the battery) how much of your Claude Code and Codex limits is used (5 hours · 7 days). For Claude Code, NeuraDesk becomes its status line and still runs yours; untick to restore it.</li>
+      <li><b>Drag a screenshot</b> — drag the capture preview into an e-mail or a chat: it arrives as a PNG file.</li>
+      <li><b>Pending request</b> — it also shows in the bar; click it to bring it up.</li>
     <li><b>Uninstall</b> — right-click a program in the Dash ▸ Uninstall. After confirmation its own uninstaller opens; if it cannot be identified for certain, you are offered the Windows list.</li>
   </ul>
 
@@ -579,6 +582,101 @@ Win+D</pre></li>
         <p><b>Sync.</b> In ⚙ Settings ▸ Subscription sync, your subscription list (addresses, names, folders) is shared with the notes server and your other computers. Articles, “read” and favorites stay on each computer; the most recent change wins, and an empty list received erases nothing.</p>
         <p><b>Reading on the phone.</b> In ⚙ Settings ▸ Reading on the phone, turn on sending articles: this computer publishes the recent articles to the server (30 per subscription, 600 at most: title, date, author, link and 1,500 characters of plain text, no images) and the server's web page shows a “Flux” tab (subscriptions by folder, list, plain-text reading, link to the original). “Read” and favorites sync both ways. The phone fetches no feeds: new articles only arrive while NeuraDesk is running on this computer. AI summaries and full text stay on the computer.</p>
     <div class="note">Article content comes from the sites: it is cleaned (no script) and shown in an isolated frame. Feeds are not fetched conditionally: each refresh re-reads the whole feed.</div>
+
+    <h2 id="widgets-scriptes">Writing a scripted widget</h2>
+    <p>A widget is a small text file ending in <code>.rhai</code>, placed in <code>%APPDATA%\NeuraDesk\mods</code>. Its <code>widget()</code> function returns the text shown in a bar. The language is Rhai (rhai.rs).</p>
+    <ul>
+      <li>In Settings → Widgets → “Scripted widgets”: add an example or open the folder, then tick the widgets to show and pick each one's bar. An unticked widget no longer runs.</li>
+      <li>Save the file: it is read again within seconds, no restart needed.</li>
+      <li>A name starting with <code>_</code> disables the file. Six files at most.</li>
+      <li><code>⚠ name</code> in the bar means an error; its text is shown in Settings.</li>
+    </ul>
+    <h3>The header</h3>
+    <p><code>// key: value</code> comments at the top of the file.</p>
+    <ul>
+      <li><code>nom</code> or <code>name</code>: the widget's name.</li>
+      <li><code>intervalle</code> or <code>interval</code>: seconds between updates (default 5, 1 to 3600; at least 15 with the network).</li>
+      <li><code>barre</code> or <code>bar</code>: <code>top</code> (default), <code>bottom</code>, <code>left</code> or <code>right</code>. The choice made in Settings wins.</li>
+      <li><code>permissions</code>: <code>system</code>, <code>net:example.host</code>.</li>
+    </ul>
+    <h3>Functions</h3>
+    <ul>
+      <li><code>heure()</code> returns “14:05”, <code>date()</code> returns “2026-12-26”.</li>
+      <li><code>cpu()</code>, <code>ram()</code>, <code>batterie()</code> (percent, -1 without a battery) need <code>system</code>.</li>
+      <li><code>fetch(url)</code> reads an https page on a declared host: once per update, no redirects, 256 KB at most.</li>
+      <li><code>parse_json(text)</code> turns a JSON object into values.</li>
+    </ul>
+    <p>The text is limited to 40 characters on one line; an empty text hides the widget. A script cannot start a program, read or write a file, and it is stopped if it computes too long. Nothing is kept from one run to the next.</p>
+    <h3>Example: PC load</h3>
+    <pre><code>// nom: Charge
+// intervalle: 5
+// permissions: systeme
+// barre: haut
+//
+// Le plus simple : la fonction widget() rend le texte à afficher.
+fn widget() {
+    `CPU ${cpu()} % · RAM ${ram()} %`
+}
+</code></pre>
+    <h3>Example: battery with a warning</h3>
+    <pre><code>// nom: Batterie
+// intervalle: 30
+// permissions: systeme
+// barre: droite
+//
+// Une condition : rien n'est affiché sur un PC sans batterie (texte vide),
+// et une alerte passe devant sous 20 %.
+fn widget() {
+    let niveau = batterie();
+    if niveau &lt; 0 {
+        ""
+    } else if niveau &lt; 20 {
+        `⚠ Batterie ${niveau} %`
+    } else {
+        `Batterie ${niveau} %`
+    }
+}
+</code></pre>
+    <h3>Example: days until a date</h3>
+    <pre><code>// nom: Échéance
+// intervalle: 600
+// barre: bas
+//
+// Un calcul, sans aucune permission : les jours qui restent avant une date.
+// Changez le titre et la date ci-dessous.
+fn jours_depuis_zero(a, m, j) {
+    if m &lt; 3 { a -= 1; m += 12; }
+    365 * a + a / 4 - a / 100 + a / 400 + (153 * (m - 3) + 2) / 5 + j
+}
+
+fn widget() {
+    let titre = "Noël";
+    let cible = jours_depuis_zero(2027, 12, 25);
+    let d = date();
+    let ici = jours_depuis_zero(
+        d.sub_string(0, 4).parse_int(),
+        d.sub_string(5, 2).parse_int(),
+        d.sub_string(8, 2).parse_int());
+    let reste = cible - ici;
+    if reste &gt; 0 { `${titre} · J-${reste}` } else if reste == 0 { `${titre} · aujourd'hui` } else { "" }
+}
+</code></pre>
+    <h3>Example: a city's temperature</h3>
+    <pre><code>// nom: Température
+// intervalle: 900
+// permissions: net:api.open-meteo.com
+// barre: gauche
+//
+// Le réseau : l'hôte doit être déclaré ci-dessus, en https, sans redirection.
+// Open-Meteo ne demande pas de clé. Changez la ville et ses coordonnées.
+fn widget() {
+    let ville = "Paris";
+    let adresse = "https://api.open-meteo.com/v1/forecast?latitude=48.85&amp;longitude=2.35&amp;current=temperature_2m";
+    let reponse = parse_json(fetch(adresse));
+    let degres = reponse.current.temperature_2m;
+    `${ville} · ${degres} °C`
+}
+</code></pre>
 
     <h2>Gestures</h2>
     <ul>

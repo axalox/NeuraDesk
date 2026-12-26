@@ -640,6 +640,8 @@
     gap: 8px;
     flex-wrap: wrap;
   }
+  /* Détachés des boutons de barre du dernier widget. */
+  .widgets-actions { margin-top: 18px; }
   .size-choices button {
     all: unset;
     cursor: pointer;
@@ -1319,7 +1321,7 @@
       [/notification|rappel|\bsons?\b|sonore|audio|voix/, "notifications"],
       // Widgets : l'horloge et les indicateurs de la barre du haut.
       // AVANT « fenêtres » pour que « Horloge plein écran » reste un widget.
-      [/horloge|heure|calendrier|monde|fuseau|meteo|reseau|debit|num et| maj\b/, "widgets"],
+      [/horloge|heure|calendrier|monde|fuseau|meteo|reseau|debit|num et| maj\b|widget|abonnement/, "widgets"],
       // Les PASTILLES de bureaux virtuels : leur TAILLE est un réglage de barre.
       // AVANT « fenêtres », dont la règle « bureaux virtuels » les attraperait.
       [/pastille/, "barres"],
@@ -1332,7 +1334,7 @@
       // virtuels, et la sphère des FENÊTRES ouvertes.
       [/apercu|ouverture|fondu|plein ecran|bureaux virtuels|sphere/, "fenetres"],
       // Système : modules, performances, affichage/DPI, sauvegarde.
-      [/module|fonctionnalite|performance|dpi|sauvegarde|configuration|affichage|^langue/, "systeme"],
+      [/module|fonctionnalite|performance|dpi|sauvegarde|configuration|affichage|^langue|autorisation|temps d.ecran|batterie|remappage/, "systeme"],
       // Barres et dock : tout ce qui touche les barres, les icônes, les zones,
       // les dossiers, la visibilité et les verrous. « icone » n'y figure PAS :
       // « Jeu d'icônes » est une apparence, et les catégories d'icônes des
@@ -1398,6 +1400,7 @@
       widgets: [
         "Horloge plein écran", "Calendrier", "Météo du calendrier",
         "Horloges du monde", "Débit réseau", "Verr. num et Verr. maj",
+        "Widgets scriptés", "Limites d'abonnement IA",
       ],
       notifications: [
         "Notifications de Windows", "Zone de notification", "Sons des rappels",
@@ -1409,6 +1412,7 @@
       ],
       systeme: [
         "Langue", "Modules et applets", "Remappage de touches", "Batterie des périphériques", "Performances", "Affichage et DPI",
+        "Temps d'écran", "Demandes d'autorisation",
         "Configuration du serveur", "Sauvegarde de la configuration",
       ],
     };
@@ -3580,6 +3584,8 @@
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
         droits: state.demandeDroits,
+        limites: [state.limitesIa, state.limitesIaErreur, state.limitesIaBarre],
+        widgets: [state.widgets, state.widgetsErreur],
         codes: state.codesDeConnexion,
         // La case, et la présence de mesures — pas les durées, qui avancent sans cesse.
         temps: state.tempsEcran ? [state.tempsEcran.actif, !!state.tempsEcran.semaine.total] : "",
@@ -6862,8 +6868,26 @@
       });
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Widgets scriptés"]));
-        checkboxRow(box, state.widgetsScripts, "Afficher dans la barre du haut les widgets des scripts du dossier mods", (checked) => go("widgets-scripts", checked ? "1" : "0"));
-        box.appendChild(el("p", { class: "hint" }, ["Chaque fichier .rhai du dossier « mods » de la configuration (%APPDATA%\\NeuraDesk\\mods) écrit le texte d'un widget, à gauche de Verr. num. Un exemple, _exemple.rhai, y est déposé : retirez le « _ » pour l'activer. Un script ne peut ni lancer de programme ni lire de fichier ; le réseau lui est fermé sauf pour les hôtes qu'il déclare."]));
+        checkboxRow(box, state.widgetsScripts, "Afficher les widgets des scripts du dossier mods", (checked) => go("widgets-scripts", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Chaque fichier .rhai du dossier « mods » écrit le texte d'un widget. Cochez ceux à afficher et choisissez leur barre ci-dessous ; dans les barres de gauche et de droite, le texte s'empile en bas de la colonne. Six fichiers au plus, sur l'écran principal."]));
+        const widgets = state.widgets || { liste: [], exemples: [] };
+        widgets.liste.forEach((w) => {
+          checkboxRow(box, w.actif, w.nom + " (" + w.fichier + ")", (checked) => go("widget-actif", w.fichier, checked ? "1" : "0"));
+          box.appendChild(el("div", { class: "size-choices" }, [["haut", "Haut"], ["bas", "Bas"], ["gauche", "Gauche"], ["droite", "Droite"]].map(([cle, nom]) =>
+            el("button", { class: w.barre === cle ? "selected" : "", onclick: () => go("widget-barre", w.fichier, cle) }, [nom]))));
+          if (w.erreur) box.appendChild(el("p", { class: "hint" }, [w.erreur]));
+        });
+        const manquants = widgets.exemples.filter((x) => !x.present);
+        if (manquants.length) {
+          box.appendChild(el("div", { class: "label" }, ["Ajouter un exemple"]));
+          box.appendChild(el("div", { class: "size-choices" }, manquants.map((x) => el("button", { onclick: () => go("widget-exemple", x.fichier) }, [x.nom]))));
+        }
+        box.appendChild(el("div", { class: "size-choices widgets-actions" }, [
+          el("button", { onclick: () => go("widgets-dossier") }, ["Ouvrir le dossier"]),
+          el("button", { onclick: () => go("ouvrir-aide", "widgets-scriptes") }, ["Comment écrire un widget"]),
+          el("button", { onclick: () => go("widgets-doc") }, ["Documentation officielle de Rhai (en anglais)"]),
+        ]));
+        if (state.widgetsErreur) box.appendChild(el("p", { class: "hint" }, [state.widgetsErreur]));
       });
 
       section(scroll, (box) => {
@@ -6937,6 +6961,15 @@
         box.appendChild(el("p", { class: "hint" }, ["L'heure de ces villes s'affiche sous le calendrier, dans le menu qui s'ouvre au clic sur l'horloge, avec l'écart avec l'heure d'ici. Les changements d'heure de chaque pays sont suivis. " + (state.horlogesMondeMax || 8) + " horloges au plus."]));
       });
 
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Limites d'abonnement IA"]));
+        checkboxRow(box, state.limitesIa === true, "Afficher les limites de Claude Code et de Codex dans la barre", (checked) => go("limites-ia", checked ? "1" : "0"));
+        if (state.limitesIaErreur) box.appendChild(el("p", { class: "hint" }, [state.limitesIaErreur]));
+        box.appendChild(el("div", { class: "label" }, ["Barre"]));
+        box.appendChild(el("div", { class: "size-choices" }, [["haut", "Haut"], ["bas", "Bas"], ["gauche", "Gauche"], ["droite", "Droite"]].map(([cle, nom]) =>
+          el("button", { class: (state.limitesIaBarre || "haut") === cle ? "selected" : "", onclick: () => go("widget-barre", "limites_ia", cle) }, [nom]))));
+        box.appendChild(el("p", { class: "hint" }, ["La première valeur est la fenêtre de 5 heures, la seconde celle de 7 jours. Pour Claude Code, cocher la case inscrit NeuraDesk comme ligne d'état dans ses réglages : la vôtre continue de s'afficher, et décocher la rend. Les valeurs arrivent à la réponse suivante de Claude Code."]));
+      });
       section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Demandes d'autorisation"]));
         checkboxRow(box, state.demandeDroits !== false, "Afficher tout de suite les demandes de droits d'administrateur", (checked) => go("demande-droits", checked ? "1" : "0"));

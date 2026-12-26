@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible,
-    MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT, SM_CYSCREEN,
+    MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT, QS_INPUT, SM_CYSCREEN,
 };
 
 use crate::config;
@@ -3911,7 +3911,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Le débit réseau (voir `ui::debit`, `win32::debit_reseau`).
     let mut debit_textes = crate::ui::debit::Textes::new();
     // Les widgets scriptés (voir `ui::widgets_scripts`, `win32::widgets_scripts`) — barre PRIMAIRE seulement.
-    let mut widgets_scripts_textes = crate::ui::widgets_scripts::Textes::new();
+    let mut widgets_scripts_textes = crate::ui::widgets_scripts::Textes::new(crate::win32::widgets_scripts::Barre::Haut);
+    let mut widgets_bas_textes = crate::ui::widgets_scripts::Textes::new(crate::win32::widgets_scripts::Barre::Bas);
+    let mut widgets_gauche_textes = crate::ui::widgets_scripts::Textes::new(crate::win32::widgets_scripts::Barre::Gauche);
+    let mut widgets_droite_textes = crate::ui::widgets_scripts::Textes::new(crate::win32::widgets_scripts::Barre::Droite);
     // Micro et caméra en cours d'utilisation (voir `ui::capteurs`,
     // `win32::capteurs_medias`) — les deux glyphes de la barre PRIMAIRE ; chaque
     // barre secondaire a les siens (`DockInstance`).
@@ -7456,6 +7459,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     crate::win32::temps_ecran::demarrer();
     // Une première lecture : le menu d'alimentation en tire sa hauteur.
     crate::win32::alim_ecran::relire();
+    crate::win32::limites_ia::relire();
     crate::win32::super_heros::demarrer();
     // Les grimpeurs de l'inactivité (voir `win32::grimpeurs`).
     crate::win32::grimpeurs::demarrer();
@@ -17958,6 +17962,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // La batterie, à droite de la barre du bas : relue AVANT de pousser les lots (les
             // quads empruntent les textures), et la réserve de place posée pour l'image suivante.
             batterie_bas_textes.sync(&gfx.device, &layout, features.batterie)?;
+            // Les widgets scriptés des trois autres barres ; leur place est réservée pour l'image suivante.
+            widgets_bas_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
+            let (widgets_bas, largeur_bas) = widgets_bas_textes.instances_bas(&layout, crate::ui::dock::reserve_batterie_du_bas(), effective_topbar_text_color);
+            crate::ui::dock::set_reserve_widgets_du_bas(largeur_bas);
+            widgets_gauche_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
+            let (widgets_gauche, hauteur_gauche) = widgets_gauche_textes.instances_cote(&layout, effective_topbar_text_color);
+            widgets_droite_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
+            let (widgets_droite, hauteur_droite) = widgets_droite_textes.instances_cote(&layout, effective_topbar_text_color);
+            dock.set_reserve_colonnes([hauteur_gauche, hauteur_droite], layout.total_height);
             let batterie_bas_lots = batterie_bas_textes.instances(&layout, effective_topbar_text_color);
             let capteurs_render_instances = clock_texture
                 .as_ref()
@@ -18039,9 +18052,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let verrous_instances = verrous_textes.instances(ancre_verrous, &layout, effective_topbar_text_color);
             // ⭐ LES WIDGETS SCRIPTÉS : à gauche de Verr. num / maj (ou de ce qui s'affiche le plus à gauche).
             widgets_scripts_textes.sync(&gfx.device, &layout, dock.topbar_text_size())?;
+            // Faute de place, les suivants passent à GAUCHE de l'horloge : entre le contenu du bord gauche
+            // (titre du média compris) et les indicateurs (caméra, micro, note, rangée du milieu).
+            let widgets_a_gauche = clock_texture.as_ref().map(|(_, w, h)| {
+                let droite = topbar::capteur_rect(&layout, *w, *h, topbar::CAPTEURS - 1)[0];
+                let droite = dock.bord_gauche_du_milieu(&layout).map_or(droite, |x| x.min(droite));
+                let decalage = media_left_offset(dock.slot_widths(), top_left_offset);
+                let limite = match &media_title_texture {
+                    Some((_, tw, th)) if features.media => {
+                        let [x, _, largeur, _] = topbar::media_title_rect(&layout, *tw, *th, decalage);
+                        x + largeur
+                    }
+                    _ => topbar::media_previous_rect(&layout, decalage)[0],
+                };
+                (droite, limite + 14.0)
+            });
             let widgets_scripts_instances = widgets_scripts_textes.instances(
                 verrous_textes.bord_gauche(ancre_verrous, &layout),
                 crate::ui::widgets_scripts::limite_gauche(&layout, clock_texture.as_ref().map(|(_, w, h)| (*w, *h))),
+                widgets_a_gauche,
                 &layout,
                 effective_topbar_text_color,
             );
@@ -18917,6 +18946,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 for (texture, instance) in lots {
                     batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
                 }
+            }
+            for (texture, instance) in widgets_bas.iter().chain(&widgets_gauche).chain(&widgets_droite) {
+                batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(instance)));
             }
             // ⭐ **LE FOND COLORÉ AU SURVOL D'UNE ICÔNE FERMÉE** — DEMANDE
             // EXPLICITE (2026-11-11) : « ajouter un autre effet au survol d'une
@@ -19857,8 +19889,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 None => PERIODE_SANS_PRESENT.saturating_sub(now.elapsed()),
             };
             if !reste.is_zero() {
-                std::thread::sleep(reste);
-                rythme.sommeil(reste);
+                // La souris ou le clavier coupent l'attente : sans cela la
+                // première réaction tardait d'une période entière. Les entrées
+                // SEULES (`QS_INPUT`) : une minuterie relancerait un dessin et
+                // le plafond de cadence ne tiendrait plus.
+                let avant_sommeil = Instant::now();
+                unsafe {
+                    // Arrondi AU-DESSUS : réveillée juste avant l'échéance, la boucle redessinerait pour rien.
+                    MsgWaitForMultipleObjectsEx(None, reste.as_micros().div_ceil(1000) as u32, QS_INPUT, MWMO_INPUTAVAILABLE);
+                }
+                rythme.sommeil(avant_sommeil.elapsed());
             }
         }
         if crate::diag::enabled() {

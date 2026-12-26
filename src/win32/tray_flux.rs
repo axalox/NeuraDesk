@@ -55,6 +55,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
+    GetPropW, RemovePropW, SetPropW,
     AllowSetForegroundWindow, GetCursorPos, WM_CONTEXTMENU, WM_RBUTTONDOWN, WM_RBUTTONUP,
     CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, FindWindowExW, FindWindowW,
     GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, RegisterClassW, RegisterWindowMessageW,
@@ -536,6 +537,25 @@ pub fn ouvrir_le_menu(nom: &str) -> bool {
         .all(|(w, l)| unsafe { SendNotifyMessageW(fenetre, rappel, WPARAM(w), LPARAM(l)) }.is_ok())
 }
 
+/// Les programmes cherchent sur la PREMIÈRE barre la fenêtre qui tient la liste
+/// des tâches (`TaskbandHWND`) ; sans elle `ITaskbarList` refuse de travailler,
+/// et certains ne le supportent pas. Explorer en a toujours une, et une neuve à
+/// chaque redémarrage : d'où la relecture au minuteur. D'après `fursonek/smooth`.
+fn preter_la_liste_des_taches(nous: HWND) {
+    const NOM: PCWSTR = w!("TaskbandHWND");
+    unsafe {
+        let vraie = vraie_barre().map(|b| GetPropW(b, NOM)).unwrap_or_default();
+        if vraie == GetPropW(nous, NOM) {
+            return;
+        }
+        if vraie.is_invalid() {
+            let _ = RemovePropW(nous, NOM);
+        } else if let Err(e) = SetPropW(nous, NOM, Some(vraie)) {
+            crate::diag!("[tray-flux] liste des taches non pretee : {e}");
+        }
+    }
+}
+
 /// La liste blanche de zebar — voir `tray_spy_probe::doit_relayer`.
 fn doit_relayer(msg: u32) -> bool {
     msg == WM_COPYDATA || msg == WM_ACTIVATEAPP || msg == WM_COMMAND || msg >= WM_USER
@@ -700,6 +720,7 @@ fn wndproc_interne(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRES
         }
         WM_TIMER => {
             tracer_la_zone_de_travail();
+            preter_la_liste_des_taches(hwnd);
             let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
             LRESULT(0)
         }

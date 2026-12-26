@@ -204,6 +204,9 @@ struct SettingsData {
 }
 
 thread_local! {
+    /// Pourquoi la ligne d'état de Claude Code n'a pas pu être changée.
+    static LIMITES_ERREUR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static WIDGETS_ERREUR: RefCell<String> = const { RefCell::new(String::new()) };
     static SLOT: PopupSlot = const { PopupSlot::new() };
     static NATIVE_TINT_RESTART_PENDING: Cell<bool> = const { Cell::new(false) };
     /// La section de l'aide qu'un bouton des Réglages demande d'ouvrir — `app::run`
@@ -1388,11 +1391,33 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 crate::win32::temps_ecran::perimer();
             }
             ["temps-ecran-effacer"] => crate::win32::temps_ecran::effacer(),
+            ["limites-ia", v] => {
+                let erreur = crate::win32::limites_ia::regler(*v == "1").err().unwrap_or_default();
+                LIMITES_ERREUR.with(|e| *e.borrow_mut() = erreur);
+            }
             ["demande-droits", v] => config::save_bool_setting(crate::win32::demande_droits::REGLAGE, *v == "1"),
             ["masquage-mots", encoded] => config::save_masquage_mots(&crate::win32::cef_app::percent_decode(encoded)),
             ["widgets-scripts", v] => {
                 crate::win32::widgets_scripts::set_actif(*v == "1");
                 config::save_widgets_scripts(*v == "1");
+            }
+            ["widget-barre", fichier, barre] => {
+                if let Some(barre) = crate::win32::widgets_scripts::Barre::depuis(barre) {
+                    crate::win32::widgets_scripts::choisir(&crate::win32::cef_app::percent_decode(fichier), barre);
+                }
+            }
+            ["widget-actif", fichier, valeur] => {
+                crate::win32::widgets_scripts::activer(&crate::win32::cef_app::percent_decode(fichier), *valeur == "1");
+            }
+            ["widget-exemple", fichier] => {
+                let erreur = crate::win32::widgets_scripts::ajouter_exemple(fichier).err().unwrap_or_default();
+                WIDGETS_ERREUR.with(|e| *e.borrow_mut() = erreur);
+            }
+            // URL fixe côté Rust, jamais venue de la page.
+            ["widgets-doc"] => crate::win32::appicon::launch(std::path::Path::new("https://rhai.rs/book/")),
+            ["widgets-dossier"] => {
+                let erreur = crate::win32::widgets_scripts::ouvrir_dossier().err().unwrap_or_default();
+                WIDGETS_ERREUR.with(|e| *e.borrow_mut() = erreur);
             }
             ["verrous-affiche", v] => {
                 let r = crate::ui::verrous::Reglages { affiche: *v == "1", ..crate::ui::verrous::reglages() };
@@ -6049,9 +6074,14 @@ fn push_state(refs: &mut SettingsRefs) {
         // clé de plus ne compile pas (« recursion limit reached »).
         // Les widgets scriptés (voir `win32::widgets_scripts`) — ⛔ ajoutée ICI : le `json!` plus haut est à la limite.
         objet.insert("widgetsScripts".into(), json!(crate::win32::widgets_scripts::actif()));
+        objet.insert("widgets".into(), crate::win32::widgets_scripts::etat());
+        objet.insert("widgetsErreur".into(), json!(WIDGETS_ERREUR.with(|e| e.borrow().clone())));
         objet.insert("masquageMots".into(), json!(config::load_masquage_mots()));
         objet.insert("masquageAuto".into(), json!(config::load_masquage_auto()));
         objet.insert("tempsEcran".into(), crate::win32::temps_ecran::etat());
+        objet.insert("limitesIa".into(), json!(crate::win32::limites_ia::actif()));
+        objet.insert("limitesIaBarre".into(), json!(crate::win32::widgets_scripts::barre_des_limites().cle()));
+        objet.insert("limitesIaErreur".into(), json!(LIMITES_ERREUR.with(|e| e.borrow().clone())));
         objet.insert("demandeDroits".into(), json!(config::load_bool_setting_or(crate::win32::demande_droits::REGLAGE, true)));
         objet.insert("codesDeConnexion".into(), json!(crate::win32::codes_connexion::est_actif()));
         let (autocollant_contour, autocollant_ombre) = config::load_autocollant_effets();

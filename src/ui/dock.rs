@@ -74,7 +74,19 @@ fn inserer_pres_de(zones: &mut Zones, voisine: &str, identite: &str, decalage: u
 static RESERVE_DROITE_DU_BAS_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 pub fn reserve_droite_du_bas() -> f32 {
+    reserve_batterie_du_bas() + f32::from_bits(RESERVE_WIDGETS_BAS_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// La part des indicateurs de batterie seuls, collés à la barre de droite ; les widgets scriptés se placent avant.
+pub fn reserve_batterie_du_bas() -> f32 {
     f32::from_bits(RESERVE_DROITE_DU_BAS_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+static RESERVE_WIDGETS_BAS_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_reserve_widgets_du_bas(largeur: f32) {
+    let largeur = if largeur.is_finite() { largeur.max(0.0) } else { 0.0 };
+    RESERVE_WIDGETS_BAS_BITS.store(largeur.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Pose la réserve ; une valeur négative ou non finie vaut zéro.
@@ -1918,6 +1930,9 @@ pub struct Dock {
     /// (`ui::empilement::reglages`). Les tests s'en servent pour ne pas
     /// dépendre d'un état global partagé.
     empilement_force: Option<crate::ui::empilement::Empilement>,
+    /// Hauteur cédée au bas de chaque colonne (gauche, droite) aux widgets scriptés.
+    reserve_colonnes: std::cell::Cell<[f32; 2]>,
+    planchers_colonnes: std::cell::Cell<[f32; 2]>,
     /// Défilement PROPRE à chaque zone (voir `Icon::zone_height`), en pixels —
     /// même convention que `scroll` (toujours ≥ 0), mais une entrée PAR ZONE
     /// QUI A DÉFILÉ, et CLÉE PAR L'INDEX DE SON SÉPARATEUR.
@@ -3192,6 +3207,8 @@ impl Dock {
             pli_survol: [0.0; 2],
             pli_delta: [0.0; 2],
             empilement_force: None,
+            reserve_colonnes: std::cell::Cell::new([0.0; 2]),
+            planchers_colonnes: std::cell::Cell::new([f32::INFINITY; 2]),
             zone_scroll: Vec::new(),
             zone_names: Vec::new(),
             drag: None,
@@ -8407,7 +8424,10 @@ impl Dock {
                 // du séparateur (voir `zone_label_origin`), donc AU-DESSUS de
                 // cette boîte-ci. Prendre `zone.top` pour la position du
                 // séparateur laisse le texte 24 px trop bas, sous la pastille.
-                zones.push(ZoneBox { sep_index: icon_index, top: y, bottom: y + declared, content_height: 0.0 });
+                // La boîte s'arrête au-dessus des widgets du bas de colonne : son contenu y défile alors.
+                // `start_y` nul = mesure hors écran, où ce plancher (en coordonnées d'écran) n'a pas de sens.
+                let plancher = if start_y == 0.0 { f32::INFINITY } else { self.plancher_colonne(side) };
+                zones.push(ZoneBox { sep_index: icon_index, top: y, bottom: (y + declared).min(plancher).max(y), content_height: 0.0 });
                 // LA GRILLE DE CETTE ZONE, résolue UNE SEULE FOIS ICI : la
                 // demande de l'utilisateur (voir `Icon::zone_columns`), ramenée
                 // à ce que la largeur de la barre accorde (voir
@@ -8630,6 +8650,10 @@ impl Dock {
                 // de clic et de survol. Un espace ne bascule pas, il fond.
                 let hauteur = if espace { 2.0 * place.demi } else { slot.height * place.bascule.cos() };
                 let top = layout.haut_colonnes + place.centre - hauteur / 2.0;
+                let reserve = self.reserve_colonne(side);
+                if reserve > 0.0 && top + hauteur > layout.total_height - reserve {
+                    continue;
+                }
                 if top >= layout.total_height || top + hauteur <= layout.haut_colonnes {
                     continue;
                 }
@@ -8662,6 +8686,11 @@ impl Dock {
             // Seul l'emplacement ENTIÈREMENT hors champ est écarté : une icône à
             // moitié sortie reste dessinée, coupée par le bord — c'est le
             // principe même du défilement.
+            // Des widgets au bas de la colonne (`reserve_colonnes`) : une icône qui les toucherait n'est pas montrée.
+            let reserve = self.reserve_colonne(side);
+            if reserve > 0.0 && slot.top + slot.height > layout.total_height - reserve {
+                continue;
+            }
             if slot.top >= layout.total_height || slot.top + slot.height <= layout.haut_colonnes {
                 continue;
             }
@@ -8955,7 +8984,7 @@ impl Dock {
             }
         }
         let (content_height, allowances) = self.scroll_allowances(side, layout);
-        let available = (layout.total_height - layout.haut_colonnes - TOP_MARGIN * 2.0).max(0.0);
+        let available = (layout.total_height - layout.haut_colonnes - TOP_MARGIN * 2.0 - self.reserve_colonne(side)).max(0.0);
         let max_offset = (content_height - available).max(0.0);
         self.scroll[slot] = self.scroll[slot].clamp(0.0, max_offset);
         // Et le défilement PROPRE à chaque zone de la barre, borné à ce que son
@@ -8968,6 +8997,30 @@ impl Dock {
             if let Some(entry) = self.zone_scroll.iter_mut().find(|(index, _)| *index == sep) {
                 entry.1 = entry.1.clamp(0.0, max);
             }
+        }
+    }
+
+    /// La hauteur prise par les widgets au bas de la colonne `side`.
+    fn reserve_colonne(&self, side: Side) -> f32 {
+        match side {
+            Side::Left => self.reserve_colonnes.get()[0],
+            Side::Right => self.reserve_colonnes.get()[1],
+            _ => 0.0,
+        }
+    }
+
+    /// Posée par la boucle principale pour le dock de l'écran PRINCIPAL seulement : les autres restent à zéro.
+    pub fn set_reserve_colonnes(&self, reserve: [f32; 2], hauteur_ecran: f32) {
+        self.reserve_colonnes.set(reserve);
+        self.planchers_colonnes.set(reserve.map(|r| if r > 0.0 { hauteur_ecran - r } else { f32::INFINITY }));
+    }
+
+    /// Le bas, à l'écran, de ce que la colonne `side` peut occuper.
+    fn plancher_colonne(&self, side: Side) -> f32 {
+        match side {
+            Side::Left => self.planchers_colonnes.get()[0],
+            Side::Right => self.planchers_colonnes.get()[1],
+            _ => f32::INFINITY,
         }
     }
 
@@ -9011,7 +9064,7 @@ impl Dock {
         // `TOP_MARGIN` du haut : une icône repliée se dessine plus haute que la
         // place qu'elle occupe (sa bascule n'écrase pas jusqu'au quart), la
         // dernière déborderait sinon de l'écran.
-        let longueur = layout.total_height - layout.haut_colonnes - TOP_MARGIN;
+        let longueur = layout.total_height - layout.haut_colonnes - TOP_MARGIN - self.reserve_colonne(side);
         let places = crate::ui::empilement::plier(&elements, TOP_MARGIN, longueur, longueur, self.pli_survol[slot], -self.pli_delta[slot])?;
         Some(PliageDeBarre { ordre, places, elements, longueur, haut: layout.haut_colonnes })
     }
@@ -9123,7 +9176,9 @@ impl Dock {
         };
         let visible: Vec<usize> = order.iter().copied().filter(|&i| !self.icons[i].hidden).collect();
         let icon_size = lateral_icon_size_for(side, bar_width);
-        let bar = self.bar_layout(side, &visible, icon_size, 0.0, &|_zone| 0.0, &self.zone_grid(side, icon_size, bar_width));
+        // À sa place RÉELLE à l'écran : les boîtes rognées par les widgets doivent se mesurer rognées.
+        let depart = layout.haut_colonnes + TOP_MARGIN - self.scroll[side_slot(side)];
+        let bar = self.bar_layout(side, &visible, icon_size, depart, &|_zone| 0.0, &self.zone_grid(side, icon_size, bar_width));
         // `content_height` moins la cote (voir `ZoneBox`) : ce qu'il reste à
         // parcourir dans la zone.
         let allowances = bar
@@ -9131,7 +9186,7 @@ impl Dock {
             .iter()
             .map(|zone| (zone.sep_index, (zone.content_height - (zone.bottom - zone.top)).max(0.0)))
             .collect();
-        (bar.content_height(), allowances)
+        ((bar.content_height() - depart).max(0.0), allowances)
     }
 
     /// Empile HORIZONTALEMENT les icônes de `order` à partir de `anchor_x`
@@ -9405,6 +9460,14 @@ impl Dock {
     /// Le texte, posé PAR-DESSUS ce vide, en rend la place réelle. Repli sur le
     /// bord de la zone quand l'icône n'est pas dans la moitié droite de la barre
     /// du haut (déplacée ailleurs, ou masquée).
+    pub fn bord_gauche_du_milieu(&self, layout: &DockLayout) -> Option<f32> {
+        (0..self.icons.len())
+            .filter(|&i| self.icon_side(i) == Some(Side::TopMiddle))
+            .filter_map(|i| self.icon_rect(i, layout))
+            .map(|r| r[0])
+            .reduce(f32::min)
+    }
+
     pub fn bord_gauche_reseau(&self, layout: &DockLayout) -> f32 {
         let dans_la_zone = self.top_right_order.contains(&self.index_reseau)
             && self.icons.get(self.index_reseau).is_some_and(|i| !i.hidden);

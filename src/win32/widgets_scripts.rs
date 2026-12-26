@@ -1,4 +1,4 @@
-//! **LES WIDGETS SCRIPTÉS DE LA BARRE DU HAUT** — un fichier `.rhai` dans `%APPDATA%\NeuraDesk\mods\` écrit le
+//! **LES WIDGETS SCRIPTÉS DES BARRES** — un fichier `.rhai` dans `%APPDATA%\NeuraDesk\mods\` écrit le
 //! texte d'un widget de la barre. Idée venue des mods de WinRust (<https://github.com/HuhDept/WinRust>,
 //! Apache-2.0) ; le langage est [Rhai](https://rhai.rs) (MIT / Apache-2.0).
 //!
@@ -36,6 +36,7 @@
 //! - Un seul moteur, UN fil : jamais d'évaluation sur le fil de rendu.
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -69,7 +70,15 @@ const PAS: Duration = Duration::from_millis(250);
 static ACTIF: AtomicBool = AtomicBool::new(true);
 static CPU: AtomicI32 = AtomicI32::new(0);
 static RAM: AtomicI32 = AtomicI32::new(0);
-static TEXTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static WIDGETS: Mutex<Vec<Widget>> = Mutex::new(Vec::new());
+/// Les barres choisies dans les Réglages, par nom de fichier ; `None` tant que rien n'a été lu.
+static CHOIX: Mutex<Option<BTreeMap<String, Barre>>> = Mutex::new(None);
+const FICHIER_CHOIX: &str = "widgets_barres.txt";
+/// Les widgets désactivés un par un (un nom de fichier par ligne) ; un fichier absent de la liste est actif.
+static INACTIFS: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+const FICHIER_INACTIFS: &str = "widgets_inactifs.txt";
+/// La clé des limites IA dans ces choix ; sans « .rhai », aucun script ne peut la prendre.
+pub const CLE_LIMITES: &str = "limites_ia";
 static DEPART: Once = Once::new();
 
 /// Le réglage « afficher les widgets scriptés ». Éteint, le fil se tait et la barre ne montre rien.
@@ -84,9 +93,177 @@ pub fn actif() -> bool {
     ACTIF.load(Ordering::Relaxed)
 }
 
-/// Les textes à afficher, dans l'ordre des fichiers. Rendu par copie : le verrou ne sort jamais d'ici.
-pub fn textes() -> Vec<String> {
-    TEXTES.lock().map(|t| t.clone()).unwrap_or_default()
+/// La barre où un widget est dessiné.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Barre {
+    #[default]
+    Haut,
+    Bas,
+    Gauche,
+    Droite,
+}
+
+impl Barre {
+    pub fn cle(self) -> &'static str {
+        match self {
+            Barre::Haut => "haut",
+            Barre::Bas => "bas",
+            Barre::Gauche => "gauche",
+            Barre::Droite => "droite",
+        }
+    }
+
+    pub fn depuis(texte: &str) -> Option<Barre> {
+        match texte.trim().to_lowercase().as_str() {
+            "haut" | "top" => Some(Barre::Haut),
+            "bas" | "bottom" => Some(Barre::Bas),
+            "gauche" | "left" => Some(Barre::Gauche),
+            "droite" | "right" => Some(Barre::Droite),
+            _ => None,
+        }
+    }
+}
+
+/// Un widget chargé, tel que la barre et les Réglages le voient.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Widget {
+    pub fichier: String,
+    pub nom: String,
+    pub barre: Barre,
+    pub actif: bool,
+    pub texte: String,
+    pub erreur: Option<String>,
+}
+
+/// Une ligne `fichier=barre` par choix ; une ligne illisible est ignorée.
+fn lire_choix(contenu: &str) -> BTreeMap<String, Barre> {
+    contenu.lines().filter_map(|l| l.rsplit_once('=')).filter_map(|(f, b)| Some((f.to_string(), Barre::depuis(b)?))).collect()
+}
+
+fn choix() -> BTreeMap<String, Barre> {
+    let Ok(mut cache) = CHOIX.lock() else { return BTreeMap::new() };
+    cache
+        .get_or_insert_with(|| {
+            let chemin = crate::config::config_dir().map(|d| d.join(FICHIER_CHOIX));
+            chemin.and_then(|c| std::fs::read_to_string(c).ok()).map(|c| lire_choix(&c)).unwrap_or_default()
+        })
+        .clone()
+}
+
+/// Range le widget `fichier` dans `barre`. Refusé pour un nom qui n'est pas un widget chargé : il vient d'une page.
+pub fn choisir(fichier: &str, barre: Barre) {
+    if fichier != CLE_LIMITES && !liste().iter().any(|w| w.fichier == fichier) {
+        return;
+    }
+    let mut tous = choix();
+    tous.insert(fichier.to_string(), barre);
+    let contenu: String = tous.iter().map(|(f, b)| format!("{f}={}\n", b.cle())).collect();
+    crate::config::write_config(FICHIER_CHOIX, contenu);
+    if let Ok(mut cache) = CHOIX.lock() {
+        *cache = Some(tous);
+    }
+}
+
+fn lire_inactifs(contenu: &str) -> BTreeSet<String> {
+    contenu.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+}
+
+fn inactifs() -> BTreeSet<String> {
+    let Ok(mut cache) = INACTIFS.lock() else { return BTreeSet::new() };
+    cache
+        .get_or_insert_with(|| {
+            let chemin = crate::config::config_dir().map(|d| d.join(FICHIER_INACTIFS));
+            chemin.and_then(|c| std::fs::read_to_string(c).ok()).map(|c| lire_inactifs(&c)).unwrap_or_default()
+        })
+        .clone()
+}
+
+/// Active ou désactive le widget `fichier`. Comme `choisir`, refusé pour un nom qui n'est pas un widget chargé.
+pub fn activer(fichier: &str, actif: bool) {
+    if !liste().iter().any(|w| w.fichier == fichier) {
+        return;
+    }
+    let mut tous = inactifs();
+    if actif {
+        tous.remove(fichier);
+    } else {
+        tous.insert(fichier.to_string());
+    }
+    let contenu: String = tous.iter().map(|f| format!("{f}\n")).collect();
+    crate::config::write_config(FICHIER_INACTIFS, contenu);
+    if let Ok(mut cache) = INACTIFS.lock() {
+        *cache = Some(tous);
+    }
+}
+
+/// Les widgets chargés, dans l'ordre des fichiers, chacun dans sa barre effective.
+pub fn liste() -> Vec<Widget> {
+    let mut widgets = WIDGETS.lock().map(|w| w.clone()).unwrap_or_default();
+    let choix = choix();
+    let inactifs = inactifs();
+    for w in &mut widgets {
+        w.actif = !inactifs.contains(&w.fichier);
+        if let Some(b) = choix.get(&w.fichier) {
+            w.barre = *b;
+        }
+    }
+    widgets
+}
+
+/// La barre des limites IA.
+pub fn barre_des_limites() -> Barre {
+    choix().get(CLE_LIMITES).copied().unwrap_or_default()
+}
+
+/// Les textes à dessiner dans `barre`. Les limites IA, réglées à part, passent devant : en bas, elles
+/// touchent ainsi les indicateurs de batterie.
+pub fn textes(barre: Barre) -> Vec<String> {
+    let mut textes = if barre == barre_des_limites() { crate::win32::limites_ia::textes() } else { Vec::new() };
+    if actif() {
+        textes.extend(liste().into_iter().filter(|w| w.actif && w.barre == barre && !w.texte.is_empty()).map(|w| w.texte));
+    }
+    textes
+}
+
+/// Les exemples livrés : (fichier, contenu). L'ordre est celui des Réglages et de l'aide.
+pub const EXEMPLES: [(&str, &str); 4] = [
+    ("charge.rhai", include_str!("../../assets/widgets/charge.rhai")),
+    ("batterie.rhai", include_str!("../../assets/widgets/batterie.rhai")),
+    ("echeance.rhai", include_str!("../../assets/widgets/echeance.rhai")),
+    ("temperature.rhai", include_str!("../../assets/widgets/temperature.rhai")),
+];
+
+/// Ouvre `mods\\` dans l'Explorateur.
+pub fn ouvrir_dossier() -> Result<(), String> {
+    let dossier = dossier().ok_or("pas de dossier de configuration")?;
+    std::fs::create_dir_all(&dossier).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer.exe").arg(dossier).spawn().map(drop).map_err(|e| e.to_string())
+}
+
+/// Ce que la page des Réglages montre : les widgets chargés et les exemples.
+pub fn etat() -> serde_json::Value {
+    let dossier = dossier();
+    let widgets: Vec<_> = liste()
+        .into_iter()
+        .map(|w| serde_json::json!({ "fichier": w.fichier, "nom": w.nom, "barre": w.barre.cle(), "actif": w.actif, "erreur": w.erreur }))
+        .collect();
+    let exemples: Vec<_> = EXEMPLES
+        .iter()
+        .map(|(f, source)| serde_json::json!({ "fichier": f, "nom": lire_entete(source).nom, "present": dossier.as_ref().is_some_and(|d| d.join(f).exists()) }))
+        .collect();
+    serde_json::json!({ "liste": widgets, "exemples": exemples })
+}
+
+/// Pose l'exemple `fichier` dans `mods\`, sans jamais écraser un fichier existant.
+pub fn ajouter_exemple(fichier: &str) -> Result<(), String> {
+    let (nom, contenu) = EXEMPLES.iter().find(|(n, _)| *n == fichier).ok_or("exemple inconnu")?;
+    let dossier = dossier().ok_or("pas de dossier de configuration")?;
+    std::fs::create_dir_all(&dossier).map_err(|e| e.to_string())?;
+    let cible = dossier.join(nom);
+    if cible.exists() {
+        return Err("ce fichier existe déjà : il n'est pas remplacé".into());
+    }
+    std::fs::write(cible, contenu).map_err(|e| e.to_string())
 }
 
 /// Le CPU et la RAM que la boucle principale relève DÉJÀ (un second échantillonneur donnerait des
@@ -116,6 +293,7 @@ pub struct Entete {
     pub nom: Option<String>,
     pub intervalle_s: Option<u64>,
     pub permissions: Permissions,
+    pub barre: Barre,
     /// Ce qui n'a pas été compris : montré au journal, jamais en silence.
     pub avertissements: Vec<String>,
 }
@@ -169,6 +347,10 @@ pub fn lire_entete(source: &str) -> Entete {
                     }
                 }
             }
+            "barre" | "bar" => match Barre::depuis(valeur) {
+                Some(b) => e.barre = b,
+                None => e.avertissements.push(format!("barre inconnue : « {valeur} »")),
+            },
             _ => {}
         }
     }
@@ -316,6 +498,7 @@ struct Mod {
     modifie: Option<SystemTime>,
     taille: u64,
     nom: String,
+    barre: Barre,
     intervalle: Duration,
     moteur: Option<Engine>,
     ast: Option<AST>,
@@ -338,6 +521,7 @@ impl Mod {
             modifie: meta.as_ref().and_then(|m| m.modified().ok()),
             taille: meta.as_ref().map_or(0, |m| m.len()),
             nom: nettoyer_texte(&fichier),
+            barre: Barre::Haut,
             intervalle: borner_intervalle(None, false),
             moteur: None,
             ast: None,
@@ -367,6 +551,7 @@ impl Mod {
         if let Some(nom) = entete.nom {
             m.nom = nom;
         }
+        m.barre = entete.barre;
         let reseau = !entete.permissions.hotes.is_empty();
         m.intervalle = borner_intervalle(entete.intervalle_s, reseau);
         let moteur = moteur(&m.nom, &entete.permissions, m.echeance.clone(), m.fetchs.clone());
@@ -384,6 +569,17 @@ impl Mod {
             Err(e) => m.echouer(format!("{e}")),
         }
         m
+    }
+
+    /// Un tour du fil. Désactivé, le script ne tourne pas (aucune requête réseau) et repart dès sa réactivation.
+    fn passer(&mut self, inactif: bool, maintenant: Instant) {
+        if inactif {
+            self.texte.clear();
+            self.prochain = maintenant;
+        } else if maintenant >= self.prochain {
+            self.executer();
+            self.prochain = Instant::now() + self.intervalle;
+        }
     }
 
     fn echouer(&mut self, message: String) {
@@ -431,13 +627,23 @@ fn lister(dossier: &Path) -> Vec<PathBuf> {
     fichiers
 }
 
-const EXEMPLE: &str = "// nom: Charge\n// intervalle: 5\n// permissions: systeme\n//\n// Un widget de la barre du haut : la fonction widget() REND le texte.\n// Renommez ce fichier SANS le « _ » du début pour l'activer (par exemple charge.rhai).\n// Fonctions : cpu(), ram(), batterie() [permission « systeme »], heure(), date(),\n// fetch(url) [permission « net:hote.exemple »], parse_json(texte).\nfn widget() {\n    `CPU ${cpu()} % · RAM ${ram()} %`\n}\n";
+const EXEMPLE: &str = "// nom: Charge\n// intervalle: 5\n// permissions: systeme\n//\n// Un widget de la barre du haut : la fonction widget() REND le texte.\n// Renommez ce fichier SANS le « _ » du début pour l'activer (par exemple charge.rhai).\n// En-tête « barre: » : haut, bas, gauche ou droite.\n// Fonctions : cpu(), ram(), batterie() [permission « systeme »], heure(), date(),\n// fetch(url) [permission « net:hote.exemple »], parse_json(texte).\nfn widget() {\n    `CPU ${cpu()} % · RAM ${ram()} %`\n}\n";
 
 fn publier(mods: &[Mod]) {
-    let nouveaux: Vec<String> = mods.iter().map(|m| m.texte.clone()).filter(|t| !t.is_empty()).collect();
-    if let Ok(mut t) = TEXTES.lock() {
-        if *t != nouveaux {
-            *t = nouveaux;
+    let nouveaux: Vec<Widget> = mods
+        .iter()
+        .map(|m| Widget {
+            fichier: m.chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            nom: m.nom.clone(),
+            barre: m.barre,
+            actif: true,
+            texte: m.texte.clone(),
+            erreur: m.erreur.clone(),
+        })
+        .collect();
+    if let Ok(mut w) = WIDGETS.lock() {
+        if *w != nouveaux {
+            *w = nouveaux;
         }
     }
 }
@@ -473,11 +679,10 @@ fn boucle(dossier: PathBuf) {
             }
         }
         let maintenant = Instant::now();
+        let inactifs = inactifs();
         for m in &mut mods {
-            if maintenant >= m.prochain {
-                m.executer();
-                m.prochain = Instant::now() + m.intervalle;
-            }
+            let inactif = m.chemin.file_name().is_some_and(|n| inactifs.contains(n.to_string_lossy().as_ref()));
+            m.passer(inactif, maintenant);
         }
         publier(&mods);
     }
@@ -495,6 +700,27 @@ fn demarrer() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_widgets_desactives_se_lisent_un_par_ligne() {
+        let lus = lire_inactifs("charge.rhai\r\n\n batterie.rhai \n");
+        assert_eq!(lus.into_iter().collect::<Vec<_>>(), ["batterie.rhai", "charge.rhai"]);
+    }
+
+    #[test]
+    fn un_widget_desactive_ne_tourne_pas_et_repart_a_la_reactivation() {
+        let chemin = std::env::temp_dir().join(format!("nd_widget_inactif_{}.rhai", std::process::id()));
+        std::fs::write(&chemin, "fn widget() { \"ok\" }").unwrap();
+        let mut m = Mod::charger(&chemin);
+        let _ = std::fs::remove_file(&chemin);
+
+        m.passer(false, Instant::now());
+        assert_eq!(m.texte, "ok");
+        m.passer(true, Instant::now());
+        assert_eq!(m.texte, "");
+        m.passer(false, Instant::now());
+        assert_eq!(m.texte, "ok", "sans attendre l'intervalle");
+    }
 
     fn perm(systeme: bool, hotes: &[&str]) -> Permissions {
         Permissions { systeme, hotes: hotes.iter().map(|h| h.to_string()).collect() }
@@ -677,5 +903,38 @@ mod tests {
         assert_eq!(statut, 302);
         assert!(corps.is_empty());
         fil.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod exemples {
+    use super::*;
+
+    #[test]
+    fn chaque_exemple_livre_se_compile_et_rend_un_texte() {
+        for (fichier, source) in EXEMPLES {
+            let entete = lire_entete(source);
+            assert!(entete.avertissements.is_empty(), "{fichier} : {:?}", entete.avertissements);
+            assert!(entete.nom.is_some(), "{fichier} sans nom");
+            let moteur = moteur(fichier, &entete.permissions, Rc::new(Cell::new(Instant::now() + Duration::from_secs(5))), Rc::new(Cell::new(0)));
+            let ast = moteur.compile(source).unwrap_or_else(|e| panic!("{fichier} : {e}")).clone_functions_only();
+            if entete.permissions.hotes.is_empty() {
+                moteur.call_fn::<Dynamic>(&mut Scope::new(), &ast, "widget", ()).unwrap_or_else(|e| panic!("{fichier} : {e}"));
+            } else {
+                // Sans réseau : la partie qui lit la réponse, sur un texte du même format.
+                let lu: rhai::Dynamic = moteur.eval(r#"parse_json("{\"current\":{\"temperature_2m\":12.5}}").current.temperature_2m"#).expect("JSON");
+                assert_eq!(lu.to_string(), "12.5");
+            }
+        }
+    }
+
+    #[test]
+    fn la_barre_se_lit_dans_l_en_tete_et_dans_les_choix() {
+        assert_eq!(lire_entete("// barre: Gauche\n").barre, Barre::Gauche);
+        assert_eq!(lire_entete("fn widget() {}").barre, Barre::Haut);
+        assert_eq!(lire_entete("// barre: milieu\n").avertissements.len(), 1);
+        let choix = lire_choix("a=b.rhai=bas\nc.rhai=nulle\nsans egal\n");
+        assert_eq!(choix.get("a=b.rhai"), Some(&Barre::Bas));
+        assert_eq!(choix.len(), 1);
     }
 }

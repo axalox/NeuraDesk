@@ -334,6 +334,9 @@
     <li><b>Déplacer une fenêtre par son aperçu</b> — glissez l'aperçu hors du panneau et lâchez-le : la fenêtre va à cet endroit, sur cet écran ou un autre.</li>
     <li><b>Temps d'écran</b> — Réglages, désactivé par défaut : temps passé dans chaque programme, aujourd'hui et sur sept jours. Rien ne sort de l'ordinateur.</li>
     <li><b>Demandes d'autorisation</b> — quand un programme demande les droits d'administrateur depuis l'arrière-plan, NeuraDesk affiche la demande tout de suite ; si Windows refuse, une boîte propose de le faire. Réglages ▸ Demandes d'autorisation.</li>
+      <li><b>Limites d'abonnement IA</b> — dans Réglages, une case affiche dans la barre de votre choix (en haut par défaut ; en bas, à gauche de la batterie) ce qui est pris de vos limites Claude Code et Codex (5 heures · 7 jours). Pour Claude Code, NeuraDesk devient sa ligne d'état et relance la vôtre ; décocher la rend.</li>
+      <li><b>Glisser une capture</b> — tirez l'aperçu de la capture vers un courriel ou une conversation : il y arrive comme un fichier PNG.</li>
+      <li><b>Demande en attente</b> — elle apparaît aussi dans la barre ; un clic l'affiche.</li>
     <li><b>Désinstaller</b> — clic droit sur un programme du Dash ▸ Désinstaller. Après confirmation, son propre désinstalleur s'ouvre ; s'il n'est pas identifié à coup sûr, on vous propose la liste de Windows.</li>
   </ul>
 
@@ -586,6 +589,101 @@ Win+D</pre></li>
         <p><b>Synchronisation.</b> Dans ⚙ Réglages ▸ Synchronisation des abonnements, la liste de vos abonnements (adresses, noms, dossiers) est partagée avec le serveur des notes et vos autres ordinateurs. Les articles, « lu » et favoris restent propres à chaque ordinateur ; la modification la plus récente gagne, et une liste vide reçue n'efface rien.</p>
         <p><b>Lecture sur le téléphone.</b> Dans ⚙ Réglages ▸ Lecture sur le téléphone, activez l'envoi des articles : cet ordinateur publie sur le serveur les articles récents (30 par abonnement, 600 au plus : titre, date, auteur, lien et 1 500 signes de texte brut, sans image) et la page web du serveur montre un onglet « Flux » (abonnements par dossier, liste, lecture en texte seul, lien vers l'original). « Lu » et favoris se synchronisent dans les deux sens. Le téléphone ne relève aucun flux : les nouveaux articles n'arrivent que lorsque NeuraDesk tourne sur cet ordinateur. Les résumés par IA et le texte complet restent sur l'ordinateur.</p>
     <div class="note">Le contenu des articles est celui des sites : il est nettoyé (aucun script) et affiché dans un cadre isolé. Les flux ne sont pas téléchargés de façon conditionnelle : chaque actualisation relit le flux entier.</div>
+
+    <h2 id="widgets-scriptes">Écrire un widget scripté</h2>
+    <p>Un widget est un petit fichier texte terminé par <code>.rhai</code>, placé dans <code>%APPDATA%\NeuraDesk\mods</code>. Sa fonction <code>widget()</code> rend le texte affiché dans une barre. Le langage est Rhai (rhai.rs).</p>
+    <ul>
+      <li>Dans Réglages → Widgets → « Widgets scriptés » : ajoutez un exemple ou ouvrez le dossier, puis cochez les widgets à afficher et choisissez la barre de chacun. Un widget décoché ne s'exécute plus.</li>
+      <li>Enregistrez le fichier : il est relu en quelques secondes, sans relancer NeuraDesk.</li>
+      <li>Un nom qui commence par <code>_</code> désactive le fichier. Six fichiers au plus.</li>
+      <li><code>⚠ nom</code> dans la barre signale une erreur ; son texte s'affiche dans les Réglages.</li>
+    </ul>
+    <h3>L'en-tête</h3>
+    <p>Des commentaires <code>// clé: valeur</code> en tête de fichier.</p>
+    <ul>
+      <li><code>nom</code> : le nom du widget.</li>
+      <li><code>intervalle</code> : secondes entre deux mises à jour (5 par défaut, de 1 à 3600 ; 15 au moins avec le réseau).</li>
+      <li><code>barre</code> : <code>haut</code> (par défaut), <code>bas</code>, <code>gauche</code> ou <code>droite</code>. Le choix fait dans les Réglages l'emporte.</li>
+      <li><code>permissions</code> : <code>systeme</code>, <code>net:hote.exemple</code>.</li>
+    </ul>
+    <h3>Les fonctions</h3>
+    <ul>
+      <li><code>heure()</code> rend « 14:05 », <code>date()</code> rend « 2026-12-26 ».</li>
+      <li><code>cpu()</code>, <code>ram()</code>, <code>batterie()</code> (en pour cent, -1 sans batterie) demandent <code>systeme</code>.</li>
+      <li><code>fetch(adresse)</code> lit une page en https sur un hôte déclaré : une fois par mise à jour, sans redirection, 256 Ko au plus.</li>
+      <li><code>parse_json(texte)</code> transforme un objet JSON en valeurs.</li>
+    </ul>
+    <p>Le texte est limité à 40 caractères sur une ligne ; un texte vide masque le widget. Un script ne peut ni lancer de programme, ni lire ou écrire de fichier, et il est arrêté s'il calcule trop longtemps. Il ne garde rien d'une exécution à l'autre.</p>
+    <h3>Exemple : la charge du PC</h3>
+    <pre><code>// nom: Charge
+// intervalle: 5
+// permissions: systeme
+// barre: haut
+//
+// Le plus simple : la fonction widget() rend le texte à afficher.
+fn widget() {
+    `CPU ${cpu()} % · RAM ${ram()} %`
+}
+</code></pre>
+    <h3>Exemple : la batterie, avec une alerte</h3>
+    <pre><code>// nom: Batterie
+// intervalle: 30
+// permissions: systeme
+// barre: droite
+//
+// Une condition : rien n'est affiché sur un PC sans batterie (texte vide),
+// et une alerte passe devant sous 20 %.
+fn widget() {
+    let niveau = batterie();
+    if niveau &lt; 0 {
+        ""
+    } else if niveau &lt; 20 {
+        `⚠ Batterie ${niveau} %`
+    } else {
+        `Batterie ${niveau} %`
+    }
+}
+</code></pre>
+    <h3>Exemple : les jours avant une date</h3>
+    <pre><code>// nom: Échéance
+// intervalle: 600
+// barre: bas
+//
+// Un calcul, sans aucune permission : les jours qui restent avant une date.
+// Changez le titre et la date ci-dessous.
+fn jours_depuis_zero(a, m, j) {
+    if m &lt; 3 { a -= 1; m += 12; }
+    365 * a + a / 4 - a / 100 + a / 400 + (153 * (m - 3) + 2) / 5 + j
+}
+
+fn widget() {
+    let titre = "Noël";
+    let cible = jours_depuis_zero(2027, 12, 25);
+    let d = date();
+    let ici = jours_depuis_zero(
+        d.sub_string(0, 4).parse_int(),
+        d.sub_string(5, 2).parse_int(),
+        d.sub_string(8, 2).parse_int());
+    let reste = cible - ici;
+    if reste &gt; 0 { `${titre} · J-${reste}` } else if reste == 0 { `${titre} · aujourd'hui` } else { "" }
+}
+</code></pre>
+    <h3>Exemple : la température d'une ville</h3>
+    <pre><code>// nom: Température
+// intervalle: 900
+// permissions: net:api.open-meteo.com
+// barre: gauche
+//
+// Le réseau : l'hôte doit être déclaré ci-dessus, en https, sans redirection.
+// Open-Meteo ne demande pas de clé. Changez la ville et ses coordonnées.
+fn widget() {
+    let ville = "Paris";
+    let adresse = "https://api.open-meteo.com/v1/forecast?latitude=48.85&amp;longitude=2.35&amp;current=temperature_2m";
+    let reponse = parse_json(fetch(adresse));
+    let degres = reponse.current.temperature_2m;
+    `${ville} · ${degres} °C`
+}
+</code></pre>
 
     <h2>Les gestes</h2>
     <ul>

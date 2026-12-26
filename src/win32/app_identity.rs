@@ -511,6 +511,13 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if is_desktop_window(hwnd) {
         return BOOL(1);
     }
+    // Une demande de droits en attente (voir `win32::demande_droits`).
+    if crate::win32::demande_droits::est_la_fenetre(hwnd) {
+        let (exe, exe_path) = crate::win32::demande_droits::executable();
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        windows.push(OpenWindow { hwnd, title, exe, exe_path, window_aumid: None, process_aumid: None, profile: None });
+        return BOOL(1);
+    }
     // **LES DEUX RÈGLES DE LA BARRE DES TÂCHES.** DEFECTS RÉELS SIGNALÉS : sans
     // elles, WhatsApp montrait DEUX fenêtres d'aperçu (son hôte et une fenêtre
     // d'aide interne — c'est une application WebView2). Windows n'inscrit dans
