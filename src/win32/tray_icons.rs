@@ -2727,6 +2727,12 @@ fn clic_reel(icon: &TrayIcon) -> Result<(), String> {
 pub fn ouvrir_menu_de_l_icone(icon: &TrayIcon, menu_right: i32, menu_centre_y: i32) {
     let icone = icon.clone();
     std::thread::spawn(move || {
+        // ⭐ D'abord le message que l'application attend (voir `tray_flux`) :
+        // ni position, ni panneau, ni curseur déplacé.
+        if crate::win32::tray_flux::ouvrir_le_menu(&icone.name) {
+            crate::diag!("clic droit : demandé directement à l'application");
+            return;
+        }
         if let Err(raison) = clic_reel(&icone) {
             crate::diag!("clic droit : clic réel impossible ({raison}) — repli sur ShowContextMenu");
             show_context_menu(&icone, menu_right, menu_centre_y);

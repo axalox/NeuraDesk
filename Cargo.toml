@@ -181,6 +181,8 @@ windows = { version = "0.101", features = [
     # qui ne contient que les classes WinRT.
     "Win32_System_WinRT_Graphics_Capture",
     "Win32_Devices_Properties",
+    "Win32_Devices_Display",
+    "Win32_System_StationsAndDesktops",
     "Win32_Storage_FileSystem",
     # `Environment::ExpandEnvironmentStringsW` — les raccourcis de Windows
     # stockent leur chemin d'icône AVEC des variables (`%windir%\explorer.exe`),

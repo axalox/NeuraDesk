@@ -7453,6 +7453,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     crate::win32::mascotte::demarrer();
     // Les super-héros qui traversent l'écran après un temps d'inactivité
     // (voir `win32::super_heros`) : sa fenêtre cachée et sa sonde.
+    crate::win32::temps_ecran::demarrer();
+    // Une première lecture : le menu d'alimentation en tire sa hauteur.
+    crate::win32::alim_ecran::relire();
     crate::win32::super_heros::demarrer();
     // Les grimpeurs de l'inactivité (voir `win32::grimpeurs`).
     crate::win32::grimpeurs::demarrer();
@@ -8166,7 +8169,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 Some("cef-test") => {
-                    let (bw, bh) = (660, crate::win32::cef_popup::button_list_height(12, 2, 1));
+                    let (bw, bh) = (660, crate::win32::cef_test_window::hauteur());
                     let s = menu_scale_qui_tient(bw, bh, echelle_debug, room);
                     crate::win32::cef_test_window::toggle(menu_rect((100, 100), bw, bh, s, room), &gfx, s)
                 }
@@ -9767,7 +9770,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 // sert DEUX fois — à l'échelle effective et au
                                 // rectangle (voir `menu_scale_qui_tient`).
                                 let room = menu_room(origin, active_layout, screen);
-                                let base_h = crate::win32::cef_popup::button_list_height(12, 2, 1);
+                                let base_h = crate::win32::cef_test_window::hauteur();
                                 let s = menu_scale_qui_tient(660, base_h, content_scale, room);
                                 crate::win32::cef_test_window::toggle(
                                     menu_rect(anchor, 660, base_h, s, room),
@@ -16845,6 +16848,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // éteinte (elle est désactivée par défaut) : la première chose que
             // fait `surveiller` est de le constater.
             crate::win32::toast_veille::surveiller();
+            // La demande de droits que Windows garde en attente (voir `win32::demande_droits`).
+            crate::win32::demande_droits::surveiller();
             crate::win32::lecture_voix::surveiller_notifications();
             // REMAPPAGE DE TOUCHES : visibilité de l'applet PRIMAIRE, secours, capture (voir `win32::remappage`).
             crate::win32::remappage::suivre(features.remappage_touches);
@@ -22871,6 +22876,19 @@ fn dispatch_power_or_quit_action(action: &str, hwnd: windows::Win32::Foundation:
             }
         }
         "power/eveil-stop" => crate::win32::eveil::arreter(),
+        // Le mode d'alimentation et la luminosité (voir `win32::alim_ecran`).
+        _ if action.starts_with("power/mode/") => {
+            if let Some(mode) = crate::win32::alim_ecran::Mode::lire(&action["power/mode/".len()..]) {
+                crate::win32::alim_ecran::choisir_mode(mode);
+            }
+        }
+        _ if action.starts_with("power/lum/") => {
+            if let Some((Ok(ecran), Ok(pct))) =
+                action["power/lum/".len()..].split_once('/').map(|(e, p)| (e.parse(), p.parse()))
+            {
+                crate::win32::alim_ecran::poser_luminosite(ecran, pct);
+            }
+        }
         "app/quit" => return true,
         "app/reglages" => {
             crate::win32::cef_context::hide_if_visible();

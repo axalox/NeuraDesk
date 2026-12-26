@@ -156,6 +156,8 @@ pub struct Message {
     pub id: u64,
     pub titre: String,
     pub texte: String,
+    /// Un code de connexion repéré dans le texte (voir `codes_connexion`).
+    pub code: Option<String>,
     /// `HH:MM` au moment où il est arrivé.
     pub quand: String,
 }
@@ -232,6 +234,22 @@ fn masquer_les_voisins() {
 /// `poll`, qui a la géométrie.
 pub fn montrer(titre: &str, texte: &str) {
     enregistrer(titre, texte);
+    annoncer();
+}
+
+/// Comme [`montrer`], avec un bouton qui copie `code`.
+pub fn montrer_code(titre: &str, texte: &str, code: String) {
+    let id = enregistrer(titre, texte);
+    MESSAGES.with(|m| {
+        if let Some(message) = m.borrow_mut().iter_mut().find(|x| x.id == id) {
+            message.code = Some(code);
+        }
+    });
+    annoncer();
+}
+
+/// Ouvre le bandeau sur le dernier message.
+fn annoncer() {
     // L'historique OUVERT se met à jour tout seul (il est repoussé à chaque
     // frame) : on ne lui vole pas sa fenêtre.
     if MODE.with(Cell::get) == Mode::Historique && cef_popup::is_visible(&SLOT) {
@@ -260,6 +278,7 @@ fn enregistrer(titre: &str, texte: &str) -> u64 {
         id,
         titre: if titre.trim().is_empty() { "NeuraDesk".to_string() } else { titre.trim().to_string() },
         texte: texte.to_string(),
+        code: None,
         quand: heure_locale(),
     };
     MESSAGES.with(|m| {
@@ -506,7 +525,7 @@ fn push_state() {
             // la page renvoie. Sans lui, la page n'aurait que le rang de la ligne
             // qu'elle affiche — et un rang n'est pas une identité (voir
             // `Message::id`).
-            "id": x.id, "titre": x.titre, "texte": x.texte, "quand": x.quand,
+            "id": x.id, "titre": x.titre, "texte": x.texte, "quand": x.quand, "code": x.code,
         })).collect::<Vec<_>>()),
     })
     .to_string();
@@ -555,6 +574,17 @@ pub fn dispatch_action(action: &str) -> bool {
         // un fichier de configuration. `diag!` ne coûte rien quand le journal est
         // éteint, et c'est ce qui permet de vérifier par capture qu'un clic a bien
         // atteint le module (`NEURADESK_DEBUG_SUPPRIMER`, voir plus bas).
+        ["copier", id] => {
+            let code = MESSAGES.with(|m| {
+                m.borrow().iter().find(|x| id.parse() == Ok(x.id)).and_then(|x| x.code.clone())
+            });
+            // Hors de l'historique du presse-papiers : un code est un secret.
+            match code {
+                Some(code) if crate::win32::clipboard::write_secret(&code) => hide_if_visible(),
+                _ => crate::diag!("[bandeau] code non copié (message {id:?})"),
+            }
+        }
+
         ["supprimer", id] => match id.parse::<u64>() {
             Ok(id) => {
                 let retire = supprimer(id);

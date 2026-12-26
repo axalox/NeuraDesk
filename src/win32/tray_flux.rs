@@ -43,20 +43,22 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use windows::core::{w, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, GetCursorPos, WM_CONTEXTMENU, WM_RBUTTONDOWN, WM_RBUTTONUP,
     CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, FindWindowExW, FindWindowW,
     GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-    SendMessageW, SendNotifyMessageW, SetTimer, SetWindowPos, HWND_BROADCAST,
+    IsWindow, SendMessageTimeoutW, SendNotifyMessageW, SetTimer, SetWindowPos, HWND_BROADCAST, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HICON, HWND_TOPMOST, MSG, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, WM_ACTIVATEAPP, WM_COMMAND, WM_COPYDATA, WM_TIMER, WM_USER, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -98,6 +100,17 @@ const OFF_GUID: usize = 944;
 /// Notre fenêtre — `0` tant qu'elle n'existe pas. Lue par `vraie_barre`, depuis
 /// n'importe quel fil.
 static NOTRE_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Le flux a été demandé — posé AVANT que sa fenêtre n'existe, pour que
+/// `appbar::poser` ne coure jamais contre sa création.
+static DEMANDE: AtomicBool = AtomicBool::new(false);
+pub fn est_demande() -> bool {
+    DEMANDE.load(Ordering::Relaxed)
+}
+/// Au-delà, le relais abandonne : la barre ne répond plus, et l'application qui
+/// nous appelle ne doit pas geler avec elle.
+const DELAI_DU_RELAIS_MS: u32 = 1500;
+/// Cadence du retrait des icônes dont la fenêtre a disparu.
+const PERIODE_DES_MORTES: Duration = Duration::from_secs(2);
 /// Monte à chaque changement de `ICONES` : le fil principal ne relit la table
 /// que quand ce nombre a bougé.
 static REVISION: AtomicU64 = AtomicU64::new(0);
@@ -182,6 +195,7 @@ pub fn icones() -> Vec<IconeFlux> {
 /// **LANCE LE FLUX**, sur un fil à lui. Sans effet si la fenêtre ne peut pas
 /// être créée — on le dit, et le miroir garde ses sources d'avant.
 pub fn demarrer() {
+    DEMANDE.store(true, Ordering::Relaxed);
     let lance = std::thread::Builder::new().name("tray-flux".into()).spawn(|| {
         if let Err(raison) = boucle() {
             crate::diag!("[tray-flux] non demarre : {raison}");
@@ -232,12 +246,35 @@ fn boucle() -> Result<(), String> {
 
     let mut exes: HashMap<u32, String> = HashMap::new();
     let mut msg = MSG::default();
+    let mut dernier_menage = Instant::now();
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
         let _ = unsafe { TranslateMessage(&msg) };
         unsafe { DispatchMessageW(&msg) };
         traiter_l_attente(&mut exes);
+        if dernier_menage.elapsed() >= PERIODE_DES_MORTES {
+            dernier_menage = Instant::now();
+            retirer_les_mortes();
+        }
     }
     Ok(())
+}
+
+/// Une application tuée ne retire pas son icône : sans ce ménage elle
+/// resterait dans la table jusqu'à la fin.
+fn retirer_les_mortes() {
+    let Ok(mut table) = ICONES.lock() else { return };
+    let Some(table) = table.as_mut() else { return };
+    let vivante = |fenetre: u32| unsafe { IsWindow(Some(HWND(fenetre as i32 as isize as *mut _))) }.as_bool();
+    if retenir_les_vivantes(table, vivante) {
+        REVISION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Rend `true` si une entrée est partie.
+fn retenir_les_vivantes<V>(table: &mut HashMap<(u32, u32), V>, vivante: impl Fn(u32) -> bool) -> bool {
+    let avant = table.len();
+    table.retain(|(fenetre, _), _| vivante(*fenetre));
+    table.len() != avant
 }
 
 /// Convertit ce que le `wndproc` a empilé, et met la table à jour.
@@ -457,6 +494,48 @@ fn diffuser(nous: HWND) {
     crate::diag!("[tray-flux] TaskbarCreated diffuse : {envoye} ({avant} icone(s) connue(s) avant)");
 }
 
+/// Les messages qu'un clic droit envoie à l'application, `(wParam, lParam)` —
+/// la forme dépend de la version qu'elle a annoncée (`NIM_SETVERSION`).
+/// D'après `fursonek/smooth` (GPL-3.0), `crates/platform/src/tray.rs`.
+fn messages_du_clic_droit(version: u32, uid: u32, x: i32, y: i32) -> Vec<(usize, isize)> {
+    let forme = |msg: u32| {
+        if version >= 4 {
+            let point = (usize::from(y as u16) << 16) | usize::from(x as u16);
+            (point, ((uid << 16) | msg) as isize)
+        } else {
+            (uid as usize, msg as isize)
+        }
+    };
+    let mut messages = vec![forme(WM_RBUTTONDOWN), forme(WM_RBUTTONUP)];
+    if version >= 3 {
+        messages.push(forme(WM_CONTEXTMENU));
+    }
+    messages
+}
+
+/// **DEMANDE À L'APPLICATION D'OUVRIR SON MENU**, sans souris simulée ni panneau
+/// à ouvrir. `false` = le flux ne sait pas assez sur cette icône, à l'appelant
+/// de prendre l'ancien chemin.
+///
+/// ⚠️ La VERSION doit avoir été entendue : envoyée dans la mauvaise forme, la
+/// demande est ignorée en silence, et aucun repli ne pourrait le savoir.
+pub fn ouvrir_le_menu(nom: &str) -> bool {
+    let connues = icones();
+    let tips: Vec<&str> = connues.iter().map(|i| i.tip.as_str()).collect();
+    let Some(icone) = correspondance(nom, &tips).map(|i| &connues[i]) else { return false };
+    let (Some(rappel), Some(version)) = (icone.rappel, icone.version) else { return false };
+    let fenetre = HWND(icone.fenetre as i32 as isize as *mut _);
+    let mut point = POINT::default();
+    if !unsafe { IsWindow(Some(fenetre)) }.as_bool() || unsafe { GetCursorPos(&mut point) }.is_err() {
+        return false;
+    }
+    let pid = pid_de(icone.fenetre);
+    let _ = unsafe { AllowSetForegroundWindow(pid) };
+    messages_du_clic_droit(version, icone.uid, point.x, point.y)
+        .into_iter()
+        .all(|(w, l)| unsafe { SendNotifyMessageW(fenetre, rappel, WPARAM(w), LPARAM(l)) }.is_ok())
+}
+
 /// La liste blanche de zebar — voir `tray_spy_probe::doit_relayer`.
 fn doit_relayer(msg: u32) -> bool {
     msg == WM_COPYDATA || msg == WM_ACTIVATEAPP || msg == WM_COMMAND || msg >= WM_USER
@@ -471,7 +550,11 @@ unsafe fn relayer(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         let _ = unsafe { PostMessageW(Some(cible), msg, wparam, lparam) };
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     } else {
-        unsafe { SendMessageW(cible, msg, Some(wparam), Some(lparam)) }
+        let mut reponse = 0usize;
+        unsafe {
+            SendMessageTimeoutW(cible, msg, wparam, lparam, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, DELAI_DU_RELAIS_MS, Some(&mut reponse));
+        }
+        LRESULT(reponse as isize)
     }
 }
 
@@ -763,5 +846,29 @@ Désactivé", "PowerToys v0.101", "Steam"];
         assert_eq!(correspondance("Discord", &tips), None);
         assert_eq!(correspondance("", &tips), None);
         assert_eq!(correspondance("Absent", &tips), None);
+    }
+}
+
+#[cfg(test)]
+mod tests_du_menage {
+    use super::*;
+
+    #[test]
+    fn le_clic_droit_suit_la_version_annoncee() {
+        let ancienne = messages_du_clic_droit(0, 7, 100, 200);
+        assert_eq!(ancienne, vec![(7, WM_RBUTTONDOWN as isize), (7, WM_RBUTTONUP as isize)]);
+        assert_eq!(messages_du_clic_droit(3, 7, 100, 200).last(), Some(&(7, WM_CONTEXTMENU as isize)));
+        let moderne = messages_du_clic_droit(4, 7, -5, 200);
+        assert_eq!(moderne.len(), 3);
+        assert_eq!(moderne[0].0, (200 << 16) | 0xFFFB, "x négatif : écran à gauche du principal");
+        assert_eq!(moderne[0].1, ((7 << 16) | WM_RBUTTONDOWN) as isize);
+    }
+
+    #[test]
+    fn les_icones_des_fenetres_mortes_partent_et_elles_seules() {
+        let mut table: HashMap<(u32, u32), ()> = [((1, 0), ()), ((1, 1), ()), ((2, 0), ())].into_iter().collect();
+        assert!(retenir_les_vivantes(&mut table, |f| f == 1));
+        assert_eq!(table.len(), 2);
+        assert!(!retenir_les_vivantes(&mut table, |f| f == 1), "rien à retirer : pas de nouvelle révision");
     }
 }

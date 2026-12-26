@@ -5140,3 +5140,24 @@ x en radians	x in radians
 Fond blanc	White background
 Fond noir	Black background
 Capture de zone	Area capture
+Proposer de copier les codes de connexion reçus en notification	Offer to copy sign-in codes received in notifications
+Lit le texte des notifications, sur cet ordinateur seulement. Le code copié n'entre pas dans l'historique du presse-papiers.	Reads notification text, on this computer only. The copied code is kept out of clipboard history.
+Ajout rapide : Dentiste demain 15h, puis Entrée	Quick add: Dentist tomorrow 3pm, then Enter
+Mode d'alimentation	Power mode
+Temps d'écran	Screen time
+Mesurer le temps passé dans chaque programme	Measure the time spent in each program
+Gardé sur cet ordinateur seulement, trente jours au plus. Aucun titre de fenêtre n'est enregistré.	Kept on this computer only, thirty days at most. No window title is recorded.
+Sept derniers jours	Last seven days
+Effacer les mesures	Clear the measurements
+Désinstaller…	Uninstall…
+Luminosité {}	Brightness {}
+Désinstaller « {} » ?	Uninstall “{}”?
+Son programme de désinstallation va s'ouvrir.	Its uninstaller will open.
+Aucun désinstalleur sûr pour « {} ».	No uninstaller is certain for “{}”.
+Ouvrir la liste des applications de Windows ?	Open the Windows list of apps?
+Copier {}	Copy {}
+Il manque un titre, par exemple : Dentiste demain 15h	A title is missing, for example: Dentist tomorrow 3pm
+Demandes d'autorisation	Permission requests
+Afficher tout de suite les demandes de droits d'administrateur	Show administrator permission requests right away
+Sans ce réglage, Windows peut les garder en attente dans sa barre des tâches, que NeuraDesk masque.	Without this setting, Windows may keep them waiting on its taskbar, which NeuraDesk hides.
+Un programme attend votre autorisation. L'afficher ?	A program is waiting for your permission. Show it?

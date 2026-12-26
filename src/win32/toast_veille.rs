@@ -88,7 +88,10 @@ pub fn est_actif() -> bool {
 /// **LE RELEVÉ, À CHAQUE FRAME** — il ne touche la base qu'une fois par
 /// `CADENCE`, et ne fait que RETENIR : le toast, lui, est déjà à l'écran.
 pub fn surveiller() {
-    if !est_actif() {
+    let codes = crate::win32::codes_connexion::est_actif();
+    if !est_actif() && !codes {
+        // Sans cela, rallumer montrerait tout ce qui est arrivé entre-temps.
+        DERNIER.with(|cell| cell.set(None));
         return;
     }
     let maintenant = Instant::now();
@@ -126,7 +129,15 @@ pub fn surveiller() {
             titre.chars().count(),
             toast.message.chars().count()
         );
-        crate::win32::bandeau::retenir(&titre, &toast.message);
+        let code = codes
+            .then(|| crate::win32::codes_connexion::trouver(&format!("{}\n{}", toast.titre, toast.message)))
+            .flatten();
+        match code {
+            // Un code s'AFFICHE, avec son bouton : le retenir seul ne servirait à rien.
+            Some(code) => crate::win32::bandeau::montrer_code(&titre, &toast.message, code),
+            None if est_actif() => crate::win32::bandeau::retenir(&titre, &toast.message),
+            None => {}
+        }
     }
 }
 

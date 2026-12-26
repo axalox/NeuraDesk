@@ -1345,6 +1345,11 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             // le crochet qui déplace le vrai toast, désactiver le laisse en bas
             // à droite. Rien n'est écrit dans Windows. Rien ne va dans
             // `SettingsRefs`.
+            // Les codes de connexion repérés dans les notifications (voir
+            // `win32::codes_connexion`).
+            ["codes-connexion", flag] => {
+                crate::config::save_bool_setting(crate::win32::codes_connexion::REGLAGE, *flag == "1");
+            }
             ["toasts-horloge", flag] => {
                 crate::win32::toast_veille::set_enabled(*flag == "1");
             }
@@ -1378,6 +1383,12 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 config::save_autocollant_effets(contour, *v == "1");
             }
             ["masquage-auto", v] => config::save_masquage_auto(*v == "1"),
+            ["temps-ecran", v] => {
+                config::save_bool_setting(crate::win32::temps_ecran::REGLAGE, *v == "1");
+                crate::win32::temps_ecran::perimer();
+            }
+            ["temps-ecran-effacer"] => crate::win32::temps_ecran::effacer(),
+            ["demande-droits", v] => config::save_bool_setting(crate::win32::demande_droits::REGLAGE, *v == "1"),
             ["masquage-mots", encoded] => config::save_masquage_mots(&crate::win32::cef_app::percent_decode(encoded)),
             ["widgets-scripts", v] => {
                 crate::win32::widgets_scripts::set_actif(*v == "1");
@@ -6040,6 +6051,9 @@ fn push_state(refs: &mut SettingsRefs) {
         objet.insert("widgetsScripts".into(), json!(crate::win32::widgets_scripts::actif()));
         objet.insert("masquageMots".into(), json!(config::load_masquage_mots()));
         objet.insert("masquageAuto".into(), json!(config::load_masquage_auto()));
+        objet.insert("tempsEcran".into(), crate::win32::temps_ecran::etat());
+        objet.insert("demandeDroits".into(), json!(config::load_bool_setting_or(crate::win32::demande_droits::REGLAGE, true)));
+        objet.insert("codesDeConnexion".into(), json!(crate::win32::codes_connexion::est_actif()));
         let (autocollant_contour, autocollant_ombre) = config::load_autocollant_effets();
         objet.insert("autocollantModele".into(), json!(config::load_autocollant_modele().cle()));
         objet.insert("autocollantContour".into(), json!(autocollant_contour));

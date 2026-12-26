@@ -653,6 +653,24 @@ pub fn dispatch_actions() {
                     push_state();
                 }
             }
+            // « Dentiste demain 15h » (voir `win32::saisie_rapide`).
+            "rapide" => {
+                let v = json_de(reste);
+                let texte = v.get("texte").and_then(Value::as_str).unwrap_or("");
+                let compris = crate::win32::saisie_rapide::analyser(texte, aujourdhui());
+                cef_popup::execute_js(&SLOT, &format!("if (window.rapideFait) window.rapideFait({})", compris.is_some()));
+                if let Some(s) = compris {
+                    let demande = json!({
+                        "calendrier": v.get("calendrier"),
+                        "titre": s.titre,
+                        "debut": s.jour.ecrire(),
+                        "heure": s.heure.map(|m| format!("{:02}:{:02}", m / 60, m % 60)),
+                    });
+                    JOUR.with(|j| j.set(Some(s.jour)));
+                    MOIS.with(|m| m.set((s.jour.an, s.jour.mois)));
+                    modifier("rapide", |m, a, t| actions::enregistrer_evenement(m, &demande, a, t));
+                }
+            }
             "evenement-enregistrer" => {
                 let v = json_de(reste);
                 modifier("evenement-enregistrer", |m, a, t| actions::enregistrer_evenement(m, &v, a, t));
@@ -758,12 +776,12 @@ mod tests {
         }
     }
 
-    fn verbes_connus() -> [&'static str; 27] {
+    fn verbes_connus() -> [&'static str; 28] {
         [
             "deplacer", "epingler", "fermer", "ready", "actualiser", "mois", "jour", "aujourdhui", "calendrier-enregistrer", "calendrier-supprimer",
             "calendrier-voir", "evenement-enregistrer", "evenement-supprimer", "commentaire-ajouter", "commentaire-supprimer", "memo-enregistrer",
             "memo-fait", "memo-supprimer", "ics-exporter", "ics-importer", "partage-creer", "partage-rejoindre", "partage-quitter", "partage-ecoute",
-            "partage-synchroniser", "partage-inviter", "aide",
+            "partage-synchroniser", "partage-inviter", "aide", "rapide",
         ]
     }
 

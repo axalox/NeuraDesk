@@ -3579,6 +3579,10 @@
       return JSON.stringify({
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
+        droits: state.demandeDroits,
+        codes: state.codesDeConnexion,
+        // La case, et la présence de mesures — pas les durées, qui avancent sans cesse.
+        temps: state.tempsEcran ? [state.tempsEcran.actif, !!state.tempsEcran.semaine.total] : "",
         // ⛔ Tout ce qui pilote des boutons : mode, configurations, règles, capture en cours/prise.
         // ⛔ La liste des appareils de la batterie : les noms choisis et « masqué » pilotent des boutons
       // sélectionnés (voir `reglages-structure-key-oubliee`). PAS le niveau de charge ni les curseurs :
@@ -6934,11 +6938,40 @@
       });
 
       section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Demandes d'autorisation"]));
+        checkboxRow(box, state.demandeDroits !== false, "Afficher tout de suite les demandes de droits d'administrateur", (checked) => go("demande-droits", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Sans ce réglage, Windows peut les garder en attente dans sa barre des tâches, que NeuraDesk masque."]));
+      });
+
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Temps d'écran"]));
+        const t = state.tempsEcran || { actif: false, jour: { total: 0, programmes: [] }, semaine: { total: 0, programmes: [] } };
+        checkboxRow(box, t.actif, "Mesurer le temps passé dans chaque programme", (checked) => go("temps-ecran", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Gardé sur cet ordinateur seulement, trente jours au plus. Aucun titre de fenêtre n'est enregistré."]));
+        const duree = (s) => s >= 3600 ? Math.floor(s / 3600) + " h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") : Math.floor(s / 60) + " min";
+        for (const [titre, r] of [["Aujourd'hui", t.jour], ["Sept derniers jours", t.semaine]]) {
+          if (!r.total) continue;
+          box.appendChild(el("h3", {}, [titre]));
+          for (const [nom, secondes] of r.programmes) {
+            box.appendChild(el("div", { style: "display: flex; justify-content: space-between; gap: 12px" },
+              [el("span", { "data-no-i18n": "" }, [nom]), el("span", { "data-no-i18n": "" }, [duree(secondes)])]));
+          }
+        }
+        if (t.semaine.total) {
+          const effacer = el("button", { class: "action" }, ["Effacer les mesures"]);
+          effacer.addEventListener("click", () => go("temps-ecran-effacer"));
+          box.appendChild(effacer);
+        }
+      });
+
+      section(scroll, (box) => {
         box.appendChild(el("h2", {}, ["Notifications de Windows"]));
         // Désactivé par défaut, et l'indice dit EXACTEMENT ce qui est lu — comme
         // celui du clignotement, qui promet l'inverse : ce réglage-ci lit le
         // CONTENU des messages, et l'utilisateur doit le savoir AVANT de cocher.
         checkboxRow(box, state.toastsSousLHorloge, "Afficher les notifications de Windows sous l'horloge", (checked) => go("toasts-horloge", checked ? "1" : "0"));
+        checkboxRow(box, state.codesDeConnexion, "Proposer de copier les codes de connexion reçus en notification", (checked) => go("codes-connexion", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Lit le texte des notifications, sur cet ordinateur seulement. Le code copié n'entre pas dans l'historique du presse-papiers."]));
         // ⛔ L'INDICE A CHANGÉ LE 2026-11-02 AVEC LE MÉCANISME (voir
         // `win32::toast_natif`) : plus rien n'est coupé, le vrai toast est DÉPLACÉ.
         // La lecture du contenu reste annoncée : elle nourrit l'historique.

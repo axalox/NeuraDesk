@@ -24,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::alim_ecran;
 use crate::win32::eveil;
 use crate::win32::menu;
 
@@ -68,7 +69,15 @@ pub fn preload(gfx: &GfxDevice) {
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     CONTENT_SCALE.with(|c| c.set(content_scale));
     cef_popup::toggle(&SLOT, &SPEC, rect, gfx);
+    alim_ecran::relire();
     push_state();
+}
+
+/// La hauteur du menu, ESTIMÉE (voir `cef_popup::button_list_height`) : quinze
+/// boutons, trois séparateurs, la ligne d'état, le titre du mode, et un titre
+/// plus un curseur par écran réglable.
+pub fn hauteur() -> i32 {
+    cef_popup::button_list_height(15, 3, 2 + 2 * alim_ecran::nombre_d_ecrans())
 }
 
 /// Repousse l'état « Garder éveillé » (voir `push_state`) tant que la fenêtre
@@ -85,11 +94,11 @@ pub fn refresh_if_visible() {
 /// SEUL moyen pour cette page de savoir si « Garder éveillé » est actif (voir
 /// `win32::eveil`, qui porte la demande Windows elle-même).
 fn push_state() {
-    let cle = eveil::cle();
+    let cle = format!("{}|{}|{:?}", eveil::cle(), alim_ecran::revision(), alim_ecran::mode_courant());
     if PAYLOAD.with(|p| p.borrow().as_deref() == Some(cle.as_str())) {
         return;
     }
-    let payload = json!({ "eveil": eveil::json() });
+    let payload = json!({ "eveil": eveil::json(), "alim": alim_ecran::etat() });
     PAYLOAD.with(|p| *p.borrow_mut() = Some(cle));
     cef_popup::execute_js(&SLOT, &format!("window.setState({payload})"));
 }
@@ -159,8 +168,8 @@ mod tests {
     /// `dispatch_power_or_quit_action`) — même lecture que `cef_network`.
     const APP: &str = include_str!("../app.rs");
 
-    /// Les verbes `power/…` que la page envoie. `power/eveil/<minutes>` est
-    /// ramené au PRÉFIXE `power/eveil/`, que le dispatch traite comme tel.
+    /// Les verbes `power/…` que la page envoie. Ceux qui portent un argument
+    /// sont ramenés à leur PRÉFIXE, que le dispatch traite comme tel.
     fn verbes_de_la_page() -> Vec<String> {
         let mut v: Vec<String> = PAGE
             .match_indices("neuradesk://")
@@ -171,11 +180,10 @@ mod tests {
             })
             .filter(|v| v.starts_with("power/"))
             .map(|v| {
-                if v.starts_with("power/eveil/") {
-                    "power/eveil/".to_string()
-                } else {
-                    v
-                }
+                ["power/eveil/", "power/mode/", "power/lum/"]
+                    .into_iter()
+                    .find(|p| v.starts_with(p))
+                    .map_or(v.clone(), str::to_string)
             })
             .collect();
         v.sort();
@@ -229,10 +237,10 @@ mod tests {
     /// d'un clic. Le compte fait foi des DEUX côtés.
     #[test]
     fn la_hauteur_estimee_suit_le_contenu_de_la_page() {
-        assert_eq!(PAGE.matches("</button>").count(), 12, "compter les boutons RÉELS (les commentaires citent `<button`)");
-        assert_eq!(PAGE.matches("<hr>").count(), 2);
+        assert_eq!(PAGE.matches("</button>").count(), 15, "compter les boutons RÉELS (les commentaires citent `<button`)");
+        assert_eq!(PAGE.matches("<hr>").count(), 3);
         assert_eq!(
-            APP.matches("button_list_height(12, 2, 1)").count(),
+            APP.matches("cef_test_window::hauteur()").count(),
             2,
             "le harnais (cef-test) ET le vrai clic sur l'icône Alimentation l'appellent"
         );

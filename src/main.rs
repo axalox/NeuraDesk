@@ -49,6 +49,8 @@ fn main() {
     // `win32::decodeur_document`) : décode et SORT. Avant `dispatch_subprocess`
     // sans le contredire — il ne lit que la ligne de commande, aucun appel CEF.
     win32::decodeur_document::executer_si_demande();
+    // LE POSEUR de réservations d'écran (voir `win32::appbar::poser`) : pose et SORT.
+    win32::appbar::executer_si_demande();
     // LE DÉTOUREUR des autocollants (voir `win32::autocollants`) : détoure et SORT — sous-processus, pour qu'un plantage d'onnxruntime ne tue pas les barres.
     win32::autocollants::executer_si_demande();
 

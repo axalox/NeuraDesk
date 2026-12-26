@@ -111,6 +111,7 @@
   .message .retirer:hover {
     opacity: 1; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.14 * var(--popup-fond-alpha, 1)));
   }
+  .copier { flex: 0 0 auto; align-self: flex-start; margin-top: 4px; font-size: 13px; font-weight: 600; }
   .vide { padding: 14px 12px; font-size: 13px; opacity: calc(.55 * max(1, var(--popup-alpha, 1))); }
 </style>
 </head>
@@ -122,6 +123,7 @@
     <button class="croix" onclick="go('fermer')" title="Fermer"><span class="ico ico-x"></span></button>
   </div>
   <div class="texte"><div class="contenu"></div></div>
+  <button class="copier cache"></button>
 </div>
 
 <div id="historique" class="cache">
@@ -162,6 +164,10 @@
     vueBandeau.querySelector(".titre").textContent = dernier.titre;
     vueBandeau.querySelector(".texte .contenu").textContent = dernier.texte;
     vueBandeau.querySelector(".quand").textContent = dernier.quand;
+    const copier = vueBandeau.querySelector(".copier");
+    copier.classList.toggle("cache", !dernier.code);
+    copier.textContent = dernier.code ? "Copier " + dernier.code : "";
+    copier.onclick = () => go("copier", dernier.id);
     ajusterLesLignes();
   }
 
@@ -211,6 +217,7 @@
              ["✕"]),
         ]),
         el("div", { class: "texte" }, [m.texte]),
+        ...(m.code ? [el("button", { class: "copier", onclick: () => go("copier", m.id) }, ["Copier " + m.code])] : []),
       ]));
     }
     liste.scrollTop = defilement;

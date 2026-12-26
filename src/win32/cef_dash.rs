@@ -479,6 +479,11 @@ fn dispatch_actions(dock: &mut Dock) {
                 handle_launch_admin(index);
                 false
             }
+            ["desinstaller", index] => {
+                handle_desinstaller(index);
+                false
+            }
+
             ["rescan"] => {
                 request_rescan();
                 false
@@ -580,6 +585,32 @@ fn handle_launch(index: &str) {
         push_state();
         cef_popup::hide_if_visible(&SLOT);
     }
+}
+
+/// Confirmation puis désinstalleur du programme (voir `win32::desinstaller`).
+fn handle_desinstaller(index: &str) {
+    let Ok(index) = index.parse::<usize>() else { return };
+    let Some((nom, lien)) = DATA.with(|d| {
+        d.borrow().apps.get(index).map(|app| {
+            let lien = match &app.launch {
+                crate::win32::apps::AppLaunch::Shortcut { target, shortcut_path } => {
+                    Some((target.clone(), shortcut_path.clone()))
+                }
+                _ => None,
+            };
+            (app.name.clone(), lien)
+        })
+    }) else {
+        return;
+    };
+    // Un raccourci qui porte des arguments (appli web, jeu d'un lanceur)
+    // n'est pas son programme ; illisible, on n'en sait rien non plus.
+    let exe = lien
+        .filter(|(_, l)| crate::win32::apps::resolve_shortcut(l).is_some_and(|s| s.arguments.is_empty()))
+        .map(|(cible, _)| cible.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    cef_popup::hide_if_visible(&SLOT);
+    crate::win32::desinstaller::demander(nom, exe);
 }
 
 /// ⭐ **« EXÉCUTER EN TANT QU'ADMINISTRATEUR »** — DEMANDE EXPLICITE (2026-10-23) :

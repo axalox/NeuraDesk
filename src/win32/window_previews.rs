@@ -33,6 +33,7 @@
 
 use std::cell::RefCell;
 
+use crate::win32::glisser_apercu;
 use windows::core::{w, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
@@ -42,7 +43,7 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsWindow, LoadCursorW, RegisterClassExW,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE,
-    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_LBUTTONUP, WM_SETCURSOR,
+    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR,
     WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -319,6 +320,10 @@ impl PreviewPanel {
     pub fn contains_screen_point(&self, x: i32, y: i32) -> bool {
         if !self.visible {
             return false;
+        }
+        // Une vignette qu'on glisse hors du panneau : il reste ouvert.
+        if glisser_apercu::en_cours(self.hwnd) {
+            return true;
         }
         let [px, py, pw, ph] = self.screen_rect;
         (x as f32) >= px && (x as f32) < px + pw && (y as f32) >= py && (y as f32) < py + ph
@@ -821,24 +826,43 @@ fn click_through_applied(current: isize, click_through: bool) -> isize {
     }
 }
 
-/// Chemin du wndproc du panneau : relais pour tout, sauf le clic, qui désigne la
-/// fenêtre à activer.
+/// La vignette sous ce point, en coordonnées CLIENT (le repère de `HIT_CELLS`).
+fn vignette_sous(lparam: LPARAM) -> Option<HWND> {
+    let x = (lparam.0 & 0xFFFF) as i16 as f32;
+    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+    HIT_CELLS.with(|cells| {
+        cells
+            .borrow()
+            .iter()
+            .find(|(rect, _)| x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3])
+            .map(|(_, target)| *target)
+    })
+}
+
+/// Chemin du wndproc du panneau : relais pour tout, sauf la souris — un clic
+/// désigne la fenêtre à activer, un glissement la déplace.
 unsafe extern "system" fn preview_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_LBUTTONDOWN => {
+            if let Some(cible) = vignette_sous(lparam) {
+                glisser_apercu::saisir(hwnd, cible);
+            }
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED => {
+            glisser_apercu::oublier();
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            glisser_apercu::bouger();
+            LRESULT(0)
+        }
         WM_LBUTTONUP => {
-            // Les coordonnées d'un message souris sont en pixels CLIENT, déjà
-            // dans le repère de `HIT_CELLS`.
-            let x = (lparam.0 & 0xFFFF) as i16 as f32;
-            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            let clicked = HIT_CELLS.with(|cells| {
-                cells
-                    .borrow()
-                    .iter()
-                    .find(|(rect, _)| {
-                        x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
-                    })
-                    .map(|(_, target)| *target)
-            });
+            let clicked = match glisser_apercu::lacher(hwnd) {
+                glisser_apercu::Fin::Clic => vignette_sous(lparam),
+                glisser_apercu::Fin::Deplacee(cible) => Some(cible),
+                glisser_apercu::Fin::Abandon => return LRESULT(0),
+            };
             if clicked.is_some() {
                 CLICKED.with(|c| *c.borrow_mut() = clicked);
             } else {

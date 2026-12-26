@@ -62,7 +62,7 @@
   }
   /* La ligne d'état de « Garder éveillé » — même gabarit que les titres de
      section (voir assets/popups/context.html, `.section-title`). */
-  .etat {
+  .etat, .section-title {
     padding: 10px 14px 4px;
     font-size: 0.95em;
     opacity: 0.7;
@@ -86,6 +86,12 @@
     <button onclick="location.href='neuradesk://power/restart'">Redémarrer</button>
     <button onclick="location.href='neuradesk://power/shutdown'">Arrêter</button>
     <button onclick="location.href='neuradesk://power/logoff'">Déconnexion</button>
+    <hr>
+    <div class="section-title">Mode d'alimentation</div>
+    <button data-mode="eco" onclick="location.href='neuradesk://power/mode/eco'">Économie</button>
+    <button data-mode="equilibre" onclick="location.href='neuradesk://power/mode/equilibre'">Équilibré</button>
+    <button data-mode="perf" onclick="location.href='neuradesk://power/mode/perf'">Performances</button>
+    <div id="luminosites"></div>
     <hr>
     <!-- « Garder éveillé » — idée n°7 de FluidWin (comodita.h) : l'ordinateur
          ne se met plus en veille et l'écran ne s'éteint plus (voir
@@ -118,7 +124,42 @@
     }
     // Appelée depuis Rust (win32::cef_test_window::push_state) — voir le
     // commentaire de la section « Garder éveillé » plus haut.
+    var nbEcrans = -1;
+    function montrerAlimentation(a) {
+      if (!a) return;
+      document.querySelectorAll("button[data-mode]").forEach(function (b) {
+        b.style.fontWeight = b.dataset.mode === a.mode ? "700" : "";
+        b.setAttribute("aria-pressed", String(b.dataset.mode === a.mode));
+      });
+      // Reconstruits seulement quand le NOMBRE d'écrans change : un curseur
+      // refait sous les doigts lâcherait le glissement.
+      if (a.ecrans.length === nbEcrans) {
+        document.querySelectorAll("#luminosites input").forEach(function (c, i) {
+          if (c !== document.activeElement) c.value = a.ecrans[i];
+        });
+        return;
+      }
+      nbEcrans = a.ecrans.length;
+      var boite = document.getElementById("luminosites");
+      boite.replaceChildren();
+      a.ecrans.forEach(function (pct, i) {
+        var titre = document.createElement("div");
+        titre.className = "section-title";
+        titre.textContent = "Luminosité " + (i + 1);
+        var curseur = document.createElement("input");
+        curseur.type = "range";
+        curseur.min = 0;
+        curseur.max = 100;
+        curseur.value = pct;
+        curseur.style.width = "100%";
+        curseur.addEventListener("change", function () {
+          location.href = "neuradesk://power/lum/" + i + "/" + curseur.value;
+        });
+        boite.append(titre, curseur);
+      });
+    }
     window.setState = function (s) {
+      montrerAlimentation(s.alim);
       var json = JSON.stringify(s);
       if (json === dernier) return;
       dernier = json;

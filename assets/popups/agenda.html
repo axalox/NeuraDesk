@@ -288,6 +288,10 @@
   </div>
 
   <div id="corps">
+    <input id="rapide" type="text" maxlength="200" autocomplete="off"
+      placeholder="Ajout rapide : Dentiste demain 15h, puis Entrée"
+      style="width: 100%; box-sizing: border-box; margin: 4px 0;">
+    <div id="rapide-erreur" hidden>Il manque un titre, par exemple : Dentiste demain 15h</div>
     <!-- ── Le mois ── -->
     <div id="vue-mois" class="vue">
       <div id="navigation">
@@ -532,6 +536,16 @@
     deja[cle] = s;
     return true;
   }
+  $("rapide").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || !this.value.trim()) return;
+    go("rapide/" + arg({ calendrier: calendrierParDefaut(), texte: this.value }));
+  });
+  // Rust dit si la phrase a été comprise : sinon elle reste dans le champ.
+  window.rapideFait = function (compris) {
+    if (compris) $("rapide").value = "";
+    $("rapide-erreur").hidden = compris;
+  };
+
   function calendrierParDefaut() {
     return etat.calendriers.length ? etat.calendriers[0].id : null;
   }
