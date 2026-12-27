@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<!--
+  « FONCTIONNEMENT » — le panneau ouvert par le clic droit sur le logo (voir
+  `win32::cef_fonctionnement`). ÉTAT REÇU : { contentScale }. VERBES : close, aide, ready.
+  L'Aide dit comment faire ; ici, comment ça marche. Version anglaise : `fonctionnement.en.html`.
+  Style repris d'`aide.html` (mêmes variables de thème).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<script src="menu_contextuel.js"></script>
+<style>
+  html { --text-scale: 1; font-family: var(--nd-police); }
+  html, body { height: 100%; }
+  body {
+    margin: 0; font-size: 14px; display: flex; flex-direction: column; overflow: hidden; user-select: none;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    zoom: var(--text-scale); width: calc(100vw / var(--text-scale)); height: calc(100vh / var(--text-scale));
+  }
+  header { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 8px 12px 0; flex: 0 0 auto; }
+  .close-btn { background: none; border: none; color: inherit; cursor: pointer; font-size: 16px;
+    opacity: calc(.8 * max(1, var(--popup-alpha, 1))); padding: 2px 6px; border-radius: var(--nd-rayon-controle, 6px); }
+  .close-btn:hover { opacity: 1; background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
+  #corps { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 18px 24px; user-select: text; }
+  h1 { font-size: 20px; margin: 4px 0 8px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 22px 0 6px; }
+  h3 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  p, li { line-height: 1.5; opacity: calc(.9 * max(1, var(--popup-alpha, 1))); }
+  p { margin: 6px 0; }
+  ul { margin: 6px 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  b { font-weight: 600; }
+  kbd { font-family: inherit; font-size: 12px; font-weight: 600; padding: 1px 5px; border-radius: var(--nd-rayon-petit, 4px);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.14 * var(--popup-fond-alpha, 1))); }
+  #page { flex: 1 1 auto; min-height: 0; display: flex; }
+  nav { flex: 0 0 190px; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 18px 14px; overflow-y: auto; user-select: none; }
+  nav button { text-align: left; }
+  nav button, .lien { font: inherit; font-size: 12.5px; color: inherit; cursor: pointer; border: none; padding: 4px 10px;
+    border-radius: var(--nd-rayon-controle, 6px);
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1))); }
+  nav button:hover, .lien:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.2 * var(--popup-fond-alpha, 1))); }
+  figure { margin: 10px 0; }
+  figure img, figure svg { display: block; width: 100%; height: auto; border-radius: var(--nd-rayon-controle, 6px); -webkit-user-drag: none; }
+  figure.petite { max-width: 240px; }
+  figcaption { font-size: 12px; opacity: .8; margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td { padding: 4px 8px 4px 0; vertical-align: top; line-height: 1.45;
+    border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.14 * var(--popup-fond-alpha, 1))); }
+</style>
+</head>
+<body>
+  <header><button class="close-btn" onclick="go('close')" title="Fermer"><span class="ico ico-x"></span></button></header>
+  <div id="page">
+  <nav>
+    <button data-vers="ensemble">Vue d'ensemble</button>
+    <button data-vers="barres">Les barres</button>
+    <button data-vers="dash">Le Dash</button>
+    <button data-vers="clics">Clic droit et Ctrl</button>
+    <button data-vers="panneaux">Panneaux et applets</button>
+    <button data-vers="fenetres">Fenêtres et écrans</button>
+    <button data-vers="interieur">Sous le capot</button>
+    <button data-vers="donnees">Vos données</button>
+    <button data-vers="reseau">Internet</button>
+    <button data-vers="vie">Démarrer, mettre à jour, quitter</button>
+  </nav>
+  <div id="corps">
+  <h1>Comment fonctionne NeuraDesk</h1>
+  <p>NeuraDesk est un bureau posé <b>par-dessus</b> Windows. Il ne modifie pas Windows : quand
+  on le quitte, la barre des tâches et la zone de travail reviennent telles qu'elles étaient.</p>
+
+
+  <h2 id="ensemble">Vue d'ensemble</h2>
+  <figure>
+    <img src="fonctionnement_apercu.png" alt="Le bureau NeuraDesk">
+    <figcaption>Le dock à gauche, la barre du haut, les zones d'applets à droite, la barre du bas,
+    et au milieu la zone libre où travaillent vos fenêtres.</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 320 180" role="img" aria-label="Disposition de l'écran">
+      <g fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".5">
+        <rect x="1" y="1" width="318" height="16"/>
+        <rect x="1" y="19" width="30" height="142"/>
+        <rect x="289" y="19" width="30" height="142"/>
+        <rect x="1" y="163" width="318" height="16"/>
+        <rect x="33" y="19" width="254" height="142" fill-opacity="0" stroke-dasharray="4 3"/>
+      </g>
+      <g fill="currentColor" font-size="8" text-anchor="middle">
+        <text x="160" y="12">Barre du haut</text>
+        <text x="16" y="92">Dock</text>
+        <text x="304" y="92">Zones</text>
+        <text x="160" y="174">Barre du bas</text>
+        <text x="160" y="88" font-size="10">Zone libre</text>
+        <text x="160" y="102">vos fenêtres et les panneaux de NeuraDesk</text>
+      </g>
+    </svg>
+  </figure>
+  <p>NeuraDesk <b>réserve</b> la place de ses barres auprès de Windows : une fenêtre agrandie
+  s'arrête à leur bord au lieu de passer dessous.</p>
+
+  <h2 id="barres">Les barres</h2>
+  <table>
+    <tr><td><b>Dock</b> (gauche)</td><td>Les applications épinglées et celles qui sont ouvertes. Les icônes
+    grossissent au survol, un indicateur marque les fenêtres ouvertes. On y range des dossiers, des
+    sous-docks et des zones à la souris. Le logo, en tête, ouvre le Dash.</td></tr>
+    <tr><td><b>Barre du haut</b></td><td>Bureaux virtuels avec aperçus, horloge et calendrier, état du PC,
+    réseau, son, zone de notification et alimentation. Les notifications de Windows peuvent y être
+    reprises.</td></tr>
+    <tr><td><b>Zones</b> (droite)</td><td>Des groupes d'icônes nommés : les applets intégrées, vos
+    logiciels, des réglages. Chaque zone se déplace avec son contenu.</td></tr>
+    <tr><td><b>Barre du bas</b></td><td>Les fenêtres ouvertes, que l'on peut réordonner, et les accès aux
+    dossiers et aux disques.</td></tr>
+  </table>
+  <p>Un <b>clic gauche</b> agit. Un <b>clic droit</b> ouvre le menu de ce qu'on vise : c'est la règle
+  partout. Le clic droit sur le logo ouvre les réglages, le rechargement, ce document et « À propos ».</p>
+  <figure class="petite">
+    <img src="fonctionnement_menu.png" alt="Le menu du clic droit sur le logo.">
+    <figcaption>Le menu du clic droit sur le logo.</figcaption>
+  </figure>
+
+  <h2 id="dash">Le Dash</h2>
+  <p>La grille de toutes les applications, rangées par catégories. La liste vient des raccourcis et des
+  applications installées ; elle est gardée en cache pour s'ouvrir sans attendre.</p>
+  <ul>
+    <li><b>Chercher</b> : un début de nom, des initiales (« vsc »), un nom mal tapé, ou ce que fait le
+    programme (« navigateur »). <kbd>Entrée</kbd> lance la première tuile.</li>
+    <li><b>Apprendre</b> : ce que vous choisissez pour une saisie passe ensuite devant.</li>
+    <li><b>Oublier</b> : « Fréquemment utilisés » divise le poids d'un lancement par deux tous les
+    quatorze jours.</li>
+  </ul>
+  <p><kbd>Alt</kbd>+<kbd>Espace</kbd> ouvre la <b>recherche unique</b>, depuis n'importe quel programme :
+  applications, réglages, commandes, calculs, fichiers (avec Everything), texte <i>dans</i> les fichiers,
+  et texte visible dans vos images si vous l'activez.</p>
+
+  <h2 id="clics">Clic droit et touche Ctrl</h2>
+  <p>Le clic gauche lance. Le clic droit ouvre une variante ou les réglages de ce qu'on vise. <kbd>Ctrl</kbd> ajoute un troisième geste. Les applets sans ligne ci-dessous n'ont rien de plus au clic droit sur leur icône.</p>
+  <h3>Sur l'icône d'une applet</h3>
+  <table>
+    <tr><td><b>Capture d'écran</b></td><td>Clic : l'interface se retire, puis on choisit quoi capturer.<br><b>Clic droit</b> : même fenêtre, mais les barres restent affichées, pour les capturer aussi.<br><kbd>Ctrl</kbd>+clic droit : sélection directe d'une zone, sur une image figée de l'écran, barres comprises ; l'éditeur s'ouvre ensuite.</td></tr>
+    <tr><td><b>Enregistrer</b></td><td>Clic : ouvre l'enregistreur en retirant l'interface.<br><b>Clic droit</b> : le même, interface gardée.</td></tr>
+    <tr><td><b>Mascotte</b>, <b>Lecture à voix haute</b>, <b>Remappage de touches</b></td><td>Clic droit : ouvre leur rubrique dans les Réglages.</td></tr>
+    <tr><td><b>Réseau</b>, <b>Son</b></td><td>Clic droit : ouvre les paramètres Windows correspondants.</td></tr>
+    <tr><td><b>Icône de notification épinglée</b></td><td>Clic droit : son menu, ou le programme épinglé.</td></tr>
+    <tr><td><b>Dossier</b> (barre du bas)</td><td>Clic droit : le menu du dossier.</td></tr>
+    <tr><td><b>Logo</b></td><td>Clic droit : réglages, rechargement, ce document, « À propos ».</td></tr>
+  </table>
+  <h3>Sur les barres</h3>
+  <table>
+    <tr><td><kbd>Ctrl</kbd>+clic droit sur une icône</td><td>Ajoute un espace juste après elle.</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+clic droit sur le vide d'une barre</td><td>Ajoute un espace au bout ; dans la barre du haut, un séparateur entre deux éléments.</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+clic droit sur un espace</td><td>Demande s'il faut le supprimer.</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+clic droit sur un espace</td><td>Le supprime sans demander.</td></tr>
+    <tr><td><kbd>Maj</kbd>+clic droit sur une barre latérale</td><td>Ajoute un séparateur de zone.</td></tr>
+    <tr><td>Clic droit sur un espace</td><td>Règle sa taille.</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+glisser une icône</td><td>La fait passer sur une autre barre (sans Ctrl, elle reste sur la sienne).</td></tr>
+    <tr><td><kbd>Maj</kbd>+glisser un espace (barre latérale)</td><td>Change sa taille.</td></tr>
+    <tr><td>Barre ou zone verrouillée</td><td>Aucun de ces gestes n'y change quoi que ce soit.</td></tr>
+  </table>
+  <h3>À l'intérieur des outils</h3>
+  <table>
+    <tr><td><b>Terminal</b></td><td>Clic droit : menu. <kbd>Ctrl</kbd>+clic droit : couleur de ce terminal.</td></tr>
+    <tr><td><b>Lecteur vidéo</b></td><td><kbd>Ctrl</kbd>+<kbd>←</kbd> / <kbd>→</kbd> : vidéo précédente ou suivante.</td></tr>
+    <tr><td><b>Image épinglée</b></td><td>Molette : taille. <kbd>Ctrl</kbd>+molette : opacité.</td></tr>
+  </table>
+
+  <h2 id="panneaux">Panneaux et applets</h2>
+  <p>Une applet est une icône qui ouvre un outil : notes, presse-papiers, agenda, météo, terminal,
+  capture d'écran, éditeur d'image, scanner, minuteur, surveillance, serveurs SSH, couleurs, lecteur,
+  flux RSS, et d'autres.</p>
+  <ul>
+    <li>Un <b>panneau</b> (comme celui-ci) occupe la zone libre. Un seul à la fois : ouvrir un autre
+    remplace le premier.</li>
+    <li>Une <b>fenêtre</b> (jeux, « À propos », sélecteur de couleurs) se déplace et reste ouverte à côté
+    du reste.</li>
+    <li>Un <b>menu</b> se referme dès qu'on clique ailleurs.</li>
+  </ul>
+  <p><button class="lien" onclick="go('aide')">Ouvrir l'Aide : les gestes et les programmes facultatifs</button></p>
+
+  <h2 id="fenetres">Fenêtres et écrans</h2>
+  <ul>
+    <li><b>Plusieurs écrans</b> : chaque écran a ses barres, et ses propres tailles dans les Réglages.</li>
+    <li><b>Aperçus</b> : le survol d'une icône ouverte montre ses fenêtres en direct ; on peut glisser un
+    aperçu vers un autre endroit, sur n'importe quel écran.</li>
+    <li><b>Plein écran</b> : un jeu ou une vidéo peut être placé entre les barres ; sinon les barres
+    s'effacent.</li>
+  </ul>
+
+  <h2 id="interieur">Sous le capot</h2>
+  <ul>
+    <li>Le programme est écrit en <b>Rust</b>. Les barres sont dessinées avec <b>Direct3D 11</b>, par la
+    carte graphique.</li>
+    <li>Les panneaux sont des <b>pages HTML</b> affichées par CEF (le moteur de Chrome), en local. Une page
+    ne peut que demander un geste parmi une liste que le programme connaît.</li>
+    <li>Ce qui peut planter ou qui lit des fichiers inconnus (recherche dans le contenu, lecture des
+    images, synthèse vocale, enregistrement) tourne dans un <b>processus à part</b> : s'il s'arrête, les
+    barres restent. C'est pourquoi on voit plusieurs « neuradesk » dans le Gestionnaire des tâches.</li>
+    <li>La température du processeur demande un petit programme administrateur séparé ; NeuraDesk
+    lui-même ne s'exécute pas en administrateur.</li>
+  </ul>
+
+  <h2 id="donnees">Vos données</h2>
+  <p>Tout est sur votre PC, dans deux dossiers :</p>
+  <table>
+    <tr><td><b>%APPDATA%\NeuraDesk</b></td><td>Réglages, disposition, notes, historique du presse-papiers,
+    habitudes de lancement, et l'index des images s'il est activé. Ce sont des fichiers ordinaires.</td></tr>
+    <tr><td><b>%LOCALAPPDATA%\NeuraDesk</b></td><td>Caches des pages et éléments téléchargés à votre demande
+    (voix de synthèse).</td></tr>
+  </table>
+  <ul>
+    <li>Les copies marquées « secrètes » par un gestionnaire de mots de passe n'entrent pas dans
+    l'historique.</li>
+    <li>La lecture du texte des images et le remappage de touches sont <b>désactivés au départ</b>.</li>
+  </ul>
+
+  <h2 id="reseau">Internet</h2>
+  <p>NeuraDesk fonctionne sans connexion. Il contacte Internet pour ce qui en dépend :</p>
+  <table>
+    <tr><td>Mises à jour</td><td>GitHub, pour savoir si une version plus récente existe.</td></tr>
+    <tr><td>Météo</td><td>Open-Meteo (prévisions, lieux, air) et RainViewer (carte des pluies).</td></tr>
+    <tr><td>Flux RSS</td><td>Les adresses que vous ajoutez.</td></tr>
+    <tr><td>À votre demande</td><td>Téléchargement des voix, connexion SSH/FTP, agenda partagé,
+    surveillance de vos machines.</td></tr>
+  </table>
+
+  <h2 id="vie">Démarrer, mettre à jour, quitter</h2>
+  <ul>
+    <li><b>Version portable</b> : on décompresse l'archive et on lance <kbd>neuradesk.exe</kbd>.</li>
+    <li><b>Mise à jour</b> : clic droit sur le logo ▸ Rechercher les mises à jour.</li>
+    <li><b>Recharger</b> : clic droit sur le logo ▸ Recharger NeuraDesk, après un changement qui le demande.</li>
+    <li><b>Quitter</b> : bouton d'alimentation de la barre du haut ▸ Quitter NeuraDesk.</li>
+  </ul>
+  <table>
+    <tr><td><kbd>Alt</kbd>+<kbd>Espace</kbd></td><td>Recherche unique</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Maj</kbd>+<kbd>N</kbd></td><td>Réglages</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd></td><td>Lire la sélection à voix haute (voix installée)</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Alt</kbd>+<kbd>Échap</kbd></td><td>Couper le remappage de touches</td></tr>
+  </table>
+  </div>
+  </div>
+<script>
+"use strict";
+
+function go(...segments) {
+  location.href = "neuradesk://fonctionnement/" + segments.map(encodeURIComponent).join("/");
+}
+
+// Pas de `href="#…"` : la navigation est interceptée par l'hôte.
+for (const bouton of document.querySelectorAll("nav button")) {
+  bouton.addEventListener("click", () => document.getElementById(bouton.dataset.vers).scrollIntoView({ block: "start" }));
+}
+
+window.setState = (etat) => {
+  if (etat) document.documentElement.style.setProperty("--text-scale", etat.contentScale || 1);
+};
+
+go('ready');
+</script>
+</body>
+</html>

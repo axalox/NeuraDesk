@@ -67,6 +67,7 @@ pub fn preload(gfx: &GfxDevice) {
 /// `app::hide_overlay_windows` : c'est une VRAIE FENÊTRE, qu'un clic sur son applet
 /// ramène devant au lieu de la fermer.
 fn masquer_les_voisins() {
+    crate::win32::cef_fonctionnement::hide_if_visible();
     crate::win32::cef_dash::hide_if_visible();
     crate::win32::cef_settings::hide_if_visible();
     crate::win32::cef_notes::hide_if_visible();
@@ -376,11 +377,11 @@ mod tests {
     /// ⚠️ Il ne peut pas vérifier l'EXHAUSTIVITÉ (il ne connaît pas les panneaux
     /// qui existent) : il gèle ce qui est là, pour qu'un retrait se voie.
     #[test]
-    fn masquer_les_voisins_en_masque_vingt_six() {
+    fn masquer_les_voisins_en_masque_vingt_sept() {
         let source = include_str!("cef_aide.rs");
         let corps = source.split("fn masquer_les_voisins()").nth(1).unwrap_or("");
         let corps = corps.split("\n}").next().unwrap_or("");
         let n = corps.matches("hide_if_visible()").count();
-        assert_eq!(n, 26, "vingt-six panneaux partagent la zone libre (les équations depuis le 2026-12-25), pas {n}");
+        assert_eq!(n, 27, "vingt-sept panneaux partagent la zone libre (« Fonctionnement » depuis le 2026-12-27), pas {n}");
     }
 }

@@ -121,6 +121,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_automatisations::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_aide::hide_if_visible();
+    crate::win32::cef_fonctionnement::hide_if_visible();
     crate::win32::bandeau::hide_if_visible();
     crate::win32::cef_ssh::hide_if_visible();
     crate::win32::cef_terminal::hide_if_visible();

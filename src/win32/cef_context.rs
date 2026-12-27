@@ -56,7 +56,7 @@ thread_local! {
 ///
 /// **PASSÉ DE 4 À 6 LE 2026-12-25** : « Rétablir l'apparence », et « Réglages de
 /// NeuraDesk » qui n'avait pas été compté.
-pub const COLLAPSED_BUTTON_COUNT: usize = 6;
+pub const COLLAPSED_BUTTON_COUNT: usize = 7;
 
 const SPEC: PopupSpec = PopupSpec {
     class_name: w!("NeuraDeskCefContextWindow"),

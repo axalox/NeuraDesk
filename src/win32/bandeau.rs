@@ -220,6 +220,7 @@ fn masquer_les_voisins() {
     crate::win32::cef_automatisations::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_aide::hide_if_visible();
+    crate::win32::cef_fonctionnement::hide_if_visible();
     crate::win32::cef_ftp::hide_if_visible();
     crate::win32::cef_lecteur::hide_if_visible();
     crate::win32::cef_ascii::hide_if_visible();
@@ -436,7 +437,14 @@ fn ouvrir(mode: Mode, rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     // attend Échap et des clics. Voir `cef_popup::set_ouverture_sans_focus`, qui
     // porte le mécanisme.
     cef_popup::set_ouverture_sans_focus(sans_focus_pour(mode));
-    cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
+    // DÉFAUT SIGNALÉ (2026-12-27) : « les notifications qui s'ouvrent en haut de l'écran font
+    // encore se fermer le dash ouvert ». La carte se pose PAR-DESSUS ; seule la liste, un vrai
+    // menu, ferme ses voisins.
+    cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, || {
+        if ferme_les_panneaux(mode) {
+            masquer_les_voisins();
+        }
+    });
 }
 
 /// **QUEL MODE PREND LE PREMIER PLAN, ET POURQUOI.** Pure, donc vérifiable — voir
@@ -446,6 +454,11 @@ fn ouvrir(mode: Mode, rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
 /// (c'est un menu, il attend Échap et des clics).
 fn sans_focus_pour(mode: Mode) -> bool {
     mode == Mode::Bandeau
+}
+
+/// La carte est une notification : elle n'agit pas sur l'interface.
+fn ferme_les_panneaux(mode: Mode) -> bool {
+    mode == Mode::Historique
 }
 
 /// **CE QUE `app::run` APPELLE À CHAQUE FRAME** : ouvre le bandeau en attente, et
@@ -763,6 +776,8 @@ mod tests {
     #[test]
     fn la_carte_ne_prend_pas_le_premier_plan_et_l_historique_si() {
         assert!(sans_focus_pour(Mode::Bandeau), "une notification ne vole pas le clavier");
+        assert!(!ferme_les_panneaux(Mode::Bandeau), "une notification ne ferme pas le Dash ouvert");
+        assert!(ferme_les_panneaux(Mode::Historique), "la liste est un menu : elle prend la place");
         assert!(!sans_focus_pour(Mode::Historique), "la liste est un menu : elle prend le focus");
     }
 

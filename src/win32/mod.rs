@@ -439,6 +439,7 @@ pub mod tooltip;
 pub mod uwp_apps;
 pub mod usage_apps;
 pub mod index_images;
+pub mod cef_fonctionnement;
 pub mod voicemeeter;
 pub mod wallpaper_color;
 pub mod material_you;

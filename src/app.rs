@@ -7506,6 +7506,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         crate::win32::cef_recherche::preload,
         crate::win32::cef_meteo::preload,
         crate::win32::cef_aide::preload,
+        crate::win32::cef_fonctionnement::preload,
         crate::win32::bandeau::preload,
         crate::win32::cef_fenetres::preload,
         // LE SOUS-DOCK — les enfants d'un dossier de la barre du bas (lot 1 de
@@ -8431,6 +8432,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("agenda") => crate::win32::cef_agenda::toggle(
                     crate::win32::cef_agenda::rect_pour_ecran_primaire(),
                     &gfx,
+                ),
+                Some("fonctionnement") => crate::win32::cef_fonctionnement::toggle(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    1.0,
                 ),
                 Some("apropos") => crate::win32::cef_apropos::toggle(
                     crate::win32::cef_apropos::rect_pour_ecran_primaire(),
@@ -13314,6 +13320,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 // "app/about" — DEMANDE (2026-11-08) : la fenêtre « À propos de
                 // NeuraDesk » (logo, explications, version ; voir
                 // `win32::cef_apropos`). Le menu se ferme d'abord.
+                if action == "app/fonctionnement" {
+                    crate::win32::cef_context::hide_if_visible();
+                    crate::win32::cef_fonctionnement::demander();
+                    continue;
+                }
                 if action == "app/about" {
                     crate::win32::cef_context::hide_if_visible();
                     crate::win32::cef_apropos::toggle(crate::win32::cef_apropos::rect_pour_ecran_primaire(), &gfx);
@@ -14236,6 +14247,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let scale = content_scale_pour(window.hwnd, None, &secondary_screen_scales, None);
                 crate::win32::cef_aide::ouvrir_a(aide_rect_principal, &gfx, scale, &ancre);
             }
+            // « Fonctionnement », demandé par le menu du logo : même place et mêmes teintes que l'Aide.
+            if crate::win32::cef_fonctionnement::take_demande() {
+                let scale = content_scale_pour(window.hwnd, None, &secondary_screen_scales, None);
+                crate::win32::cef_fonctionnement::ouvrir(aide_rect_principal, &gfx, scale);
+            }
+            crate::win32::cef_fonctionnement::render_if_visible(aide_rect_principal, aide_tint_rgba, aide_accent.effective_palette(), dark_mode);
+            crate::win32::cef_fonctionnement::dispatch_actions();
+            crate::win32::cef_fonctionnement::refresh_if_visible();
             crate::win32::cef_aide::render_if_visible(aide_popup_rect, aide_tint_rgba, aide_accent.effective_palette(), dark_mode);
             crate::win32::cef_aide::dispatch_actions();
             crate::win32::cef_aide::refresh_if_visible();
@@ -19749,6 +19768,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("automatisations") => Some(crate::win32::cef_automatisations::debug_dump_backbuffer),
                 Some("meteo") => Some(crate::win32::cef_meteo::debug_dump_backbuffer),
                 Some("aide") => Some(crate::win32::cef_aide::debug_dump_backbuffer),
+                Some("fonctionnement") => Some(crate::win32::cef_fonctionnement::debug_dump_backbuffer),
                 Some("bandeau") => Some(crate::win32::bandeau::debug_dump_backbuffer),
                 Some("bandeau-carte") => Some(crate::win32::bandeau::debug_dump_backbuffer),
                 Some("ssh") => Some(crate::win32::cef_ssh::debug_dump_backbuffer),
@@ -24685,6 +24705,7 @@ fn hide_overlay_windows() {
     crate::win32::cef_automatisations::hide_if_visible();
     crate::win32::cef_meteo::hide_if_visible();
     crate::win32::cef_aide::hide_if_visible();
+    crate::win32::cef_fonctionnement::hide_if_visible();
     crate::win32::bandeau::hide_if_visible();
     crate::win32::cef_ssh::hide_if_visible();
     crate::win32::cef_terminal::hide_if_visible();
@@ -24785,6 +24806,7 @@ fn poll_overlay_windows() {
     crate::win32::cef_automatisations::hide_if_focus_elsewhere();
     crate::win32::cef_meteo::hide_if_focus_elsewhere();
     crate::win32::cef_aide::hide_if_focus_elsewhere();
+    crate::win32::cef_fonctionnement::hide_if_focus_elsewhere();
     crate::win32::bandeau::hide_if_focus_elsewhere();
     crate::win32::cef_ssh::hide_if_focus_elsewhere();
     crate::win32::cef_terminal::hide_if_focus_elsewhere();
