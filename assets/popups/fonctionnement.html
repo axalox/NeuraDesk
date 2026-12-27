@@ -40,7 +40,7 @@
     border-radius: var(--nd-rayon-controle, 6px);
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1))); }
   nav button:hover, .lien:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.2 * var(--popup-fond-alpha, 1))); }
-  figure { margin: 10px 0; }
+  figure { margin: 10px 0; max-width: 760px; }
   figure img, figure svg { display: block; width: 100%; height: auto; border-radius: var(--nd-rayon-controle, 6px); -webkit-user-drag: none; }
   figure.petite { max-width: 240px; }
   figcaption { font-size: 12px; opacity: .8; margin-top: 4px; }
@@ -58,6 +58,9 @@
     <button data-vers="dash">Le Dash</button>
     <button data-vers="clics">Clic droit et Ctrl</button>
     <button data-vers="panneaux">Panneaux et applets</button>
+    <button data-vers="automatisations">Automatisations</button>
+    <button data-vers="widgets">Widgets</button>
+    <button data-vers="son">Son et réseau</button>
     <button data-vers="fenetres">Fenêtres et écrans</button>
     <button data-vers="interieur">Sous le capot</button>
     <button data-vers="donnees">Vos données</button>
@@ -175,6 +178,37 @@
     <li>Un <b>menu</b> se referme dès qu'on clique ailleurs.</li>
   </ul>
   <p><button class="lien" onclick="go('aide')">Ouvrir l'Aide : les gestes et les programmes facultatifs</button></p>
+
+  <h2 id="automatisations">Automatisations</h2>
+  <p>Une automatisation se lit « <b>quand</b> ceci arrive, <b>si</b> cela est vrai, <b>alors</b> fais ceci ».</p>
+  <table>
+    <tr><td><b>Quand</b></td><td>À une heure donnée, certains jours ; au démarrage de NeuraDesk ; quand un programme s'ouvre ou se ferme.</td></tr>
+    <tr><td><b>Seulement si</b> (facultatif)</td><td>Dans une plage horaire (qui peut franchir minuit), certains jours, ou si un programme tourne.</td></tr>
+    <tr><td><b>Alors</b></td><td>Lancer un programme, un fichier ou une adresse ; une commande enregistrée ; un script ; changer de thème ; régler l'éclairage nocturne ; afficher une notification ; masquer ou réafficher l'interface.</td></tr>
+  </table>
+  <p>L'applet garde aussi un <b>dossier de scripts</b> (.sh, .ps1, .bat, .cmd, .py, .vbs), à lancer d'un clic, avec un journal des exécutions.</p>
+
+  <h2 id="widgets">Widgets scriptés</h2>
+  <p>Un widget affiche un court texte dans une barre. C'est un petit fichier <kbd>.rhai</kbd> placé dans <kbd>%APPDATA%\NeuraDesk\mods</kbd>.</p>
+  <ul>
+    <li>Réglages ▸ Widgets ▸ « Widgets scriptés » : ajouter un exemple, cocher ceux à afficher et choisir leur barre. Six au plus.</li>
+    <li>Le fichier est relu quelques secondes après son enregistrement, sans relancer NeuraDesk.</li>
+    <li>Un script ne peut ni lancer de programme ni lire ou écrire de fichier. Il ne joint que les adresses qu'il déclare, et il est arrêté s'il calcule trop longtemps.</li>
+    <li>Pour en écrire un, voir « Écrire un widget scripté » dans l'Aide.</li>
+  </ul>
+
+  <h2 id="son">Son et réseau</h2>
+  <h3>Son</h3>
+  <ul>
+    <li>Volume et coupure de la sortie et du micro, choix du périphérique, et réglage du volume de chaque application qui joue.</li>
+    <li>Avec <b>Voicemeeter</b> installé, son propre panneau apparaît.</li>
+  </ul>
+  <h3>Réseau et Wi-Fi</h3>
+  <ul>
+    <li>Réseau filaire, Wi-Fi et Bluetooth ; liste des réseaux à portée et connexion.</li>
+    <li>Windows refuse la liste des réseaux tant que la localisation est désactivée : le menu propose alors d'ouvrir ce réglage.</li>
+    <li><b>Réseaux enregistrés</b> : copier le mot de passe (sans qu'il entre dans l'historique du presse-papiers) ou oublier le réseau.</li>
+  </ul>
 
   <h2 id="fenetres">Fenêtres et écrans</h2>
   <ul>

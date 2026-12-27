@@ -7186,7 +7186,7 @@
         box.appendChild(el("p", { class: "hint" }, ["Un jeu ou une vidéo qui passe en plein écran est placé entre les barres, qui restent visibles. Un jeu en plein écran exclusif ne peut pas l'être : une notification propose alors de choisir le mode « fenêtré sans bordure » dans ses options. Les navigateurs refusent aussi d'être déplacés en plein écran vidéo : l'Aide donne l'extension qui les garde dans leur fenêtre. Décochée, les fenêtres déplacées reprennent tout l'écran."]));
         checkboxRow(box, state.jeuxEnFenetre, "Lancer les jeux en fenêtre dans la zone centrale",
           (checked) => go("jeux-en-fenetre", checked ? "1" : "0"));
-        box.appendChild(el("p", { class: "hint" }, ["Pour les jeux en plein écran exclusif. Un jeu Unity, Unreal ou Source lancé depuis le dock démarre en fenêtre sans bordure, à la taille de la zone centrale, comme avec les options de lancement de Steam — sans toucher au jeu lui-même. Ne s'applique pas aux jeux lancés par Steam ou un autre lanceur, ni à ceux dont les options de lancement choisissent déjà un mode d'affichage."]));
+        box.appendChild(el("p", { class: "hint" }, ["Pour les jeux en plein écran exclusif. Un jeu Unity, Unreal ou Source lancé depuis NeuraDesk, Steam compris, démarre en fenêtre à la taille de la zone centrale, sans toucher au jeu lui-même. Les jeux des bibliothèques Steam, Epic et GOG lancés autrement sont replacés quand leur fenêtre apparaît. Pour exclure un programme : son nom dans %APPDATA%\\NeuraDesk\\jeux_exclus.txt."]));
       });
 
       // ⭐ **LA MASCOTTE** (voir `win32::mascotte`) — DEMANDE EXPLICITE

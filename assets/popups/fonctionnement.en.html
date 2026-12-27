@@ -40,7 +40,7 @@
     border-radius: var(--nd-rayon-controle, 6px);
     background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.10 * var(--popup-fond-alpha, 1))); }
   nav button:hover, .lien:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.2 * var(--popup-fond-alpha, 1))); }
-  figure { margin: 10px 0; }
+  figure { margin: 10px 0; max-width: 760px; }
   figure img, figure svg { display: block; width: 100%; height: auto; border-radius: var(--nd-rayon-controle, 6px); -webkit-user-drag: none; }
   figure.petite { max-width: 240px; }
   figcaption { font-size: 12px; opacity: .8; margin-top: 4px; }
@@ -58,6 +58,9 @@
     <button data-vers="dash">The Dash</button>
     <button data-vers="clics">Right click and Ctrl</button>
     <button data-vers="panneaux">Panels and applets</button>
+    <button data-vers="automatisations">Automations</button>
+    <button data-vers="widgets">Widgets</button>
+    <button data-vers="son">Sound and network</button>
     <button data-vers="fenetres">Windows and screens</button>
     <button data-vers="interieur">Under the hood</button>
     <button data-vers="donnees">Your data</button>
@@ -170,6 +173,37 @@
     <li>A <b>menu</b> closes as soon as you click elsewhere.</li>
   </ul>
   <p><button class="lien" onclick="go('aide')">Open Help: gestures and optional programs</button></p>
+
+  <h2 id="automatisations">Automations</h2>
+  <p>An automation reads “<b>when</b> this happens, <b>if</b> that is true, <b>then</b> do this”.</p>
+  <table>
+    <tr><td><b>When</b></td><td>At a given time on chosen days; when NeuraDesk starts; when a program opens or closes.</td></tr>
+    <tr><td><b>Only if</b> (optional)</td><td>Within a time range (which may cross midnight), on some days, or if a program is running.</td></tr>
+    <tr><td><b>Then</b></td><td>Start a program, file or address; a saved command; a script; change the theme; set night light; show a notification; hide or show the interface.</td></tr>
+  </table>
+  <p>The applet also keeps a <b>scripts folder</b> (.sh, .ps1, .bat, .cmd, .py, .vbs), started with one click, with a run log.</p>
+
+  <h2 id="widgets">Scripted widgets</h2>
+  <p>A widget shows a short text in a bar. It is a small <kbd>.rhai</kbd> file placed in <kbd>%APPDATA%\NeuraDesk\mods</kbd>.</p>
+  <ul>
+    <li>Settings ▸ Widgets ▸ “Scripted widgets”: add an example, tick those to show and choose their bar. Six at most.</li>
+    <li>The file is read again a few seconds after you save it, without restarting NeuraDesk.</li>
+    <li>A script can neither start a program nor read or write a file. It only reaches the addresses it declares, and it is stopped if it computes too long.</li>
+    <li>To write one, see the widget section of Help.</li>
+  </ul>
+
+  <h2 id="son">Sound and network</h2>
+  <h3>Sound</h3>
+  <ul>
+    <li>Volume and mute for output and microphone, device choice, and the volume of each application that is playing.</li>
+    <li>With <b>Voicemeeter</b> installed, its own panel appears.</li>
+  </ul>
+  <h3>Network and Wi-Fi</h3>
+  <ul>
+    <li>Wired network, Wi-Fi and Bluetooth; list of networks in range and connection.</li>
+    <li>Windows refuses the network list while location is off: the menu then offers to open that setting.</li>
+    <li><b>Saved networks</b>: copy the password (without it entering the clipboard history) or forget the network.</li>
+  </ul>
 
   <h2 id="fenetres">Windows and screens</h2>
   <ul>

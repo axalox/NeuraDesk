@@ -50,11 +50,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 /// Replacements tolérés dans `FENETRE_ESSAIS` avant de lâcher une fenêtre.
-const ESSAIS_MAX: usize = 3;
-const FENETRE_ESSAIS: Duration = Duration::from_secs(10);
-/// Pendant combien de temps on laisse tranquille une fenêtre qui ne répond pas
-/// (voir `win32::autrui`) avant de lui redemander. Chaque demande coûte son
-/// délai : la refaire à chaque frame rendrait le gel pire que celui qu'on évite.
+/// L'attente avant chaque nouvelle tentative (2026-12-27) : sans elle, les trois essais d'origine partaient
+/// en quelques frames et un jeu qui réapplique sa taille au démarrage était abandonné aussitôt.
+pub(crate) const ATTENTES: [Duration; 4] =
+    [Duration::from_millis(300), Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(8)];
+const ESSAIS_MAX: usize = ATTENTES.len() + 1;
+const FENETRE_ESSAIS: Duration = Duration::from_secs(60);
 const MUTISME: Duration = Duration::from_secs(5);
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -95,6 +96,8 @@ thread_local! {
 enum Choix {
     /// La replacer dans la zone de travail.
     Replacer,
+    /// Trop tôt pour réessayer : on patiente, le dock reste.
+    Attendre,
     /// La laisser (le dock se masque) — et prévenir, avec cette raison.
     Lacher(Raison),
     /// La laisser sans rien dire : pas de zone réservée sur cet écran, ou déjà
@@ -105,6 +108,8 @@ enum Choix {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Raison {
     SeRemetEnPleinEcran,
+    /// Windows refuse : le programme a plus de droits que nous (UIPI).
+    Refuse,
 }
 
 /// La décision, PURE. `fenetre` : son rectangle ; `essais_recents` : ses
@@ -114,12 +119,14 @@ enum Raison {
 /// peut rendre le premier plan sur le seul signal du système (voir
 /// `window::fullscreen_window_on_monitor`), et on ne déplace pas une fenêtre
 /// ordinaire.
-fn choisir(fenetre: RECT, travail: RECT, ecran: RECT, essais_recents: usize, lachee: bool) -> Choix {
+fn choisir(fenetre: RECT, travail: RECT, ecran: RECT, essais_recents: usize, depuis_dernier: Option<Duration>, lachee: bool) -> Choix {
     let couvre = crate::win32::window::couvre_l_ecran(fenetre, ecran);
     if lachee || !couvre || travail == ecran || travail.right <= travail.left || travail.bottom <= travail.top {
         Choix::Laisser
     } else if essais_recents >= ESSAIS_MAX {
         Choix::Lacher(Raison::SeRemetEnPleinEcran)
+    } else if essais_recents > 0 && depuis_dernier.is_some_and(|d| d < ATTENTES[essais_recents - 1]) {
+        Choix::Attendre
     } else {
         Choix::Replacer
     }
@@ -129,7 +136,11 @@ fn choisir(fenetre: RECT, travail: RECT, ecran: RECT, essais_recents: usize, lac
 fn message(exe: &str, raison: Raison) -> (String, String) {
     let pourquoi = match raison {
         Raison::SeRemetEnPleinEcran => "se remet en plein écran chaque fois qu'il est placé dans la zone centrale : il est sans doute en plein écran exclusif.",
+        Raison::Refuse => "ne peut pas être déplacé : il est lancé avec des droits d'administrateur. Lancez-le sans ces droits.",
     };
+    if raison == Raison::Refuse {
+        return (format!("{exe} : plein écran non redirigé"), format!("{exe} {pourquoi}"));
+    }
     (
         format!("{exe} : plein écran non redirigé"),
         format!("{exe} {pourquoi} Dans ses options graphiques, choisissez le mode « fenêtré sans bordure » (borderless) pour qu'il s'affiche entre les barres."),
@@ -158,16 +169,19 @@ pub fn rediriger(fenetre: HWND) -> bool {
     if MUETTES.with(|m| m.borrow().get(&cle).is_some_and(|jusqu| maintenant < *jusqu)) {
         return true;
     }
-    let (essais, lachee) = SUIVIS.with(|s| {
+    let (essais, depuis_dernier, lachee, en_place) = SUIVIS.with(|s| {
         let mut suivis = s.borrow_mut();
         suivis.retain(|h, _| unsafe { IsWindow(Some(HWND(*h as _))) }.as_bool());
-        suivis.get_mut(&cle).map_or((0, false), |suivi| {
+        suivis.get_mut(&cle).map_or((0, None, false, false), |suivi| {
             suivi.essais.retain(|t| maintenant.duration_since(*t) < FENETRE_ESSAIS);
-            (suivi.essais.len(), suivi.lachee)
+            let depuis = suivi.essais.last().map(|t| maintenant.duration_since(*t));
+            (suivi.essais.len(), depuis, suivi.lachee, !suivi.lachee && rect == suivi.zone)
         })
     });
-    match choisir(rect, travail, ecran, essais, lachee) {
-        Choix::Laisser => false,
+    match choisir(rect, travail, ecran, essais, depuis_dernier, lachee) {
+        // Déjà à sa place : le dock reste, même si Windows signale encore un plein écran.
+        Choix::Laisser => en_place,
+        Choix::Attendre => true,
         Choix::Lacher(raison) => {
             lacher(cle, ecran, travail);
             prevenir(fenetre, raison);
@@ -202,6 +216,7 @@ pub fn rediriger(fenetre: HWND) -> bool {
                 // UIPI : une fenêtre plus privilégiée (voir la doc de module).
                 crate::diag!("[plein ecran] replacement refusé ({erreur}) : {}", exe_de(fenetre));
                 lacher(cle, ecran, travail);
+                prevenir(fenetre, Raison::Refuse);
                 return false;
             }
             crate::diag!("[plein ecran] {} replacé dans la zone centrale", exe_de(fenetre));
@@ -219,6 +234,13 @@ pub fn rediriger(fenetre: HWND) -> bool {
 fn lacher(cle: isize, ecran: RECT, travail: RECT) {
     SUIVIS.with(|s| {
         s.borrow_mut().entry(cle).or_insert(Suivi { origine: ecran, zone: travail, essais: Vec::new(), lachee: true }).lachee = true;
+    });
+}
+
+/// La fenêtre n'est plus en plein écran : un abandon passé ne vaut plus pour la prochaine fois.
+pub fn oublier(fenetre: HWND) {
+    SUIVIS.with(|s| {
+        s.borrow_mut().remove(&(fenetre.0 as isize));
     });
 }
 
@@ -293,10 +315,10 @@ mod tests {
     #[test]
     fn la_decision_suit_la_sorte_de_plein_ecran() {
         let fenetree = RECT { left: -8, top: -31, right: ECRAN.right + 8, bottom: ECRAN.bottom + 8 };
-        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 0, false), Choix::Replacer);
-        assert_eq!(choisir(fenetree, TRAVAIL, ECRAN, 0, false), Choix::Replacer);
-        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, ESSAIS_MAX - 1, false), Choix::Replacer);
-        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, ESSAIS_MAX, false), Choix::Lacher(Raison::SeRemetEnPleinEcran));
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 0, None, false), Choix::Replacer);
+        assert_eq!(choisir(fenetree, TRAVAIL, ECRAN, 0, None, false), Choix::Replacer);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, ESSAIS_MAX - 1, None, false), Choix::Replacer);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, ESSAIS_MAX, None, false), Choix::Lacher(Raison::SeRemetEnPleinEcran));
     }
 
     /// ⛔ Le signal du système seul ne suffit plus (mesuré sur Project Zomboid) :
@@ -304,17 +326,17 @@ mod tests {
     /// ordinaire, ni une fenêtre déjà dans la zone.
     #[test]
     fn une_fenetre_qui_ne_couvre_pas_l_ecran_est_laissee() {
-        assert_eq!(choisir(TRAVAIL, TRAVAIL, ECRAN, 0, false), Choix::Laisser);
-        assert_eq!(choisir(RECT { left: 100, top: 100, right: 900, bottom: 700 }, TRAVAIL, ECRAN, 0, false), Choix::Laisser);
+        assert_eq!(choisir(TRAVAIL, TRAVAIL, ECRAN, 0, None, false), Choix::Laisser);
+        assert_eq!(choisir(RECT { left: 100, top: 100, right: 900, bottom: 700 }, TRAVAIL, ECRAN, 0, None, false), Choix::Laisser);
     }
 
     /// Rien à faire sans zone réservée (aucune barre sur cet écran), ni pour une
     /// fenêtre déjà lâchée — sinon on la lâcherait et préviendrait à chaque frame.
     #[test]
     fn sans_zone_ou_deja_lachee_on_laisse() {
-        assert_eq!(choisir(ECRAN, ECRAN, ECRAN, 0, false), Choix::Laisser);
-        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 0, true), Choix::Laisser);
-        assert_eq!(choisir(ECRAN, RECT { left: 10, top: 10, right: 10, bottom: 900 }, ECRAN, 0, false), Choix::Laisser);
+        assert_eq!(choisir(ECRAN, ECRAN, ECRAN, 0, None, false), Choix::Laisser);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 0, None, true), Choix::Laisser);
+        assert_eq!(choisir(ECRAN, RECT { left: 10, top: 10, right: 10, bottom: 900 }, ECRAN, 0, None, false), Choix::Laisser);
     }
 
     /// La notification nomme l'exécutable et propose le mode sans bordure.
@@ -451,5 +473,15 @@ mod tests {
         assert!(replacee, "l'app doit tourner et une zone être réservée (travail {:?} contre écran {ecran:?})", info.rcWork);
         assert!(duree < Duration::from_secs(1), "rediriger a attendu {duree:?} une fenêtre qui ne pompe pas");
         assert!(lu && rect == ecran, "une fenêtre figée ne peut pas être replacée — et ne doit pas bloquer : {rect:?}");
+    }
+
+    /// Une seconde tentative attend son délai : l'ancien code replaçait à chaque frame.
+    #[test]
+    fn les_tentatives_sont_espacees() {
+        let ms = Duration::from_millis;
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 1, Some(ms(16)), false), Choix::Attendre);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 1, Some(ms(400)), false), Choix::Replacer);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, 4, Some(ms(3000)), false), Choix::Attendre);
+        assert_eq!(choisir(ECRAN, TRAVAIL, ECRAN, ESSAIS_MAX, Some(ms(9000)), false), Choix::Lacher(Raison::SeRemetEnPleinEcran));
     }
 }

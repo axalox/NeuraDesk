@@ -40,6 +40,8 @@ French. Licensed under the GNU GPL v3 or later.*
   SSH/SFTP, sélecteur de couleurs, kaomojis, caractères spéciaux, mode nuit,
   clavier visuel, Voicemeeter, automatisations, et quelques jeux (2048, Cinq
   ou plus, Quadrapassel, Lights Off).
+- **Fonctionnement** : clic droit sur le logo, un panneau explique comment
+  NeuraDesk marche, gestes du clic droit et de la touche Ctrl compris.
 - **L'apparence** : styles inspirés de GNOME, KDE, Unity, elementary,
   COSMIC…, thèmes d'icônes, couleur par panneau et par menu, textures,
   dégradés animés, effets d'ouverture et de fermeture des fenêtres.

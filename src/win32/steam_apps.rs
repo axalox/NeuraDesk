@@ -109,6 +109,30 @@ pub fn enumerate() -> Vec<SteamApp> {
     apps
 }
 
+fn dossier_steam() -> Option<PathBuf> {
+    let chemin = registry_util::read_string_value(HKEY_CURRENT_USER, STEAM_REGISTRY_KEY, STEAM_PATH_VALUE)?;
+    Some(PathBuf::from(chemin.replace('/', "\\")))
+}
+
+pub fn steam_exe() -> Option<PathBuf> {
+    Some(dossier_steam()?.join("steam.exe")).filter(|e| e.is_file())
+}
+
+/// Les dossiers `steamapps\common` de chaque bibliothèque : là vivent les jeux installés.
+pub fn dossiers_communs() -> Vec<PathBuf> {
+    let Some(steam) = dossier_steam() else { return Vec::new() };
+    library_folders(&steam).into_iter().map(|b| b.join("steamapps").join("common")).collect()
+}
+
+/// Le dossier d'installation d'un jeu, d'après son manifeste.
+pub fn dossier_du_jeu(appid: &str) -> Option<PathBuf> {
+    library_folders(&dossier_steam()?).into_iter().find_map(|b| {
+        let steamapps = b.join("steamapps");
+        let contenu = std::fs::read_to_string(steamapps.join(format!("appmanifest_{appid}.acf"))).ok()?;
+        Some(steamapps.join("common").join(extract_vdf_value(&contenu, "installdir")?))
+    })
+}
+
 /// Résout le chemin du `.ico` mis en cache localement pour `appid` (voir
 /// doc de module) — `None` si `appid` n'a pas de champ `clienticon` dans
 /// `appinfo`, ou si le fichier qu'il désigne n'existe pas/plus localement

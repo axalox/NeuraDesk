@@ -1602,7 +1602,6 @@ Police de l'interface	Interface font
 Police des terminaux	Terminal font
 Position des notifications :	Notification position:
 Pour la forme « Anneau », la taille règle l'ÉPAISSEUR du cadre — le quart de la valeur affichée — et non une dimension. Elle est plafonnée par l'écartement des icônes et par la marge haute de la barre. Le décalage déplace l'indicateur vers la droite (+) ou la gauche (−). La marge autour des icônes vaut pour toutes les barres : plus elle est grande, plus les icônes sont petites.	For the “Ring” shape, size sets the frame THICKNESS — a quarter of the displayed value — not a dimension. It is capped by the icon spacing and the bar's top margin. The offset moves the indicator right (+) or left (−). The margin around icons applies to all bars: the larger it is, the smaller the icons.
-Pour les jeux en plein écran exclusif. Un jeu Unity, Unreal ou Source lancé depuis le dock démarre en fenêtre sans bordure, à la taille de la zone centrale, comme avec les options de lancement de Steam — sans toucher au jeu lui-même. Ne s'applique pas aux jeux lancés par Steam ou un autre lanceur, ni à ceux dont les options de lancement choisissent déjà un mode d'affichage.	For exclusive full-screen games. A Unity, Unreal or Source game launched from the dock starts in a borderless window sized to the central area, as with Steam launch options — without touching the game itself. Doesn't apply to games launched by Steam or another launcher, or to those whose launch options already set a display mode.
 Presse-papiers — Miniatures	Clipboard — Thumbnails
 Presse-papiers — Texte	Clipboard — Text
 Profil	Profile
@@ -5184,3 +5183,4 @@ La lecture des images a échoué	Reading the images failed
 « {} » est supprimé.	“{}” has been deleted.
 Supprimé : {}	Deleted: {}
 Fonctionnement	How it works
+Pour les jeux en plein écran exclusif. Un jeu Unity, Unreal ou Source lancé depuis NeuraDesk, Steam compris, démarre en fenêtre à la taille de la zone centrale, sans toucher au jeu lui-même. Les jeux des bibliothèques Steam, Epic et GOG lancés autrement sont replacés quand leur fenêtre apparaît. Pour exclure un programme : son nom dans %APPDATA%\NeuraDesk\jeux_exclus.txt.	For exclusive fullscreen games. A Unity, Unreal or Source game started from NeuraDesk, Steam included, starts windowed at the size of the central area, without touching the game itself. Games from the Steam, Epic and GOG libraries started otherwise are moved there when their window appears. To exclude a program: put its name in %APPDATA%\NeuraDesk\jeux_exclus.txt.

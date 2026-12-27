@@ -268,9 +268,18 @@ pub fn launch_with_args(path: &Path, args: &str) {
     }
 }
 
+/// Lance `exe` avec ses arguments, détaché ; `false` s'il n'a pas démarré.
+pub(crate) fn lancer_avec_arguments(exe: &std::path::Path, arguments: &str) -> bool {
+    create_process_detached(exe, Some(arguments))
+}
+
 /// Ouvre `target` (URL, ou chemin virtuel `shell:...`) via le gestionnaire
 /// associé de Windows plutôt qu'un exécutable direct.
 pub fn open(target: &str) {
+    // Un jeu Steam reçoit d'abord les options de fenêtre (voir `jeux_fenetres::lancer_steam`).
+    if super::jeux_fenetres::lancer_steam(target) {
+        return;
+    }
     let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);

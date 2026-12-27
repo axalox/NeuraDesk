@@ -4589,6 +4589,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         crate::win32::fondu_fenetres::regler_duree_fondu_fermeture(fermeture);
     }
     crate::win32::jeux_fenetres::activer(config::load_bool_setting_or(config::JEUX_EN_FENETRE, false));
+    crate::win32::jeux_guet::demarrer();
     if let Some(contenu) = config::load_ombre_cotes() {
         let reglages = crate::win32::ombre_barre::ReglagesCotes::charger(&contenu);
         crate::win32::ombre_barre::modifier_cotes(|r| *r = reglages);
@@ -14251,6 +14252,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if crate::win32::cef_fonctionnement::take_demande() {
                 let scale = content_scale_pour(window.hwnd, None, &secondary_screen_scales, None);
                 crate::win32::cef_fonctionnement::ouvrir(aide_rect_principal, &gfx, scale);
+            }
+            for (titre, texte) in crate::win32::jeux_guet::prendre_avis() {
+                crate::win32::bulle::notifier(&titre, &texte);
             }
             crate::win32::cef_fonctionnement::render_if_visible(aide_rect_principal, aide_tint_rgba, aide_accent.effective_palette(), dark_mode);
             crate::win32::cef_fonctionnement::dispatch_actions();

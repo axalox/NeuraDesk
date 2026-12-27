@@ -1486,6 +1486,14 @@ impl Window {
         if self.hidden_for_fullscreen {
             if let Some(hwnd) = self.fullscreen_hwnd {
                 if window_is_still_fullscreen(hwnd) && hwnd_monitor(hwnd) == own_monitor {
+                    // Option activée APRÈS le masquage : on replace et le dock revient.
+                    if crate::win32::plein_ecran_zone::rediriger(hwnd) {
+                        unsafe {
+                            let _ = ShowWindow(self.hwnd, SW_SHOW);
+                        }
+                        self.hidden_for_fullscreen = false;
+                        self.fullscreen_hwnd = None;
+                    }
                     return;
                 }
             }
@@ -1516,6 +1524,9 @@ impl Window {
                 let _ = ShowWindow(self.hwnd, SW_SHOW);
             }
             crate::diag!("dock reaffiche : plus d'application plein ecran");
+            if let Some(hwnd) = self.fullscreen_hwnd {
+                crate::win32::plein_ecran_zone::oublier(hwnd);
+            }
             self.hidden_for_fullscreen = false;
             self.fullscreen_hwnd = None;
         }
@@ -2117,6 +2128,14 @@ impl SecondaryWindow {
         if self.hidden_for_fullscreen {
             if let Some(hwnd) = self.fullscreen_hwnd {
                 if window_is_still_fullscreen(hwnd) && hwnd_monitor(hwnd) == own_monitor {
+                    // Option activée APRÈS le masquage : on replace et le dock revient.
+                    if crate::win32::plein_ecran_zone::rediriger(hwnd) {
+                        unsafe {
+                            let _ = ShowWindow(self.hwnd, SW_SHOW);
+                        }
+                        self.hidden_for_fullscreen = false;
+                        self.fullscreen_hwnd = None;
+                    }
                     return;
                 }
             }
@@ -2147,6 +2166,9 @@ impl SecondaryWindow {
                 let _ = ShowWindow(self.hwnd, SW_SHOW);
             }
             crate::diag!("dock reaffiche : plus d'application plein ecran");
+            if let Some(hwnd) = self.fullscreen_hwnd {
+                crate::win32::plein_ecran_zone::oublier(hwnd);
+            }
             self.hidden_for_fullscreen = false;
             self.fullscreen_hwnd = None;
         }

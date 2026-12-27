@@ -12,8 +12,8 @@
 //!
 //! # Ce qui n'est pas couvert
 //!
-//! - Un jeu lancé AILLEURS que depuis NeuraDesk, ou par un lanceur (`steam://…`,
-//!   `steam.exe -applaunch`, Epic…) : on ne voit pas son exécutable.
+//! - Un jeu lancé AILLEURS que depuis NeuraDesk ne reçoit pas les options ; sa fenêtre est
+//!   rattrapée par `win32::jeux_guet`. Les jeux Steam lancés d'ici les reçoivent (`lancer_steam`).
 //! - Un moteur maison, qui ne connaît pas ces options.
 //! - Des options déjà choisies : un lancement qui porte déjà un mode d'affichage
 //!   (`-windowed`, `-fullscreen`, `-screen-fullscreen`…) n'est pas touché.
@@ -83,6 +83,46 @@ fn detecter(exe: &Path) -> Option<Moteur> {
     None
 }
 
+pub(crate) fn moteur_connu(exe: &Path) -> bool {
+    detecter(exe).is_some()
+}
+
+/// Le moteur d'après le DOSSIER d'installation — Steam ne dit pas quel exécutable il lancera.
+fn detecter_dans_le_dossier(dossier: &Path) -> Option<Moteur> {
+    if dossier.join("UnityPlayer.dll").is_file() {
+        Some(Moteur::Unity)
+    } else if dossier.join("Engine").join("Binaries").is_dir() {
+        Some(Moteur::Unreal)
+    } else if dossier.join("bin").join("engine.dll").is_file() || dossier.join(r"game\bin\win64\engine2.dll").is_file() {
+        Some(Moteur::Source)
+    } else {
+        None
+    }
+}
+
+/// L'identifiant d'un `steam://rungameid/<appid>`.
+fn appid_steam(uri: &str) -> Option<&str> {
+    let id = uri.strip_prefix("steam://rungameid/")?.trim_end_matches('/');
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+/// ⭐ Un jeu Steam au moteur reconnu part par `steam.exe -applaunch`, avec les options de fenêtre ;
+/// `false` : à ouvrir comme avant.
+pub fn lancer_steam(uri: &str) -> bool {
+    if !est_active() {
+        return false;
+    }
+    let lancer = || {
+        let appid = appid_steam(uri)?;
+        let moteur = detecter_dans_le_dossier(&crate::win32::steam_apps::dossier_du_jeu(appid)?)?;
+        let arguments = format!("-applaunch {appid} {}", options(moteur, zone_principale()?));
+        let steam = crate::win32::steam_apps::steam_exe()?;
+        crate::diag!("[jeux] Steam {appid} : moteur {moteur:?}, {arguments}");
+        crate::win32::appicon::lancer_avec_arguments(&steam, &arguments).then_some(())
+    };
+    lancer().is_some()
+}
+
 /// Les options qui démarrent le moteur en fenêtre, à la taille de `zone`.
 fn options(moteur: Moteur, zone: RECT) -> String {
     let (l, h) = (zone.right - zone.left, zone.bottom - zone.top);
@@ -137,7 +177,7 @@ pub fn preparer(exe: &Path, arguments: Option<&str>) -> Option<(String, PathBuf)
 
 /// Le dossier où vivent les exécutables du jeu : un lanceur Unreal démarre un
 /// AUTRE processus, plus bas dans `Jeu\Binaries\Win64`.
-fn racine_du_jeu(exe: &Path) -> PathBuf {
+pub(crate) fn racine_du_jeu(exe: &Path) -> PathBuf {
     let dossier = exe.parent().unwrap_or(exe);
     let binaires = dossier.ancestors().find(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Binaries")));
     binaires.and_then(Path::parent).and_then(Path::parent).unwrap_or(dossier).to_path_buf()
@@ -163,15 +203,15 @@ pub fn placer_quand_elle_parait(racine: PathBuf) {
     });
 }
 
-/// Sans cadre, à la place exacte de la zone ; rien si elle y est déjà.
-fn poser(fenetre: HWND, zone: RECT) {
+/// Sans cadre, à la place exacte de la zone ; rien si elle y est déjà. `false` : Windows refuse.
+pub(crate) fn poser(fenetre: HWND, zone: RECT) -> bool {
     unsafe {
         let style = GetWindowLongPtrW(fenetre, GWL_STYLE);
         let cadre = (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX).0 as isize;
         let mut rect = RECT::default();
         let _ = GetWindowRect(fenetre, &mut rect);
         if style & cadre == 0 && rect == zone {
-            return;
+            return true;
         }
         SetWindowLongPtrW(fenetre, GWL_STYLE, style & !cadre);
         let (l, h) = (zone.right - zone.left, zone.bottom - zone.top);
@@ -179,8 +219,10 @@ fn poser(fenetre: HWND, zone: RECT) {
         if let Err(erreur) = SetWindowPos(fenetre, None, zone.left, zone.top, l, h, drapeaux) {
             // UIPI : un jeu lancé en administrateur (voir `plein_ecran_zone`).
             crate::diag!("[jeux] placement refuse ({erreur})");
+            return false;
         }
     }
+    true
 }
 
 /// La plus grande fenêtre visible, de premier niveau et sans propriétaire, d'un
@@ -216,7 +258,7 @@ fn fenetre_du_jeu(racine: &Path) -> Option<HWND> {
 }
 
 /// `chemin` est-il sous `racine` ? Sans tenir compte de la casse (Windows).
-fn sous(chemin: &Path, racine: &Path) -> bool {
+pub(crate) fn sous(chemin: &Path, racine: &Path) -> bool {
     let bas = |p: &Path| p.to_string_lossy().to_lowercase().replace('/', "\\");
     let (c, r) = (bas(chemin), bas(racine));
     let r = r.trim_end_matches('\\');
@@ -326,6 +368,22 @@ mod tests {
         assert_eq!(trouvee, Some(fenetre));
         assert_eq!(rect, zone);
         assert_eq!(style & WS_CAPTION.0 as isize, 0, "le cadre est retiré");
+    }
+
+    #[test]
+    fn steam_se_lit_dans_l_uri_et_le_dossier() {
+        assert_eq!(appid_steam("steam://rungameid/108600"), Some("108600"));
+        assert_eq!(appid_steam("steam://rungameid/1 -x"), None);
+        assert_eq!(appid_steam("steam://open/games"), None);
+        let (_, d1) = jeu("U", &["UnityPlayer.dll"]);
+        let (_, d2) = jeu("UE", &["Engine\\Binaries\\"]);
+        let (_, d3) = jeu("Maison", &["jeu64.exe"]);
+        assert_eq!(detecter_dans_le_dossier(&d1), Some(Moteur::Unity));
+        assert_eq!(detecter_dans_le_dossier(&d2), Some(Moteur::Unreal));
+        assert_eq!(detecter_dans_le_dossier(&d3), None);
+        for d in [d1, d2, d3] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

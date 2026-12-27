@@ -169,7 +169,7 @@ mod tests {
     fn chaque_entree_du_sommaire_vise_un_titre() {
         for page in PAGES {
             let cibles: Vec<&str> = page.split("data-vers=\"").skip(1).filter_map(|m| m.split('"').next()).collect();
-            assert!(cibles.len() >= 10);
+            assert!(cibles.len() >= 13);
             for cible in cibles {
                 assert!(page.contains(&format!("<h2 id=\"{cible}\"")), "titre absent : {cible}");
             }

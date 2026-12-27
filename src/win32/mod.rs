@@ -213,6 +213,7 @@ pub mod plein_ecran_zone;
 pub mod fondu_fenetres;
 pub mod temporisations;
 pub mod jeux_fenetres;
+pub mod jeux_guet;
 pub mod gestionnaire_peripheriques;
 pub mod observateur_evenements;
 pub mod gog_apps;
