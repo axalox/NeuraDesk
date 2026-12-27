@@ -24,6 +24,7 @@
 //! cents PDF coûtent une seule extraction. Seuls les `.exe`, `.lnk`, `.ico` et
 //! `.url` d'un disque LOCAL ont une clé par fichier (leur icône est la leur).
 
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONUP};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -38,6 +39,7 @@ use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::everything::{self, Tri};
 use crate::win32::recherche_contenu::{self, Demande};
 use crate::win32::recherche_unique;
+use crate::win32::index_images::{self, Indexation};
 
 thread_local! {
     static SLOT: PopupSlot = const { PopupSlot::new() };
@@ -264,6 +266,48 @@ fn verser_les_reponses() {
     }
 }
 
+thread_local! {
+    /// La passe d'indexation en cours : une seule à la fois.
+    static INDEXATION: RefCell<Option<Indexation>> = const { RefCell::new(None) };
+}
+
+fn indexation_en_cours() -> bool {
+    INDEXATION.with(|i| i.borrow_mut().as_mut().is_some_and(|passe| passe.en_cours()))
+}
+
+/// Répond à l'onglet « Images ». `lire` : l'onglet s'ouvre ou vient d'être activé, on lance une
+/// passe (elle ne relit que les images nouvelles ou modifiées). Le suivi n'en lance jamais.
+fn chercher_dans_les_images(numero: u32, lire: bool, phrase: &str) {
+    let actif = index_images::est_active();
+    if actif && lire && !indexation_en_cours() {
+        INDEXATION.with(|i| *i.borrow_mut() = Indexation::lancer());
+    }
+    let resultats: Vec<_> = index_images::chercher(phrase, everything::MAX_RESULTATS as usize)
+        .into_iter()
+        .map(|t| {
+            json!({ "chemin": t.chemin.display().to_string(), "extrait": t.extrait,
+                    "nom": t.chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
+        })
+        .collect();
+    let charge = json!({ "numero": numero, "actif": actif, "indexation": indexation_en_cours(),
+        "echec": INDEXATION.with(|i| i.borrow_mut().as_mut().is_some_and(|passe| passe.a_echoue())), "resultats": resultats });
+    cef_popup::execute_js(&SLOT, &format!("window.recherche && window.recherche.images({charge})"));
+}
+
+fn activer_les_images() {
+    if let Err(erreur) = index_images::activer(true) {
+        crate::diag!("[recherche] activation de l'index des images impossible : {erreur}");
+    }
+}
+
+fn effacer_les_images() {
+    // La passe d'abord : sinon elle récrirait l'index.
+    INDEXATION.with(|i| *i.borrow_mut() = None);
+    if let Err(erreur) = index_images::activer(false).and_then(|()| index_images::effacer()) {
+        crate::diag!("[recherche] effacement de l'index des images impossible : {erreur}");
+    }
+}
+
 /// Lance une recherche dans le contenu ; la précédente est TUÉE (le `Drop` de `EnCours`). Une
 /// erreur de lancement est rendue à la page comme une fin avec message.
 fn chercher_dans_le_contenu(numero: u32, dossier: &str, extensions: &str, phrase: &str) {
@@ -409,6 +453,18 @@ fn lancer_une_commande(id: &str) {
     execute(HWND::default(), action);
 }
 
+/// Le glisser d'un résultat vers un autre programme. Boucle modale : aucun emprunt tenu ici.
+fn glisser(chemin: &str) {
+    if let Err(erreur) = crate::win32::glisser_fichier::glisser_chemin(Path::new(chemin)) {
+        crate::diag!("[recherche] glisser impossible : {erreur}");
+    }
+    // La boucle du glisser a gardé le relâchement : le rendre à la page.
+    if let Some(hwnd) = cef_popup::hwnd(&SLOT) {
+        let dehors = LPARAM(-1);
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_LBUTTONUP, Default::default(), dehors) };
+    }
+}
+
 fn ouvrir(chemin: &str) {
     let chemin = Path::new(chemin);
     if !chemin.exists() {
@@ -456,7 +512,14 @@ pub fn dispatch_actions() {
                 Ok(numero) => chercher_dans_le_contenu(numero, dossier, extensions, &morceaux.join("/")),
                 Err(_) => crate::diag!("[recherche] recherche de contenu illisible : {action:?}"),
             },
+            ["images", numero, passe, morceaux @ ..] => match numero.parse::<u32>() {
+                Ok(numero) => chercher_dans_les_images(numero, *passe == "lire", &morceaux.join("/")),
+                Err(_) => crate::diag!("[recherche] recherche d'images illisible : {action:?}"),
+            },
+            ["images-activer"] => activer_les_images(),
+            ["images-effacer"] => effacer_les_images(),
             ["contenu-arreter"] => CONTENU.with(|c| *c.borrow_mut() = None),
+            ["glisser", morceaux @ ..] if !morceaux.is_empty() => glisser(&morceaux.join("/")),
             ["ouvrir", morceaux @ ..] if !morceaux.is_empty() => ouvrir(&morceaux.join("/")),
             ["appli", morceaux @ ..] if !morceaux.is_empty() => lancer_une_appli(&morceaux.join("/")),
             ["reglage", id] => ouvrir_un_reglage(id),

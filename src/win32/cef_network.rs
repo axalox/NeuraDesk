@@ -142,6 +142,39 @@ pub fn push_state() {
     pousser(false);
 }
 
+thread_local! {
+    /// Le compte rendu du dernier geste sur un réseau enregistré.
+    static MESSAGE: RefCell<Option<(Instant, String)>> = const { RefCell::new(None) };
+}
+
+/// Copie le mot de passe enregistré de `profil`, sans qu'il passe par la page.
+pub fn copier_la_cle(profil: &str) {
+    let message = match reseaux_wifi::mot_de_passe(profil) {
+        Ok(cle) if crate::win32::clipboard::write_secret(&cle) => "Mot de passe copié".to_string(),
+        Ok(_) => "Le presse-papiers est occupé, réessayez".to_string(),
+        Err(raison) => raison,
+    };
+    dire(message);
+}
+
+pub fn oublier_le_reseau(profil: &str) {
+    dire(reseaux_wifi::oublier(profil).map_or_else(|raison| raison, |()| "Réseau oublié".to_string()));
+    forcer_rafraichissement();
+}
+
+fn dire(message: String) {
+    MESSAGE.with(|m| *m.borrow_mut() = Some((Instant::now(), message)));
+    push_state();
+}
+
+/// Le message s'efface seul : rouvrir le popup une heure après ne doit pas l'afficher.
+fn message_recent() -> String {
+    MESSAGE.with(|m| match &*m.borrow() {
+        Some((quand, texte)) if quand.elapsed().as_secs() < 8 => texte.clone(),
+        _ => String::new(),
+    })
+}
+
 /// Voir `push_state`. `forcer` relit la LISTE DES RÉSEAUX tout de suite.
 fn pousser(forcer: bool) {
     let reseaux = wifi_actuel(forcer);
@@ -171,6 +204,7 @@ fn pousser(forcer: bool) {
         "networks": networks,
         "wifiProfiles": reseaux.profils,
         "wifiRefused": reseaux.localisation_refusee,
+        "message": message_recent(),
     });
     cef_popup::execute_js(&SLOT, &format!("window.setState({payload})"));
 }
@@ -225,12 +259,14 @@ pub fn basculer_filaire(guid: &str) {
 /// `network/wifi-connect/<profil encodé>`, `network/ouvrir-localisation`,
 /// `network/wifi-balayer` — voir `assets/popups/network.html::go` et
 /// `app::run`, où ils sont appliqués.
-pub const VERBES: [&str; 7] = [
+pub const VERBES: [&str; 9] = [
     "filaire-bascule",
     "toggle-wifi",
     "toggle-bluetooth",
     "wifi-connect",
     "wifi-balayer",
+    "wifi-cle",
+    "wifi-oublier",
     "ouvrir-localisation",
     "ouvrir-parametres",
 ];
@@ -303,7 +339,7 @@ mod tests {
         for verbe in VERBES {
             // `wifi-connect` porte un argument : le dispatch le cherche par le
             // PRÉFIXE (`network/wifi-connect/`), les autres par le littéral.
-            let cle = if verbe == "wifi-connect" || verbe == "filaire-bascule" {
+            let cle = if ["wifi-connect", "wifi-cle", "wifi-oublier", "filaire-bascule"].contains(&verbe) {
                 format!("network/{verbe}/")
             } else {
                 format!("\"network/{verbe}\"")
@@ -317,7 +353,7 @@ mod tests {
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
         assert!(PAGE.contains("window.setState"), "network.html doit définir window.setState");
-        for champ in ["networks", "wifiProfiles", "wifiRefused", "wired"] {
+        for champ in ["networks", "wifiProfiles", "wifiRefused", "wired", "message"] {
             assert!(PAGE.contains(champ), "la page n'exploite pas `{champ}`, que `pousser` envoie");
         }
     }

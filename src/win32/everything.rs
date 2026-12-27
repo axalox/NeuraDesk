@@ -53,6 +53,8 @@ const ELEMENT_DOSSIER: u32 = 0x0000_0001;
 /// Le plus de résultats rendus à la page — assez pour parcourir, pas assez pour
 /// la ralentir (Everything rend le TOTAL à part).
 pub const MAX_RESULTATS: u32 = 200;
+/// Le vivier qu'on classe par pertinence : les plus RÉCENTS des fichiers qui correspondent.
+const VIVIER_PERTINENCE: u32 = 4000;
 /// Délai laissé à Everything pour répondre.
 const DELAI_REPONSE: Duration = Duration::from_secs(5);
 /// Délai laissé à Everything pour apparaître après l'avoir démarré.
@@ -65,6 +67,8 @@ pub enum Tri {
     Chemin,
     Taille,
     Date,
+    /// Le nom qui ressemble le plus à la demande d'abord (classé ici, pas par Everything).
+    Pertinence,
 }
 
 impl Tri {
@@ -74,6 +78,7 @@ impl Tri {
             "chemin" => Some(Tri::Chemin),
             "taille" => Some(Tri::Taille),
             "date" => Some(Tri::Date),
+            "pertinence" => Some(Tri::Pertinence),
             _ => None,
         }
     }
@@ -85,7 +90,7 @@ impl Tri {
             Tri::Nom => 1,
             Tri::Chemin => 3,
             Tri::Taille => 6,
-            Tri::Date => 14,
+            Tri::Date | Tri::Pertinence => 14,
         }
     }
 }
@@ -241,6 +246,38 @@ pub fn analyser(octets: &[u8], numero: u32) -> Result<Reponse, String> {
     Ok(Reponse { numero, total, resultats })
 }
 
+/// Tri STABLE : à rang égal l'ordre reçu (le plus récent d'abord) reste.
+fn classer_par_pertinence(resultats: &mut [Resultat], recherche: &str) {
+    use crate::win32::recherche_unique::normaliser;
+    // Les opérateurs d'Everything (`ext:`, `*.pdf`, un chemin) ne sont pas des mots du nom.
+    let mots: Vec<String> = normaliser(recherche)
+        .split_whitespace()
+        .filter(|m| !m.contains([':', '*', '?', '\\', '"', '|', '!']))
+        .map(str::to_string)
+        .collect();
+    if mots.is_empty() {
+        return;
+    }
+    let phrase = mots.join(" ");
+    resultats.sort_by_cached_key(|r| {
+        let nom = normaliser(&r.nom);
+        let base = nom.rsplit_once('.').map_or(nom.as_str(), |(b, _)| b);
+        let debut_de_mot = |m: &str| nom.split(|c: char| !c.is_alphanumeric()).any(|n| n.starts_with(m));
+        let rang = if base == phrase || nom == phrase {
+            0
+        } else if nom.starts_with(&phrase) {
+            1
+        } else if mots.iter().all(|m| debut_de_mot(m)) {
+            2
+        } else if mots.iter().all(|m| nom.contains(m.as_str())) {
+            3
+        } else {
+            4
+        };
+        (rang, r.dossier_parent.matches('\\').count())
+    });
+}
+
 /// La requête `EVERYTHING_IPC_QUERY2` + la recherche en UTF-16 terminée par un zéro.
 fn requete(fenetre_reponse: HWND, recherche: &str, tri: Tri) -> Vec<u8> {
     let mut octets = Vec::new();
@@ -250,7 +287,7 @@ fn requete(fenetre_reponse: HWND, recherche: &str, tri: Tri) -> Vec<u8> {
         COPYDATA_REPONSE,
         0, // drapeaux de recherche : ni casse, ni mot entier, ni chemin
         0, // à partir du premier résultat
-        MAX_RESULTATS,
+        if tri == Tri::Pertinence { VIVIER_PERTINENCE } else { MAX_RESULTATS },
         DEMANDES,
         tri.code(),
     ] {
@@ -312,7 +349,15 @@ fn demarrer_le_fil() -> Canal {
         while let Ok(premiere) = rx_demandes.recv() {
             // Une frappe rapide empile des recherches : seule la DERNIÈRE compte.
             let demande = rx_demandes.try_iter().last().unwrap_or(premiere);
-            let reponse = executer(fenetre, &demande).map_err(|message| (demande.numero, message));
+            let reponse = executer(fenetre, &demande)
+                .map(|mut reponse| {
+                    if demande.tri == Tri::Pertinence {
+                        classer_par_pertinence(&mut reponse.resultats, &demande.recherche);
+                        reponse.resultats.truncate(MAX_RESULTATS as usize);
+                    }
+                    reponse
+                })
+                .map_err(|message| (demande.numero, message));
             if tx_reponses.send(reponse).is_err() {
                 return;
             }
@@ -584,5 +629,27 @@ mod tests {
             assert!(debut.elapsed() < Duration::from_secs(15), "aucune réponse");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_pertinence {
+    use super::*;
+
+    fn fichier(nom: &str, dossier: &str) -> Resultat {
+        Resultat { nom: nom.into(), dossier_parent: dossier.into(), est_dossier: false, taille: None, modifie_ms: None }
+    }
+
+    #[test]
+    fn le_nom_exact_passe_devant_les_plus_recents() {
+        let mut r = vec![
+            fichier("notes.txt", r"C:\facture"),
+            fichier("ancienne-facture.pdf", r"C:\a\b"),
+            fichier("facture 2026.pdf", r"C:\a\b"),
+            fichier("Facture.pdf", r"C:\a\b\c"),
+        ];
+        classer_par_pertinence(&mut r, "facture ext:pdf");
+        let noms: Vec<&str> = r.iter().map(|r| r.nom.as_str()).collect();
+        assert_eq!(noms, ["Facture.pdf", "facture 2026.pdf", "ancienne-facture.pdf", "notes.txt"]);
     }
 }

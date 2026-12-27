@@ -140,7 +140,7 @@ impl Sorte {
 }
 
 /// Les fichiers du dossier racine qui ne partent pas — voir la doc de module.
-const EXCLUS: &[&str] = &["clipboard_history.toml"];
+const EXCLUS: &[&str] = &["clipboard_history.toml", "index_images.jsonl", "index_images.actif"];
 
 /// Le fichier qui signe une archive de NeuraDesk. Un import sans lui est refusé :
 /// c'est ce qui empêche de vider la configuration en choisissant un autre .zip.

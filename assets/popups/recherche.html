@@ -74,7 +74,7 @@
   #champ:focus { border-color: rgba(var(--popup-accent-rgb), calc(.9 * var(--popup-fond-alpha, 1))); }
   #champ::placeholder { color: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.45 * var(--popup-alpha, 1))); }
 
-  #barre, #modes, #barre-contenu { display: flex; align-items: center; gap: 4px; padding: 0 16px 8px; flex: 0 0 auto; font-size: 12px; }
+  #barre, #modes, #barre-contenu, #barre-images { display: flex; align-items: center; gap: 4px; padding: 0 16px 8px; flex: 0 0 auto; font-size: 12px; }
   #barre .libelle, #barre-contenu .libelle { opacity: calc(.65 * max(1, var(--popup-alpha, 1))); margin-right: 4px; }
   #barre-contenu input {
     font: inherit; font-size: 12px; color: inherit; padding: 3px 8px; min-width: 0;
@@ -125,6 +125,7 @@
 <div id="modes" class="zoome">
   <button data-mode="tout">Tout</button>
   <button data-mode="contenu" title="Cherche DANS les fichiers : texte, Word, Excel, PowerPoint, PDF">Contenu des fichiers</button>
+  <button data-mode="images" title="Retrouve une capture d'écran par le texte qu'elle montre">Images</button>
 </div>
 <div id="barre-contenu" class="zoome cache">
   <span class="libelle">Dossier</span>
@@ -134,8 +135,14 @@
   <button id="arreter-contenu" class="cache">Arrêter</button>
   <span id="compte-contenu"></span>
 </div>
+<div id="barre-images" class="zoome cache">
+  <span id="etat-images" class="libelle"></span>
+  <button id="activer-images" class="cache">Activer</button>
+  <button id="effacer-images" class="cache">Désactiver et effacer l'index</button>
+</div>
 <div id="barre" class="zoome">
   <span class="libelle">Fichiers triés par</span>
+  <button data-tri="pertinence">Pertinence</button>
   <button data-tri="nom">Nom</button>
   <button data-tri="chemin">Chemin</button>
   <button data-tri="taille">Taille</button>
@@ -186,13 +193,16 @@
   try { tri = localStorage.getItem("recherche-tri") || "nom"; } catch (_) {}
   let numero = 0;          // la dernière recherche ENVOYÉE
   let minuterie = null;
+  let relance = null;
+  // La prochaine demande d'images doit-elle lancer une lecture ? Seulement à l'ouverture de l'onglet.
+  let aLire = true;
   let resultats = [];     // ce qui est AFFICHÉ : les lignes locales, puis les fichiers
   let locaux = [];        // calcul, applis, réglages, commandes (de la recherche courante)
   let fichiers = null;    // la dernière réponse d'Everything (ou son erreur), de la recherche courante
   let choisi = -1;
   // L'onglet : « tout » (Everything, applis, calcul…) ou « contenu » (dans les fichiers).
   let mode = "tout";
-  try { mode = localStorage.getItem("recherche-mode") === "contenu" ? "contenu" : "tout"; } catch (_) {}
+  try { const garde = localStorage.getItem("recherche-mode"); if (garde === "contenu" || garde === "images") mode = garde; } catch (_) {}
   let trouvailles = [];   // l'onglet contenu : { chemin, ligne, extrait }
   let enCours = false;    // l'onglet contenu : une recherche tourne
   let dernierContenu = null; // l'onglet contenu : le texte de la dernière recherche LANCÉE
@@ -222,6 +232,12 @@
     clearTimeout(minuterie);
     minuterie = null;
     if (mode === "contenu") { lancerContenu(); return; }
+    if (mode === "images") {
+      numero++;
+      go("images", String(numero), aLire ? "lire" : "suivre", champ.value.trim());
+      aLire = false;
+      return;
+    }
     const texte = champ.value.trim();
     if (!texte) {
       numero++;
@@ -283,6 +299,17 @@
   }
   function emplacement(r) { if (!r.locale) go("emplacement", r.chemin); }
 
+  // Un appui puis quelques pixels de mouvement : le fichier part vers un autre programme.
+  function rendreGlissable(ligne, chemin) {
+    let depart = null;
+    ligne.addEventListener("mousedown", (e) => { depart = e.button === 0 ? [e.clientX, e.clientY] : null; });
+    ligne.addEventListener("mousemove", (e) => {
+      if (!depart || !(e.buttons & 1) || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) < 8) return;
+      depart = null;
+      go("glisser", chemin);
+    });
+  }
+
   // Rend les lignes locales PUIS les fichiers (s'ils sont arrivés) — appelée à chaque arrivée.
   function rendre() {
     const lignesLocales = locaux.map((l) => ({ locale: true, genre: l.genre, nom: l.titre, dossier: l.detail,
@@ -332,6 +359,7 @@
           { texte: "Copier le nom", action: () => go("copier", x.nom) },
         ]);
       });
+      if (!x.locale) rendreGlissable(ligne, x.chemin);
       return ligne;
     }));
     // La sélection reste sur la même LIGNE quand les fichiers arrivent après les lignes locales ;
@@ -433,17 +461,21 @@
   function rendreModes() {
     for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("actif", b.dataset.mode === mode);
     const contenu = mode === "contenu";
-    document.getElementById("barre").classList.toggle("cache", contenu);
+    const images = mode === "images";
+    document.getElementById("barre").classList.toggle("cache", contenu || images);
+    document.getElementById("barre-images").classList.toggle("cache", !images);
     document.getElementById("barre-contenu").classList.toggle("cache", !contenu);
     champ.placeholder = contenu
       ? "Texte à trouver DANS les fichiers (Entrée pour chercher)"
       : "Applis, fichiers, réglages, commandes ou un calcul — (*.pdf, ext:mp4… pour les fichiers)";
+    if (images) champ.placeholder = "Texte visible dans une capture ou une photo";
   }
 
   function changerDeMode(suivant) {
     if (suivant === mode) return;
     if (enCours) arreter();
     mode = suivant;
+    aLire = true;
     try { localStorage.setItem("recherche-mode", mode); } catch (_) {}
     rendreModes();
     numero++;
@@ -453,7 +485,7 @@
     compteContenu.textContent = "";
     dire("");
     dernierContenu = null;
-    if (mode === "tout" && champ.value.trim()) lancer();
+    if (mode === "images" || (mode === "tout" && champ.value.trim())) lancer();
     champ.focus();
   }
 
@@ -501,6 +533,7 @@
     montre() {
       champ.focus();
       champ.select();
+      if (mode === "images") { aLire = true; lancer(); }
     },
     reponse(r) {
       if (r.numero !== numero) return;
@@ -530,6 +563,23 @@
       if (fini) { enCours = false; arreterContenu.classList.add("cache"); }
       rendreContenu();
     },
+    images(p) {
+      if (p.numero !== numero || mode !== "images") return;
+      document.getElementById("activer-images").classList.toggle("cache", p.actif);
+      document.getElementById("effacer-images").classList.toggle("cache", !p.actif);
+      document.getElementById("etat-images").textContent = !p.actif
+        ? "Désactivé : NeuraDesk lirait le texte de vos images et le garderait sur ce PC"
+        : p.indexation ? "Lecture des images en cours…"
+        : p.echec ? "La lecture des images a échoué" : "Index à jour";
+      locaux = [];
+      fichiers = { total: p.resultats.length, resultats: p.resultats.map((r) => (
+        { nom: r.nom, chemin: r.chemin, dossier: r.extrait, taille: null, modifie: null, estDossier: false })) };
+      if (champ.value.trim()) rendre();
+      else liste.replaceChildren();
+      // Tant que la lecture tourne, les résultats se complètent.
+      clearTimeout(relance);
+      if (p.indexation) relance = setTimeout(() => { if (mode === "images") lancer(); }, 3000);
+    },
     locales(p) {
       if (p.numero !== numero) return;
       locaux = p.elements || [];
@@ -543,6 +593,9 @@
       }
     },
   };
+
+  document.getElementById("activer-images").addEventListener("click", () => { go("images-activer"); aLire = true; setTimeout(lancer, 200); });
+  document.getElementById("effacer-images").addEventListener("click", () => { go("images-effacer"); setTimeout(lancer, 200); });
 
   let dernierJson = null;
   window.setState = function (next) {

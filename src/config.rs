@@ -7633,48 +7633,29 @@ fn usage_path() -> Option<PathBuf> {
     config_path("usage.toml")
 }
 
-fn load_usage_table() -> toml::Table {
-    let Some(path) = usage_path() else { return toml::Table::new() };
-    let Ok(content) = fs::read_to_string(&path) else { return toml::Table::new() };
-    content.parse::<toml::Table>().unwrap_or_else(|err| {
-        eprintln!("[neuradesk] usage.toml invalide, ignoré : {err}");
-        toml::Table::new()
-    })
+pub(crate) fn load_usage_table() -> toml::Table {
+    lire_usage_table().unwrap_or_default()
 }
 
-fn write_usage_table(table: &toml::Table) {
-    write_config("usage.toml", table.to_string());
-}
-
-/// Relit le nombre de lancements enregistrés, par nom d'application (clé
-/// déjà en minuscules — voir `record_launch`) — voir doc de module. Une
-/// entrée absente de la table vaut implicitement zéro lancement (jamais
-/// enregistrée ici, voir `win32::apps::enumerate_apps`, qui ne considère
-/// que les applications PRÉSENTES dans cette table pour la catégorie
-/// "Fréquemment utilisés").
-pub fn load_launch_counts() -> std::collections::HashMap<String, u64> {
-    let table = load_usage_table();
-    let Some(launches) = table.get("launches").and_then(|v| v.as_table()) else {
-        return std::collections::HashMap::new();
+/// `None` : le fichier existe mais n'a pas pu être lu ou compris. Celui qui écrit doit alors
+/// s'abstenir, sinon une table vide remplacerait tout l'historique.
+pub(crate) fn lire_usage_table() -> Option<toml::Table> {
+    let Some(path) = usage_path() else { return Some(toml::Table::new()) };
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(toml::Table::new()),
+        Err(err) => {
+            eprintln!("[neuradesk] usage.toml illisible : {err}");
+            return None;
+        }
     };
-    launches
-        .iter()
-        .filter_map(|(name, count)| Some((name.to_lowercase(), u64::try_from(count.as_integer()?).ok()?)))
-        .collect()
+    content.parse::<toml::Table>().map_err(|err| eprintln!("[neuradesk] usage.toml invalide, ignoré : {err}")).ok()
 }
 
-/// Incrémente de un le compteur de lancements de `app_name` (comparaison
-/// insensible à la casse, comme `load_launch_counts`) — appelé à chaque
-/// lancement RÉEL d'une application depuis le Dash (voir `win32::dash::
-/// handle_message`), jamais pour un simple survol/une sélection.
-pub fn record_launch(app_name: &str) {
-    let mut table = load_usage_table();
-    let launches = table.entry("launches").or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    let Some(map) = launches.as_table_mut() else { return };
-    let key = app_name.to_lowercase();
-    let current = map.get(&key).and_then(|v| v.as_integer()).unwrap_or(0);
-    map.insert(key, toml::Value::Integer(current + 1));
-    write_usage_table(&table);
+pub(crate) fn write_usage_table(table: &toml::Table) {
+    if !write_config_atomique("usage.toml", table.to_string()) {
+        eprintln!("[neuradesk] usage.toml non enregistré");
+    }
 }
 
 /// Supprime la catégorie personnalisée `name` (créée via `save_custom_category`)

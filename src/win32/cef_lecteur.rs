@@ -358,18 +358,18 @@ fn supprimer_le_livre(id: &str) {
                 return;
             }
         }
-        if let Err(erreur) = crate::win32::actions_fichiers::supprimer_vers_la_corbeille(HWND::default(), &fichier) {
+        if let Err(erreur) = crate::win32::actions_fichiers::supprimer_vers_la_corbeille(cef_popup::hwnd(&SLOT).unwrap_or_default(), &fichier) {
             refuser(&format!("Suppression impossible : {erreur}"));
             return;
         }
-        crate::diag!("[lecteur] « {nom} » mis à la corbeille");
+        crate::diag!("[lecteur] « {nom} » supprimé");
     }
     modifier(|e| {
         e.oublier(id);
         true
     });
     push_state();
-    appeler("info", &[json!(format!("« {nom} » est à la corbeille."))]);
+    appeler("info", &[json!(format!("« {nom} » est supprimé."))]);
 }
 
 fn creer_un_dossier(parent: &str, nom: &str) {

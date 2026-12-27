@@ -119,8 +119,8 @@ pub const GAMES: &str = "Jeux";
 
 /// Nom de la catégorie "Fréquemment utilisés" — calculée par
 /// `win32::apps::enumerate_apps` à partir du nombre RÉEL de lancements
-/// enregistrés depuis le Dash (voir `crate::config::load_launch_counts`/
-/// `record_launch`), PAS une catégorie de thème comme les autres.
+/// enregistrés depuis le Dash (voir `win32::usage_apps::charger`/
+/// `usage_apps::noter`), PAS une catégorie de thème comme les autres.
 /// Volontairement ABSENTE de `fixed_categories`/`all_categories_info` (voir
 /// `win32::apps::all_categories_info`) : contrairement à `POWERTOYS`/
 /// `GAMES`/`UNINSTALL`, elle n'a aucun sens assignée à la main (le

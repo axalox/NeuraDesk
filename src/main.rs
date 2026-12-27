@@ -60,6 +60,8 @@ fn main() {
     // `win32::recherche_contenu`, `win32::recherche_filtre`) : même discipline.
     win32::recherche_contenu::executer_si_demande();
     win32::recherche_filtre::executer_si_demande();
+    // L'INDEX DU TEXTE DES IMAGES (voir `win32::index_images`) : même discipline.
+    win32::index_images::executer_sous_processus();
 
     // L'ENREGISTREUR (voir `win32::gst`) : enregistre et SORT — même discipline.
     win32::gst::executer_si_demande();

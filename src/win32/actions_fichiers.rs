@@ -27,7 +27,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
     SHFileOperationW, SHObjectProperties, SHOP_FILEPATH, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
-    FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_RENAMEONCOLLISION, FOF_SILENT, FO_COPY, FO_DELETE, FO_MOVE,
+    FOF_NOCONFIRMMKDIR, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING, FO_COPY, FO_DELETE, FO_MOVE,
     SHFILEOPSTRUCTW,
 };
 use windows::Win32::UI::Shell::{SHOpenWithDialog, OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO};
@@ -77,6 +77,23 @@ pub fn proprietes(proprietaire: HWND, chemin: &Path) -> Result<(), String> {
     }
 }
 
+/// Les dossiers qu'on ne supprime jamais, ni eux ni ce qui les contient.
+fn dossiers_vitaux() -> Vec<PathBuf> {
+    ["SystemRoot", "USERPROFILE", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Un lecteur entier, un dossier vital ou un de ses parents. La casse est ignorée.
+fn est_vital(chemin: &Path, vitaux: &[PathBuf]) -> bool {
+    let plier = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase().replace('/', "\\").trim_end_matches('\\'));
+    let cible = plier(chemin);
+    // Un seul composant, ou le préfixe et sa racine (`c:\`) : un lecteur.
+    cible.components().count() <= 1 || chemin.parent().is_none() || vitaux.iter().any(|v| plier(v).starts_with(&cible))
+}
+
 /// **SUPPRIMER — VERS LA CORBEILLE, ET RIEN D'AUTRE.**
 ///
 /// ⛔ **`FOF_ALLOWUNDO` N'EST PAS UNE OPTION ICI.** C'est la seule chose qui
@@ -95,6 +112,9 @@ pub fn supprimer_vers_la_corbeille(proprietaire: HWND, chemin: &Path) -> Result<
     if !chemin.exists() {
         return Err("le fichier n'existe plus".to_string());
     }
+    if est_vital(chemin, &dossiers_vitaux()) {
+        return Err("Windows, les programmes ou vos fichiers sont là-dedans : NeuraDesk ne le supprime pas".to_string());
+    }
     // ⛔ **`pFrom` VEUT UN DOUBLE ZÉRO** : c'est ainsi que la liste des chemins se
     // termine. Un seul zéro, et l'API lit au-delà — elle trouve alors du vide et
     // rend « rien à faire », c'est-à-dire un échec silencieux.
@@ -108,7 +128,9 @@ pub fn supprimer_vers_la_corbeille(proprietaire: HWND, chemin: &Path) -> Result<
         // `.0 as u16` : les drapeaux sont un `FILEOPERATION_FLAGS`, dont
         // l'intérieur est un `u32` — alors que le CHAMP est un `u16`. On combine
         // d'abord (l'opérateur `|` est défini sur le type), on rétrécit ensuite.
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        // ⛔ `FOF_WANTNUKEWARNING` : sans corbeille (réseau, clé USB, fichier trop gros), Windows
+        // détruirait SANS RIEN DIRE alors que notre question a dit « à la corbeille ».
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING).0 as u16,
         fAnyOperationsAborted: Default::default(),
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: PCWSTR::null(),
@@ -118,8 +140,8 @@ pub fn supprimer_vers_la_corbeille(proprietaire: HWND, chemin: &Path) -> Result<
         return Err(format!("Windows a refusé la suppression (code {code})"));
     }
     if operation.fAnyOperationsAborted.as_bool() {
-        // Le cas ne devrait pas arriver (aucun dialogue n'est montré), mais le
-        // taire ferait passer une suppression annulée pour un succès.
+        // « Non » à l'avertissement de destruction définitive, ou « Annuler » pendant la
+        // copie vers la corbeille : rien ne doit passer pour un succès.
         return Err("la suppression a été interrompue".to_string());
     }
     Ok(())
@@ -457,6 +479,17 @@ mod tests {
 
     /// Supprimer un chemin qui n'existe plus n'est pas une panne silencieuse :
     /// c'est DIT, sinon l'utilisateur croirait avoir supprimé quelque chose.
+    #[test]
+    fn les_dossiers_vitaux_et_leurs_parents_sont_refuses() {
+        let vitaux = [PathBuf::from(r"C:\Windows"), PathBuf::from(r"C:\Users\moi")];
+        for refuse in [r"C:\", r"D:\", r"c:\windows", r"C:\Windows\", r"C:\Users", r"C:\Users\moi"] {
+            assert!(est_vital(Path::new(refuse), &vitaux), "{refuse}");
+        }
+        for permis in [r"C:\Users\moi\Downloads", r"D:\film.mkv", r"C:\Windows.old", r"C:\Users\moins"] {
+            assert!(!est_vital(Path::new(permis), &vitaux), "{permis}");
+        }
+    }
+
     #[test]
     fn supprimer_un_chemin_absent_le_dit() {
         let absent = std::env::temp_dir().join("nd-ce-chemin-n-existe-pas-du-tout.txt");

@@ -24,14 +24,15 @@
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
     dot11_BSS_type_infrastructure, wlan_connection_mode_profile, WlanCloseHandle, WlanConnect,
-    WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList, WlanGetProfileList, WlanOpenHandle, WlanScan,
+    WlanDeleteProfile, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList, WlanGetProfile, WlanGetProfileList,
+    WlanOpenHandle, WlanScan, WLAN_PROFILE_GET_PLAINTEXT_KEY,
     DOT11_SSID, WLAN_AVAILABLE_NETWORK, WLAN_AVAILABLE_NETWORK_CONNECTED, WLAN_AVAILABLE_NETWORK_LIST,
     WLAN_PROFILE_INFO_LIST,
     WLAN_AVAILABLE_NETWORK_HAS_PROFILE, WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_ADHOC_PROFILES,
     WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_MANUAL_HIDDEN_PROFILES, WLAN_CONNECTION_PARAMETERS,
     WLAN_INTERFACE_INFO_LIST, WLAN_INTERFACE_STATE, wlan_interface_state_connected,
 };
-use windows::core::{GUID, PCWSTR};
+use windows::core::{GUID, PCWSTR, PWSTR};
 
 /// La version de client que `WlanOpenHandle` doit recevoir — `WLAN_CLIENT_VERSION_LONG`
 /// de `wlanapi.h` (2). Ce que Windows en fait : il négocie une version ≤ celle-ci
@@ -143,6 +144,65 @@ pub fn connecter(profil: &str) -> bool {
         WlanConnect(handle, &interface, &parametres, None) == 0
     })
     .unwrap_or(false)
+}
+
+/// **LE MOT DE PASSE ENREGISTRÉ D'UN PROFIL**, demandé à Windows au moment du geste et jamais
+/// gardé. ⛔ Il ne va ni à la page ni au journal : l'appelant le pose au presse-papiers en
+/// `write_secret`.
+pub fn mot_de_passe(profil: &str) -> Result<String, String> {
+    let nom: Vec<u16> = profil.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut xml = None;
+    with_handle(|handle| {
+        for interface in interfaces(handle) {
+            let mut texte = PWSTR::null();
+            let mut drapeaux = WLAN_PROFILE_GET_PLAINTEXT_KEY;
+            let code = unsafe {
+                WlanGetProfile(handle, &interface, PCWSTR(nom.as_ptr()), None, &mut texte, Some(&mut drapeaux), None)
+            };
+            if !texte.is_null() {
+                xml = xml.take().or_else(|| unsafe { texte.to_string().ok() });
+                unsafe { WlanFreeMemory(texte.0.cast()) };
+            }
+            if code == 0 && xml.is_some() {
+                break;
+            }
+        }
+    });
+    cle_du_profil(&xml.ok_or("Windows ne connaît pas ce réseau")?)
+}
+
+/// La clé en clair dans le XML d'un profil.
+fn cle_du_profil(xml: &str) -> Result<String, String> {
+    let entre = |balise: &str| {
+        let debut = xml.find(&format!("<{balise}>"))? + balise.len() + 2;
+        let fin = xml[debut..].find(&format!("</{balise}>"))?;
+        Some(&xml[debut..debut + fin])
+    };
+    let Some(cle) = entre("keyMaterial") else {
+        return Err("Ce réseau n'a pas de mot de passe enregistré (ouvert ou entreprise)".to_string());
+    };
+    if entre("protected") != Some("false") {
+        return Err("Windows ne donne ce mot de passe qu'à un administrateur".to_string());
+    }
+    Ok(crate::win32::rss_flux::decoder_entites(cle))
+}
+
+/// **OUBLIE** le profil sur toutes les interfaces. La page demande confirmation avant.
+pub fn oublier(profil: &str) -> Result<(), String> {
+    let nom: Vec<u16> = profil.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut codes = Vec::new();
+    with_handle(|handle| {
+        for interface in interfaces(handle) {
+            codes.push(unsafe { WlanDeleteProfile(handle, &interface, PCWSTR(nom.as_ptr()), None) });
+        }
+    });
+    if codes.contains(&0) {
+        Ok(())
+    } else if codes.contains(&ERROR_ACCESS_DENIED.0) {
+        Err("Windows ne laisse qu'un administrateur oublier ce réseau".to_string())
+    } else {
+        Err(format!("Windows n'a pas pu oublier ce réseau (code {:?})", codes.first()))
+    }
 }
 
 /// La première interface Wi-Fi CONNECTÉE, sinon la première disponible.
@@ -471,5 +531,22 @@ mod tests {
         // ⚠️ AUCUNE assertion sur le contenu : cette machine refuse la liste
         // (localisation désactivée par stratégie) et n'a aucun profil enregistré —
         // c'est un état légitime. Ce qui compte ici, c'est la durée.
+    }
+}
+
+#[cfg(test)]
+mod tests_cle {
+    use super::cle_du_profil;
+
+    #[test]
+    fn la_cle_en_clair_est_lue_et_ses_entites_decodees() {
+        let xml = "<sharedKey><protected>false</protected><keyMaterial>a&amp;b&lt;c</keyMaterial></sharedKey>";
+        assert_eq!(cle_du_profil(xml).unwrap(), "a&b<c");
+    }
+
+    #[test]
+    fn une_cle_chiffree_ou_absente_ne_part_pas_au_presse_papiers() {
+        assert!(cle_du_profil("<protected>true</protected><keyMaterial>01AB</keyMaterial>").is_err());
+        assert!(cle_du_profil("<open/>").is_err());
     }
 }

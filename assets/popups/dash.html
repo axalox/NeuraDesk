@@ -376,6 +376,7 @@
   <div class="overlay" id="manage-overlay" hidden>
     <div class="category-popup" id="manage-popup"></div>
   </div>
+  <script src="dash_recherche.js"></script>
   <script>
     function go(...segments) {
       location.href = "neuradesk://dash/" + segments.map(encodeURIComponent).join("/");
@@ -410,6 +411,8 @@
     let allCategories = [];
     const icons = {}; // index -> data URI
     let search = "";
+    // Saisie pliée → nom plié → nombre de choix (voir `usage.toml`, poussé par Rust).
+    let choix = {};
     let activeCategory = null;
     let categoryPopupIndex = null;
     // Panneau « Gérer les catégories ». `customCategories` vient de Rust (voir
@@ -437,9 +440,20 @@
       if (activeCategory !== null && !app.categories.some((c) => c.toLowerCase() === activeCategory.toLowerCase())) {
         return false;
       }
-      const needle = search.trim().toLowerCase();
-      if (needle === "") return true;
-      return app.name.toLowerCase().includes(needle) || app.description.toLowerCase().includes(needle);
+      return true;
+    }
+
+    // ⛔ **UNE SEULE FONCTION** pour la grille ET pour Entrée : sinon Entrée lance autre chose
+    // que la première tuile montrée.
+    function resultats() {
+      const demande = plier(search);
+      return apps
+        .filter(matchesFilter)
+        .map((app) => ({ app, note: noteRecherche(app, demande) }))
+        .filter((r) => r.note !== null)
+        .map((r) => ({ app: r.app, note: r.note + bonusAppris(choix, demande, r.app.name) + Math.min(r.app.poids || 0, 20) / 4 }))
+        .sort((a, b) => b.note - a.note || a.app.name.localeCompare(b.app.name))
+        .map((r) => r.app);
     }
 
     function categoryPriority(name) {
@@ -521,8 +535,19 @@
     }
 
     function firstMatch() {
-      const app = apps.find(matchesFilter);
-      return app ? app.index : null;
+      if (plier(search) !== "") {
+        const meilleur = resultats()[0];
+        return meilleur ? meilleur.index : null;
+      }
+      const premier = groupByCategory()[0];
+      return premier ? premier[1][0] : null;
+    }
+
+    // La saisie part avec le lancement : c'est elle que l'hôte retient.
+    function lancer(verbe, index) {
+      const demande = plier(search);
+      if (demande === "") go(verbe, index);
+      else go(verbe, index, demande);
     }
 
     function tileNode(app) {
@@ -535,7 +560,7 @@
         {
           class: "tile" + (app.overridden ? " overridden" : ""),
           "data-index": app.index,
-          onclick: () => go("launch", app.index),
+          onclick: () => lancer("launch", app.index),
         },
         [icon, el("div", { class: "label" }, [truncateLabel(app.name)])],
       );
@@ -549,7 +574,8 @@
     function renderGrid() {
       const grid = document.getElementById("grid");
       grid.replaceChildren();
-      for (const [category, indices] of groupByCategory()) {
+      const groupes = plier(search) === "" ? groupByCategory() : [["Résultats", resultats().map((a) => a.index)]];
+      for (const [category, indices] of groupes) {
         grid.appendChild(el("div", { class: "category-title" }, [category]));
         const tiles = el("div", { class: "tiles" });
         for (const index of indices) {
@@ -651,7 +677,7 @@
       }
       if (app.admin) {
         popup.appendChild(el("div", { class: "row" }, [
-          el("button", { class: "small", onclick: () => { go("launch-admin", categoryPopupIndex); closeCategoryPopup(); } }, ["Exécuter en tant qu'administrateur"]),
+          el("button", { class: "small", onclick: () => { lancer("launch-admin", categoryPopupIndex); closeCategoryPopup(); } }, ["Exécuter en tant qu'administrateur"]),
         ]));
       }
       // **UN PROGRAMME PORTABLE** (ajouté par ➕, voir `win32::portables`) se
@@ -831,7 +857,7 @@
     searchInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         const index = firstMatch();
-        if (index !== null) go("launch", index);
+        if (index !== null) lancer("launch", index);
       }
     });
 
@@ -843,6 +869,7 @@
     // index n'ont plus de sens après un rescan).
     window.setState = function (state) {
       apps = state.apps;
+      choix = state.choix || {};
       allCategories = state.allCategories;
       customCategories = state.customCategories || [];
       zones = state.zones || [];

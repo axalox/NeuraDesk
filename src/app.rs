@@ -13351,6 +13351,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 // ⚠️ Scinde AVANT de décoder (voir `cef_app::percent_decode`) :
                 // seul le segment après le verbe peut porter un nom de profil
                 // encodé, jamais le verbe lui-même.
+                if let Some(profil) = action.strip_prefix("network/wifi-cle/") {
+                    crate::win32::cef_network::copier_la_cle(&crate::win32::cef_app::percent_decode(profil));
+                    continue;
+                }
+                if let Some(profil) = action.strip_prefix("network/wifi-oublier/") {
+                    crate::win32::cef_network::oublier_le_reseau(&crate::win32::cef_app::percent_decode(profil));
+                    continue;
+                }
                 if let Some(profil) = action.strip_prefix("network/wifi-connect/") {
                     let profil = crate::win32::cef_app::percent_decode(profil);
                     if !crate::win32::reseaux_wifi::connecter(&profil) {
@@ -13875,7 +13883,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     .file_name()
                                     .map(|n| n.to_string_lossy().into_owned())
                                     .unwrap_or_else(|| chemin.display().to_string());
-                                relire_apres_un_geste(cote, format!("À la corbeille : {nom}"));
+                                relire_apres_un_geste(cote, format!("Supprimé : {nom}"));
                             }
                             Err(raison) => crate::win32::cef_sous_dock::signaler(cote, raison),
                         }

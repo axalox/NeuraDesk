@@ -437,6 +437,8 @@ pub mod tray_flux;
 pub mod tray_worker;
 pub mod tooltip;
 pub mod uwp_apps;
+pub mod usage_apps;
+pub mod index_images;
 pub mod voicemeeter;
 pub mod wallpaper_color;
 pub mod material_you;

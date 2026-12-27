@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use windows::core::{implement, HRESULT, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK};
 use windows::Win32::System::Com::IDataObject;
-use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, DROPEFFECT, DROPEFFECT_COPY};
+use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK};
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, BHID_DataObject};
 
@@ -64,6 +64,16 @@ pub fn glisser(png: &[u8], nom: &str) -> Result<(), String> {
     purger_vieux_fichiers(&dossier);
     let chemin = dossier.join(nom);
     std::fs::write(&chemin, png).map_err(|e| e.to_string())?;
+    deposer(&chemin, DROPEFFECT_COPY)
+}
+
+/// Glisse un fichier ou un dossier EXISTANT : copie ou raccourci, **jamais de déplacement**,
+/// un geste depuis une liste de résultats ne doit pas faire disparaître l'original.
+pub fn glisser_chemin(chemin: &Path) -> Result<(), String> {
+    deposer(chemin, DROPEFFECT(DROPEFFECT_COPY.0 | DROPEFFECT_LINK.0))
+}
+
+fn deposer(chemin: &Path, permis: DROPEFFECT) -> Result<(), String> {
     let resultat = unsafe {
         // Sans effet si OLE est déjà prêt sur ce fil.
         let _ = OleInitialize(None);
@@ -73,7 +83,7 @@ pub fn glisser(png: &[u8], nom: &str) -> Result<(), String> {
             let donnees: IDataObject = element.BindToHandler(None, &BHID_DataObject)?;
             let source: IDropSource = Source.into();
             let mut effet = DROPEFFECT::default();
-            DoDragDrop(&donnees, &source, DROPEFFECT_COPY, &mut effet).ok()
+            DoDragDrop(&donnees, &source, permis, &mut effet).ok()
         })()
     };
     resultat.map_err(|e: windows::core::Error| e.to_string())

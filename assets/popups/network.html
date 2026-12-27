@@ -102,6 +102,19 @@
   .net-row:hover:not(:disabled) {
     background: rgba(var(--menu-zone-rgb, 255, 255, 255), calc(0.46 * var(--popup-fond-alpha, 1)));
   }
+  .profil-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 6px;
+  }
+  .net-geste {
+    padding: 8px 10px;
+  }
+  #message {
+    margin: 6px 14px;
+    opacity: 0.75;
+  }
   .net-row:disabled {
     cursor: default;
   }
@@ -169,8 +182,9 @@
     </div>
     <div id="profils" hidden>
       <hr>
-      <h2>Réseaux enregistrés</h2>
-      <div id="liste-profils"></div>
+      <button id="voir-profils">Réseaux enregistrés</button>
+      <div id="liste-profils" hidden></div>
+      <p id="message" role="status" hidden></p>
     </div>
     <button id="ouvrir-parametres" hidden>Autres réseaux…</button>
   </div>
@@ -288,35 +302,59 @@
       }
     }
 
+    // La liste est repliée ; elle s'ouvre d'elle-même quand Windows refuse les réseaux à
+    // portée, car c'est alors le seul moyen de se connecter.
+    let profilsOuverts = false;
+    // « Oublier » se clique deux fois : la première arme, la seconde agit.
+    let aOublier = null;
+
+    function petit(texte, geste) {
+      const bouton = document.createElement("button");
+      bouton.className = "net-geste";
+      bouton.textContent = texte;
+      bouton.addEventListener("click", geste);
+      return bouton;
+    }
+
     function renderProfils() {
       const conteneur = document.getElementById("profils");
       const liste = document.getElementById("liste-profils");
+      const message = document.getElementById("message");
+      message.textContent = state.message || "";
+      message.hidden = !state.message;
+      conteneur.hidden = state.wifiProfiles.length === 0 && !state.message;
+      liste.hidden = !(profilsOuverts || state.wifiRefused);
       liste.replaceChildren();
-      // Les profils servent de SECOURS quand la liste est refusée (localisation
-      // coupée) : c'est le seul moyen d'y accéder depuis ce popup. Quand la
-      // liste est lisible, les réseaux enregistrés y figurent déjà.
-      conteneur.hidden = !state.wifiRefused || state.wifiProfiles.length === 0;
-      if (conteneur.hidden) return;
 
       for (const profil of state.wifiProfiles) {
-        const bouton = document.createElement("button");
-        bouton.className = "net-row";
-        const nom = document.createElement("span");
-        nom.className = "net-name";
-        nom.textContent = profil;
+        const ligne = document.createElement("div");
+        ligne.className = "profil-row";
+        const nom = petit(profil, () => go("wifi-connect", profil));
+        nom.className = "net-geste net-name";
+        nom.title = "Se connecter";
         nom.dataset.noI18n = "";
-        // Même raison que dans `renderReseaux` : trois colonnes fixes, donc
-        // trois enfants — la force du signal reste vide ici.
-        const signal = document.createElement("span");
-        signal.className = "net-meta";
-        const action = document.createElement("span");
-        action.className = "net-meta";
-        action.textContent = "Se connecter";
-        bouton.append(nom, signal, action);
-        bouton.addEventListener("click", () => go("wifi-connect", profil));
-        liste.append(bouton);
+        ligne.append(
+          nom,
+          petit("Copier la clé", () => go("wifi-cle", profil)),
+          petit(aOublier === profil ? "Confirmer ?" : "Oublier", () => {
+            if (aOublier !== profil) {
+              aOublier = profil;
+              renderProfils();
+              return;
+            }
+            aOublier = null;
+            go("wifi-oublier", profil);
+          }),
+        );
+        liste.append(ligne);
       }
     }
+
+    document.getElementById("voir-profils").addEventListener("click", () => {
+      profilsOuverts = !profilsOuverts;
+      aOublier = null;
+      renderProfils();
+    });
 
     // ⚠️ Les deux verbes sont écrits EN CLAIR, jamais construits : le test
     // `la_page_et_le_dispatch_acceptent_les_memes_verbes` lit ces littéraux

@@ -215,8 +215,8 @@ const FREQUENT_APPS_LIMIT: usize = 25;
 
 /// **Les clés des applications « fréquemment utilisées » MAINTENANT** — les
 /// `FREQUENT_APPS_LIMIT` plus lancées, d'après `counts` (voir
-/// `config::load_launch_counts`). Clés en minuscules, comme `record_launch` les
-/// écrit — ⛔ **PAS de `trim()`** : `record_launch` n'en fait pas non plus, et un
+/// `usage_apps::charger`). Clés en minuscules, comme `usage_apps::noter` les
+/// écrit — ⛔ **PAS de `trim()`** : `usage_apps::noter` n'en fait pas non plus, et un
 /// `trim` d'un seul côté ferait diverger les deux moitiés de la même clé.
 ///
 /// ⛔ **C'EST UN CALCUL DE RENDU, ET C'EST TOUT L'OBJET.** Il vivait dans
@@ -1019,7 +1019,7 @@ mod frequents_tests {
     }
 
     /// La comparaison est INSENSIBLE À LA CASSE, dans les deux sens : c'est la
-    /// forme sous laquelle `record_launch` écrit, et `trim` d'un seul côté
+    /// forme sous laquelle `usage_apps::noter` écrit, et `trim` d'un seul côté
     /// ferait diverger la clé.
     #[test]
     fn la_cle_est_en_minuscules() {

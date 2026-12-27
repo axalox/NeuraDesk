@@ -397,7 +397,8 @@ fn push_state() {
         // figée du 4 au 7 octobre 2026 pendant que `usage.toml` s'incrémentait).
         // `push_state` est le SEUL point où la liste part vers la page : la
         // calculer ailleurs laisserait un chemin sans elle.
-        let counts = config::load_launch_counts();
+        let usage = crate::win32::usage_apps::charger();
+        let counts = usage.poids_du_moment();
         let frequentes = apps::cles_frequentes(data.apps.iter().map(|a| a.name.as_str()), &counts);
         // Les programmes PORTABLES (voir `win32::portables`) : la page leur
         // propose « Retirer de la liste ».
@@ -411,10 +412,10 @@ fn push_state() {
                 let epinglee = retirables.contains(&cle);
                 let zone = ZONE_DES_EPINGLES.with(|z| z.borrow().get(&cle).cloned());
                 // ⚠️ `app.name.to_lowercase()`, SANS `trim` : c'est la forme sous
-                // laquelle `record_launch` écrit la clé (voir `cles_frequentes`).
+                // laquelle `usage_apps::noter` écrit la clé (voir `cles_frequentes`).
                 let categories = apps::categories_avec_frequents(&app.categories, frequentes.contains(&app.name.to_lowercase()));
                 let portable = matches!(&app.launch, AppLaunch::Shortcut { target, .. } if crate::win32::portables::contient(&portables, target));
-                json!({ "index": index, "name": app.name, "description": app.description, "categories": categories, "overridden": app.overridden, "epinglee": epinglee, "zone": zone, "portable": portable, "admin": app.launch.can_run_as_admin() })
+                json!({ "index": index, "name": app.name, "description": app.description, "categories": categories, "overridden": app.overridden, "epinglee": epinglee, "zone": zone, "portable": portable, "admin": app.launch.can_run_as_admin(), "poids": counts.get(&app.name.to_lowercase()).copied().unwrap_or(0) / 10 })
             })
             .collect();
         let all_categories: Vec<String> = data.categories.iter().map(|c| c.name.clone()).collect();
@@ -443,6 +444,7 @@ fn push_state() {
         );
         json!({
             "apps": apps,
+            "choix": usage.choix,
             "allCategories": all_categories,
             "customCategories": custom_categories,
             "zones": zones_proposees(),
@@ -472,11 +474,19 @@ fn dispatch_actions(dock: &mut Dock) {
         // l'état que si la liste des zones avait changé.
         let rafraichir = match parts.as_slice() {
             ["launch", index] => {
-                handle_launch(index);
+                handle_launch(index, "");
+                false
+            }
+            ["launch", index, saisie] => {
+                handle_launch(index, saisie);
                 false
             }
             ["launch-admin", index] => {
-                handle_launch_admin(index);
+                handle_launch_admin(index, "");
+                false
+            }
+            ["launch-admin", index, saisie] => {
+                handle_launch_admin(index, saisie);
                 false
             }
             ["desinstaller", index] => {
@@ -565,18 +575,18 @@ fn rafraichir_tout_de_suite() {
     push_state();
 }
 
-fn handle_launch(index: &str) {
+fn handle_launch(index: &str, saisie: &str) {
     let Ok(index) = index.parse::<usize>() else { return };
     let launched = DATA.with(|d| {
         let data = d.borrow();
         data.apps.get(index).map(|app| {
-            config::record_launch(&app.name);
+            crate::win32::usage_apps::noter(&app.name, &crate::win32::cef_app::percent_decode(saisie));
             app.launch.launch();
         })
     });
     if launched.is_some() {
         // ⛔ **L'ÉTAT EST REPOUSSÉ APRÈS UN LANCEMENT, ET CE N'EST PAS DU ZÈLE** :
-        // `record_launch` vient d'écrire dans `usage.toml`, donc « Fréquemment
+        // `usage_apps::noter` vient d'écrire dans `usage.toml`, donc « Fréquemment
         // utilisés » a changé — et rien ne le recalculerait avant la PROCHAINE
         // ouverture. Or **un Dash ÉPINGLÉ NE SE FERME PAS au lancement**
         // (`cef_popup::hide_if_visible` sort quand la punaise est posée) : sa
@@ -619,12 +629,12 @@ fn handle_desinstaller(index: &str) {
 /// lancement simple (`handle_launch`) : compté dans « Fréquemment utilisés », et
 /// le dash se ferme. Un refus dans l'invite UAC est muet (voir `appicon::
 /// launch_as_admin`) — rien à remonter.
-fn handle_launch_admin(index: &str) {
+fn handle_launch_admin(index: &str, saisie: &str) {
     let Ok(index) = index.parse::<usize>() else { return };
     let launched = DATA.with(|d| {
         let data = d.borrow();
         data.apps.get(index).filter(|app| app.launch.can_run_as_admin()).map(|app| {
-            config::record_launch(&app.name);
+            crate::win32::usage_apps::noter(&app.name, &crate::win32::cef_app::percent_decode(saisie));
             app.launch.launch_as_admin();
         })
     });
@@ -1800,7 +1810,7 @@ mod tests_administrateur {
     fn la_page_et_rust_connaissent_le_lancement_en_administrateur() {
         let page = include_str!("../../assets/popups/dash.html");
         let rust = include_str!("cef_dash.rs");
-        assert!(page.contains(r#"go("launch-admin", "#), "la page n'émet pas launch-admin");
+        assert!(page.contains(r#"lancer("launch-admin", "#), "la page n'émet pas launch-admin");
         assert!(rust.contains(r#"["launch-admin", index] =>"#), "dispatch_actions ne reçoit pas launch-admin");
         assert!(rust.contains(r#""admin": app.launch.can_run_as_admin()"#), "la page ne saurait pas quand proposer le bouton");
     }

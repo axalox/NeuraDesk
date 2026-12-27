@@ -5161,3 +5161,25 @@ ce fichier existe déjà : il n'est pas remplacé	this file already exists: it i
 exemple inconnu	unknown example
 Barre	Bar
 Documentation officielle de Rhai (en anglais)	Official Rhai documentation
+Résultats	Results
+Copier la clé	Copy key
+Confirmer ?	Confirm?
+Mot de passe copié	Password copied
+Le presse-papiers est occupé, réessayez	The clipboard is busy, try again
+Réseau oublié	Network forgotten
+Windows ne connaît pas ce réseau	Windows does not know this network
+Ce réseau n'a pas de mot de passe enregistré (ouvert ou entreprise)	This network has no saved password (open or enterprise)
+Windows ne donne ce mot de passe qu'à un administrateur	Windows only gives this password to an administrator
+Windows ne laisse qu'un administrateur oublier ce réseau	Windows only lets an administrator forget this network
+Windows n'a pas pu oublier ce réseau (code {})	Windows could not forget this network (code {})
+Windows, les programmes ou vos fichiers sont là-dedans : NeuraDesk ne le supprime pas	Windows, programs or your files are in there: NeuraDesk will not delete it
+Pertinence	Relevance
+Désactiver et effacer l'index	Turn off and erase the index
+Désactivé : NeuraDesk lirait le texte de vos images et le garderait sur ce PC	Off: NeuraDesk would read the text in your images and keep it on this PC
+Lecture des images en cours…	Reading images…
+Index à jour	Index up to date
+Texte visible dans une capture ou une photo	Text visible in a screenshot or a photo
+Retrouve une capture d'écran par le texte qu'elle montre	Find a screenshot by the text it shows
+La lecture des images a échoué	Reading the images failed
+« {} » est supprimé.	“{}” has been deleted.
+Supprimé : {}	Deleted: {}
