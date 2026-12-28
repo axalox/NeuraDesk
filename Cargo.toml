@@ -263,6 +263,11 @@ ag-psd = "0.3"
 # on n'utilise autrement que les réexports via `windows::core`. DOIT suivre
 # `windows` ci-dessus (même version exacte, voir sa doc).
 windows-core = "0.101"
+# Déplacer la fenêtre D'UN AUTRE programme vers un bureau virtuel : interface interne du
+# shell, que `winvd` (MIT) suit d'une version de Windows à l'autre. Elle parle `windows`
+# 0.58, d'où le second paquet, pour son seul `HWND`.
+winvd = "0.0.49"
+windows058 = { package = "windows", version = "0.58" }
 # `IAsyncOperation<T>`/`.join()` (voir `win32::media`/`win32::network`/
 # `win32::uwp_apps`) : depuis `windows` 0.6x, ce type WinRT vit dans SON
 # PROPRE crate `windows-future` plutôt que d'être ré-exporté sous

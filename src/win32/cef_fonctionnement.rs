@@ -97,6 +97,7 @@ pub fn dispatch_actions() {
         match action.as_str() {
             "fonctionnement/close" => cef_popup::fermer_par_geste(&SLOT),
             "fonctionnement/aide" => crate::win32::cef_aide::demander(""),
+            "fonctionnement/documentation" => crate::win32::cef_aide::demander("doc"),
             // La page n'était pas prête à la première poussée : on repousse.
             "fonctionnement/ready" => PAYLOAD.with(|c| *c.borrow_mut() = None),
             _ => crate::diag!("[fonctionnement] action inconnue : {action:?}"),
@@ -159,7 +160,7 @@ mod tests {
     fn les_pages_et_rust_parlent_le_meme_langage() {
         for page in PAGES {
             assert!(page.contains("window.setState"));
-            for verbe in ["close", "aide", "ready"] {
+            for verbe in ["close", "aide", "documentation", "ready"] {
                 assert!(page.contains(&format!("go('{verbe}')")), "la page n'émet pas {verbe}");
             }
         }
@@ -182,6 +183,71 @@ mod tests {
         for page in PAGES {
             for image in page.split("src=\"").skip(1).filter_map(|m| m.split('"').next()) {
                 assert!(dossier.join(image).is_file(), "fichier absent : {image}");
+            }
+        }
+    }
+
+    /// Les fiches `(id, image)` d'un fichier de documentation de l'Aide.
+    fn fiches(js: &str) -> Vec<(&str, Option<&str>)> {
+        js.lines()
+            .filter(|l| l.starts_with("[\"") && l.contains('`'))
+            .map(|l| {
+                let champs: Vec<&str> = l.split('`').next().unwrap_or("").split('"').collect();
+                // ["id", "titre", "image"|null, `…
+                (champs[1], champs.get(5).copied())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn la_documentation_est_la_meme_dans_les_deux_langues_et_ses_images_existent() {
+        let fr = fiches(include_str!("../../assets/popups/documentation.js"));
+        let en = fiches(include_str!("../../assets/popups/documentation.en.js"));
+        assert!(fr.len() >= 60, "{} fiches seulement", fr.len());
+        assert_eq!(fr, en);
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/popups/doc");
+        for (id, image) in fr {
+            assert_eq!(en.iter().filter(|f| f.0 == id).count(), 1, "id en double : {id}");
+            if let Some(image) = image {
+                assert!(dossier.join(format!("{image}.jpg")).is_file(), "capture absente : {image}");
+            }
+        }
+    }
+
+    /// Chaque applet de `app::PAGES_DES_APPLETS` a sa fiche : les noms qui ne sont pas l'id
+    /// de leur fiche sont listés ici, et une applet ajoutée sans fiche fait échouer le test.
+    #[test]
+    fn chaque_applet_a_sa_fiche() {
+        const AUTRES_NOMS: &[(&str, &str)] = &[
+            ("presse_papiers", "clipboard"), ("eclairage_nocturne", "theme"), ("imprimante", "theme"),
+            ("calendrier", "calendar"), ("editeur_image", "editeur-image"), ("capture_ecran", "capture"),
+            ("mise_a_jour_windows", "raccourcis-windows"), ("gestionnaire_peripheriques", "raccourcis-windows"),
+            ("reglages_affichage", "raccourcis-windows"), ("fonctionnalites_optionnelles", "raccourcis-windows"),
+            ("observateur_evenements", "raccourcis-windows"), ("proprietes_systeme", "raccourcis-windows"),
+            ("notifications", "notifications-doc"), ("verrouillage", "alimentation"), ("narrateur", "theme"),
+            ("loupe", "theme"), ("clavier", "theme"), ("batterie", "widget-batterie"),
+            ("lecture_voix", "lecture-vocale"), ("remappage_touches", "remappage"), ("aide", "bureau"),
+        ];
+        let app = include_str!("../app.rs");
+        let debut = app.find("const PAGES_DES_APPLETS").expect("table des applets");
+        let table = &app[debut..debut + app[debut..].find("];").expect("fin de la table")];
+        let applets: Vec<&str> = table.lines().filter_map(|l| l.trim().strip_prefix("(\"")?.split('"').next()).collect();
+        assert!(applets.len() > 60, "{} applets lues", applets.len());
+        let fiches = fiches(include_str!("../../assets/popups/documentation.js"));
+        for applet in applets {
+            let id = AUTRES_NOMS.iter().find(|(a, _)| *a == applet).map_or(applet, |(_, id)| id);
+            assert!(fiches.iter().any(|f| f.0 == id), "applet sans fiche : {applet}");
+        }
+    }
+
+    #[test]
+    fn l_aide_porte_l_onglet_documentation() {
+        for (page, texte) in [
+            (include_str!("../../assets/popups/aide.html"), "documentation.js"),
+            (include_str!("../../assets/popups/aide.en.html"), "documentation.en.js"),
+        ] {
+            for attendu in [texte, "documentation_vue.js", "id=\"doc-corps\"", "window.montrerOnglet(next.ancre)"] {
+                assert!(page.contains(attendu), "absent de l'aide : {attendu}");
             }
         }
     }

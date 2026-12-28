@@ -135,7 +135,7 @@
 </style>
 </head>
 <body>
-  <header><button class="close-btn" onclick="go('close')" title="Fermer"><span class="ico ico-x"></span></button></header>
+  <header><span class="onglets"><button data-onglet="aide">Aide</button><button data-onglet="doc">Documentation</button></span><button class="close-btn" onclick="go('close')" title="Fermer"><span class="ico ico-x"></span></button></header>
   <div id="corps">
   <div class="logo"><img src="logo_neuradesk.png" alt="NeuraDesk"></div>
 
@@ -569,10 +569,8 @@ Win+D</pre></li>
     <div class="note"><b>Secours</b> — Ctrl + Maj + Alt + Échap coupe le remappage, même si une règle a déplacé ces touches. Masquer l'applet le coupe aussi. Si PowerToys Keyboard Manager est actif, désactivez-le : deux remappeurs se contrediraient.</div>
     <h2 id="ftp">Client FTP</h2>
     <p>Un navigateur pour les serveurs FTP : parcourir les dossiers, télécharger et téléverser des fichiers avec la progression, créer, renommer et supprimer, et des serveurs mémorisés. Comme l'applet SSH, elle ouvre un panneau à deux volets : le serveur FTP d'un côté, « ce PC » de l'autre. FTP en clair ou FTPS explicite (chiffré), choisi par serveur.</p>
-    <div class="note">Cette première version est le squelette du panneau : la connexion et la navigation arrivent dans une prochaine mise à jour.</div>
     <h2 id="lecteur">Lecteur</h2>
     <p>Un lecteur de livres électroniques : EPUB, MOBI/AZW3, FB2, CBZ (bandes dessinées) et PDF. Le bouton « Ouvrir… » choisit un fichier ; la liste « Lus récemment » permet de reprendre un livre, qui s'ouvre là où vous vous étiez arrêté. Vous réglez la taille du texte, l'affichage en pages ou en défilement, et le thème (auto, clair, sépia ou sombre).</p>
-    <div class="note">La synchronisation entre appareils, les annotations et la lecture à voix haute des livres arrivent dans une prochaine mise à jour.</div>
 
     <h2 id="ascii">ASCII art</h2>
     <p>Transforme une image ou une vidéo en caractères, en noir et blanc ou en couleur. « Ouvrir… » choisit un fichier du disque (images PNG, JPEG, GIF, BMP, WebP ; vidéos MP4, WebM, MOV, MKV, AVI, OGV) et « Coller » prend l'image du presse-papiers. Le curseur « Taille des caractères » règle la finesse : plus ils sont petits, plus il y a de détails. Vous choisissez aussi le jeu de caractères, le contraste, la luminosité et le fond. Le résultat se copie, ou s'enregistre en texte, en page web colorée ou en image PNG ; pour une vidéo, « Enregistrer .mp4 » ou « .ogv » (après avoir choisi où l'écrire) refait la vidéo en caractères, du début à la fin, sans le son. L'enregistrement se fait en arrière-plan : vous pouvez fermer le panneau, un bandeau annonce la fin.</p>
@@ -703,6 +701,9 @@ fn widget() {
 
   </div>
 
+<div id="doc" hidden><nav></nav><div id="doc-corps"></div></div>
+<script src="documentation.js"></script>
+<script src="documentation_vue.js"></script>
 <script>
 "use strict";
 
@@ -716,6 +717,7 @@ function setState(next) {
   document.documentElement.style.setProperty("--text-scale", next.contentScale || 1);
   if (next.demande && next.demande !== derniereDemande) {
     derniereDemande = next.demande;
+    window.montrerOnglet(next.ancre);
     const cible = next.ancre && document.getElementById(next.ancre);
     if (cible) cible.scrollIntoView({ block: "start" });
   }

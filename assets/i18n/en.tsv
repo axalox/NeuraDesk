@@ -5184,3 +5184,8 @@ La lecture des images a échoué	Reading the images failed
 Supprimé : {}	Deleted: {}
 Fonctionnement	How it works
 Pour les jeux en plein écran exclusif. Un jeu Unity, Unreal ou Source lancé depuis NeuraDesk, Steam compris, démarre en fenêtre à la taille de la zone centrale, sans toucher au jeu lui-même. Les jeux des bibliothèques Steam, Epic et GOG lancés autrement sont replacés quand leur fenêtre apparaît. Pour exclure un programme : son nom dans %APPDATA%\NeuraDesk\jeux_exclus.txt.	For exclusive fullscreen games. A Unity, Unreal or Source game started from NeuraDesk, Steam included, starts windowed at the size of the central area, without touching the game itself. Games from the Steam, Epic and GOG libraries started otherwise are moved there when their window appears. To exclude a program: put its name in %APPDATA%\NeuraDesk\jeux_exclus.txt.
+Déplacer vers	Move to
+Nouveau bureau	New desktop
+Afficher cette fenêtre sur tous les bureaux	Show this window on all desktops
+Bureau {}	Desktop {}
+NeuraDesk — Bureaux	NeuraDesk — Desktops

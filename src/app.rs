@@ -7492,6 +7492,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         crate::win32::cef_sound::preload,
         crate::win32::cef_voicemeeter::preload,
         crate::win32::cef_confirm::preload,
+        crate::win32::cef_fenetre_bureau::preload,
         crate::win32::cef_spacer_size::preload,
         crate::win32::cef_bar_size::preload,
         crate::win32::cef_dash::preload,
@@ -8232,6 +8233,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 // La confirmation : même famille que `cef-spacer-size`, mais
                 // c'est `ask` (message + action) et non `toggle` — la fenêtre
                 // ne montre rien sans eux.
+                Some("cef-fenetre-bureau") => {
+                    // `NEURADESK_DEBUG_FENETRE=<HWND>` : une fenêtre d'essai, sinon celle au premier plan.
+                    let cible = std::env::var("NEURADESK_DEBUG_FENETRE")
+                        .ok()
+                        .and_then(|v| v.parse::<isize>().ok())
+                        .map_or_else(|| unsafe { GetForegroundWindow() }, |v| windows::Win32::Foundation::HWND(v as *mut _));
+                    crate::win32::cef_fenetre_bureau::demander(cible, [200, 200, 840, 900], 1.0);
+                }
                 Some("cef-confirm") => {
                     let (bw, bh) = (840, crate::win32::cef_popup::button_list_height(2, 0, 1));
                     let s = menu_scale_qui_tient(bw, bh, echelle_debug, room);
@@ -13912,6 +13921,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // visible, pour qu'une demande fermée sans réponse ne soit pas
             // exécutée par la confirmation suivante.
             crate::win32::cef_confirm::poll();
+            crate::win32::cef_fenetre_bureau::poll(&gfx);
+            crate::win32::cef_fenetre_bureau::render_if_visible(tint_menu("context"));
             crate::win32::cef_confirm::render_if_visible(tint_menu("confirm"), dash_tint_rgba, dash_accent.effective_palette(), dark_mode);
             // Voir `win32::cef_bar_size::dispatch_actions` — même
             // application EN TEMPS RÉEL que l'ancien
@@ -15240,6 +15251,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             previews_hide_at = None;
             appicon::focus_window(hwnd);
         }
+        // Clic droit sur une vignette : le menu des bureaux, au pointeur.
+        if let Some(cible) = crate::win32::window_previews::take_right_clicked_window() {
+            if crate::win32::cef_fenetre_bureau::disponible() {
+                preview_panel.hide();
+                previews_open_for = None;
+                previews_hide_at = None;
+                if let Some((anchor, room)) = pointeur_et_zone_de_travail() {
+                    let echelle = content_scale_pour(window.hwnd, None, &secondary_screen_scales, None);
+                    let base_h = crate::win32::cef_popup::button_list_height(5, 1, 1);
+                    let s = menu_scale_qui_tient(840, base_h, echelle, room);
+                    crate::win32::cef_fenetre_bureau::demander(cible, menu_rect(anchor, 840, base_h, s, room), s);
+                }
+            }
+        }
         // Fermeture demandée ailleurs (voir `hide_overlay_windows`, appelée à
         // chaque clic sur une icône du dock) : le panneau ne doit pas survivre
         // au clic qui a ouvert un menu.
@@ -15286,7 +15311,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     previews_hide_at = None;
                 }
             }
-        } else {
+        } else if !crate::win32::cef_fenetre_bureau::occupe() {
+            // (Tant que le menu des bureaux est là, les aperçus ne reviennent pas dessus.)
             // 3) Ouvrir : **DÈS le survol, sans aucun délai** — DEMANDE
             //    EXPLICITE : « je voudrais que le panneau commence à apparaître
             //    dès le survol ». Un délai fixe de 350 ms s'ajoutait auparavant
@@ -19756,6 +19782,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("cef-network") => Some(crate::win32::cef_network::debug_dump_backbuffer),
                 Some("cef-sound") => Some(crate::win32::cef_sound::debug_dump_backbuffer),
                 Some("cef-confirm") | Some("cef-confirm-taille") => Some(crate::win32::cef_confirm::debug_dump_backbuffer),
+                Some("cef-fenetre-bureau") => Some(crate::win32::cef_fenetre_bureau::debug_dump_backbuffer),
                 Some("cef-spacer-size") | Some("cef-spacer-size-plain") => Some(crate::win32::cef_spacer_size::debug_dump_backbuffer),
                 Some("cef-bar-size") => Some(crate::win32::cef_bar_size::debug_dump_backbuffer),
                 Some("cef-voicemeeter") => Some(crate::win32::cef_voicemeeter::debug_dump_backbuffer),
@@ -21160,6 +21187,20 @@ fn intersect(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
     let right = (a[0] + a[2]).min(b[0] + b[2]);
     let bottom = (a[1] + a[3]).min(b[1] + b[3]);
     [x, y, (right - x).max(0), (bottom - y).max(0)]
+}
+
+/// Le pointeur et la zone de travail de son écran `[x, y, largeur, hauteur]` (les barres en
+/// sont déjà retirées) : où poser un menu ouvert depuis une fenêtre flottante.
+fn pointeur_et_zone_de_travail() -> Option<((i32, i32), [i32; 4])> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let mut point = windows::Win32::Foundation::POINT::default();
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &mut info) }.as_bool() {
+        return None;
+    }
+    let z = info.rcWork;
+    Some(((point.x, point.y), [z.left, z.top, z.right - z.left, z.bottom - z.top]))
 }
 
 /// Rectangle d'un popup CEF de type « menu », ancré à `anchor`, mis à l'échelle
@@ -24690,6 +24731,7 @@ fn hide_overlay_windows() {
     crate::win32::cef_sound::hide_if_visible();
     crate::win32::cef_spacer_size::hide_if_visible();
     crate::win32::cef_confirm::hide_if_visible();
+    crate::win32::cef_fenetre_bureau::hide_if_visible();
     crate::win32::cef_bar_size::hide_if_visible();
     crate::win32::cef_voicemeeter::hide_if_visible();
     crate::win32::cef_clipboard::hide_if_visible();
@@ -24786,6 +24828,7 @@ fn poll_overlay_windows() {
     // La confirmation suit la même règle que les autres popups : perdre le
     // focus la referme. `poll` en tire la conséquence (l'action est oubliée).
     crate::win32::cef_confirm::hide_if_focus_elsewhere();
+    crate::win32::cef_fenetre_bureau::hide_if_focus_elsewhere();
     // PAS `cef_bar_size::hide_if_focus_elsewhere()` — MÊME défaut, MÊME remède que
     // le curseur de taille d'espace juste au-dessus, et c'est le journal qui l'a
     // nommé : le popup ouvert par un clic droit dans la barre était masqué 150 ms

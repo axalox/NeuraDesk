@@ -136,6 +136,8 @@ fn copy_popup_assets() {
     // à plat, ne voyait pas : l'applet Lecteur affichait « Failed to fetch dynamically imported module … view.js » (2026-12-13,
     // et le harnais ne l'avait pas vu : aucun livre n'y était ouvert). Troisième oubli de ce filtre : ici, PAS de filtre.
     copier_arbre(&src.join("lecteur"), &dst.join("lecteur"));
+    // Les captures de l'onglet « Documentation » de l'Aide (`doc/*.jpg`).
+    copier_arbre(&src.join("doc"), &dst.join("doc"));
 }
 
 /// Copie récursive, sans filtre d'extension (voir `copy_popup_assets`). Un dossier source absent est simplement sauté.

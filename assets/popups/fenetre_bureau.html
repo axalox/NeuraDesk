@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<!-- Menu du CLIC DROIT sur un aperçu de fenêtre : la déplacer vers un autre bureau virtuel,
+     comme le propose la vue des tâches de Windows. Voir `win32::cef_fenetre_bureau`. -->
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="menu.css">
+<style>
+  .menu { display: flex; flex-direction: column; padding: 12px; box-sizing: border-box;
+    height: auto; width: max-content; min-width: 240px; max-height: 100vh; overflow-y: auto; }
+  .section-title { padding: 4px 14px 6px; font-size: 13px; opacity: 0.7; }
+  button { all: unset; display: flex; gap: 10px; padding: 8px 14px; border-radius: var(--nd-rayon-surface);
+    cursor: pointer; font: inherit; white-space: nowrap; }
+  button:hover { background: rgba(var(--menu-zone-rgb, 255, 255, 255), calc(0.46 * var(--popup-fond-alpha, 1))); }
+  button:disabled { cursor: default; opacity: 0.55; background: none; }
+  .coche { flex: none; width: 14px; }
+  .separateur { height: 1px; margin: 6px 10px; background: rgba(var(--menu-zone-rgb, 255, 255, 255), 0.3); }
+</style>
+</head>
+<body>
+  <div class="menu">
+    <div class="section-title">Déplacer vers</div>
+    <div id="bureaux"></div>
+    <button id="nouveau"><span class="coche"></span><span>Nouveau bureau</span></button>
+    <div class="separateur"></div>
+    <button id="tous"><span class="coche" id="coche-tous"></span><span>Afficher cette fenêtre sur tous les bureaux</span></button>
+  </div>
+  <script>
+    const go = (verbe) => { location.href = "neuradesk://fenetre_bureau/" + verbe; };
+    document.getElementById("nouveau").addEventListener("click", () => go("nouveau"));
+    document.getElementById("tous").addEventListener("click", () => go("tous"));
+
+    // Rust repousse l'état à chaque frame : une ouverture ne se dessine qu'une fois.
+    let ouverture = null;
+    window.setState = function (etat) {
+      if (etat.open === ouverture) return;
+      ouverture = etat.open;
+      const liste = document.getElementById("bureaux");
+      liste.textContent = "";
+      etat.bureaux.forEach((nom, i) => {
+        const ici = i === etat.courant && !etat.epinglee;
+        const b = document.createElement("button");
+        b.disabled = ici;
+        const coche = document.createElement("span");
+        coche.className = "coche";
+        coche.textContent = ici ? "✓" : "";
+        const texte = document.createElement("span");
+        // Un nom choisi par l'utilisateur ne se traduit pas.
+        if (nom) { texte.textContent = nom; texte.setAttribute("data-no-i18n", ""); }
+        else texte.textContent = "Bureau " + (i + 1);
+        b.append(coche, texte);
+        b.addEventListener("click", () => go("aller/" + i));
+        liste.appendChild(b);
+      });
+      document.getElementById("coche-tous").textContent = etat.epinglee ? "✓" : "";
+    };
+  </script>
+<script src="menu.js"></script>
+</body>
+</html>

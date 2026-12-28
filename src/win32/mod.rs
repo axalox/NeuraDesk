@@ -28,6 +28,7 @@ pub mod cef_calculatrice;
 pub mod cef_couleurs;
 pub mod cef_surveillance;
 pub mod cef_confirm;
+pub mod cef_fenetre_bureau;
 pub mod cef_dash;
 pub mod cef_context;
 pub mod cef_dossier_menu;

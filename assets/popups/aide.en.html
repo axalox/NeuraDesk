@@ -135,7 +135,7 @@
 </style>
 </head>
 <body>
-  <header><button class="close-btn" onclick="go('close')" title="Close"><span class="ico ico-x"></span></button></header>
+  <header><span class="onglets"><button data-onglet="aide">Help</button><button data-onglet="doc">Documentation</button></span><button class="close-btn" onclick="go('close')" title="Close"><span class="ico ico-x"></span></button></header>
   <div id="corps">
   <div class="logo"><img src="logo_neuradesk.png" alt="NeuraDesk"></div>
 
@@ -562,10 +562,8 @@ Win+D</pre></li>
     <div class="note"><b>Emergency</b> — Ctrl + Shift + Alt + Esc turns remapping off, even if a rule moved those keys. Hiding the applet turns it off too. If PowerToys Keyboard Manager is on, turn it off: two remappers would contradict each other.</div>
     <h2 id="ftp">FTP client</h2>
     <p>A browser for FTP servers: walk the folders, download and upload files with progress, create, rename and delete, and remembered servers. Like the SSH applet, it opens a two-pane panel: the FTP server on one side, “This PC” on the other. Plain FTP or explicit FTPS (encrypted), chosen per server.</p>
-    <div class="note">This first version is the skeleton of the panel: the connection and navigation arrive in an upcoming update.</div>
     <h2 id="lecteur">Reader</h2>
     <p>An e-book reader: EPUB, MOBI/AZW3, FB2, CBZ (comics) and PDF. The “Open…” button picks a file; the “Recently read” list lets you resume a book, which opens where you stopped. You set the text size, paged or scrolling display, and the theme (auto, light, sepia or dark).</p>
-    <div class="note">Syncing between devices, annotations and reading books aloud are coming in an upcoming update.</div>
 
     <h2 id="ascii">ASCII art</h2>
     <p>Turns an image or a video into characters, in black and white or in colour. “Open…” picks a file from the disk (images PNG, JPEG, GIF, BMP, WebP; videos MP4, WebM, MOV, MKV, AVI, OGV) and “Paste” takes the image from the clipboard. The “Character size” slider sets the fineness: the smaller they are, the more detail you get. You also choose the character set, the contrast, the brightness and the background. The result can be copied, or saved as text, as a coloured web page or as a PNG image; for a video, “Save .mp4” or “.ogv” (after choosing where to write it) redoes the video as characters, from start to end, without sound. Recording runs in the background: you can close the panel, a banner announces the end.</p>
@@ -696,6 +694,9 @@ fn widget() {
 
   </div>
 
+<div id="doc" hidden><nav></nav><div id="doc-corps"></div></div>
+<script src="documentation.en.js"></script>
+<script src="documentation_vue.js"></script>
 <script>
 "use strict";
 
@@ -709,6 +710,7 @@ function setState(next) {
   document.documentElement.style.setProperty("--text-scale", next.contentScale || 1);
   if (next.demande && next.demande !== derniereDemande) {
     derniereDemande = next.demande;
+    window.montrerOnglet(next.ancre);
     const cible = next.ancre && document.getElementById(next.ancre);
     if (cible) cible.scrollIntoView({ block: "start" });
   }

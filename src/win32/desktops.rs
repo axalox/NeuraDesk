@@ -678,3 +678,22 @@ mod tests {
         }
     }
 }
+
+/// (build, révision) de Windows, `(0, 0)` si illisible — voir `win32::cef_fenetre_bureau`.
+pub fn version_de_windows() -> (u32, u32) {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
+    let cle = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+    let lire = |nom: PCWSTR, genre, donnee: *mut u8, taille: &mut u32| unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, cle, nom, genre, None, Some(donnee.cast()), Some(taille)) == ERROR_SUCCESS
+    };
+    let mut texte = [0u16; 16];
+    let mut octets = std::mem::size_of_val(&texte) as u32;
+    if !lire(w!("CurrentBuild"), RRF_RT_REG_SZ, texte.as_mut_ptr().cast(), &mut octets) {
+        return (0, 0);
+    }
+    let build = String::from_utf16_lossy(&texte).trim_end_matches('\0').parse().unwrap_or(0);
+    let mut revision = 0u32;
+    let mut octets = 4u32;
+    lire(w!("UBR"), RRF_RT_REG_DWORD, (&mut revision as *mut u32).cast(), &mut octets);
+    (build, revision)
+}

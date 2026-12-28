@@ -40,10 +40,11 @@ use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
 use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsWindow, LoadCursorW, RegisterClassExW,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE,
-    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR,
+    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
     WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -178,6 +179,15 @@ pub fn request_hide() {
 /// La demande de fermeture en attente, s'il y en a une.
 pub fn take_hide_request() -> bool {
     HIDE_REQUESTED.with(|flag| flag.replace(false))
+}
+
+thread_local! {
+    static CLIC_DROIT: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) };
+}
+
+/// La fenêtre dont l'aperçu vient de recevoir un clic droit, une seule fois.
+pub fn take_right_clicked_window() -> Option<HWND> {
+    CLIC_DROIT.with(std::cell::Cell::take)
 }
 
 /// La fenêtre désignée par un clic depuis le dernier appel — à activer par
@@ -870,6 +880,18 @@ unsafe extern "system" fn preview_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
                 // bureau, le plus souvent) : fermer le panneau, pour que ce clic
                 // soit le seul perdu.
                 request_hide();
+            }
+            LRESULT(0)
+        }
+        // CLIC DROIT sur une vignette : le menu des bureaux (voir `win32::cef_fenetre_bureau`).
+        // La demande est seulement NOTÉE ici : ouvrir une fenêtre depuis une wndproc
+        // réentrerait la boucle.
+        WM_RBUTTONDOWN => LRESULT(0),
+        WM_RBUTTONUP => {
+            if GetCapture() != hwnd {
+                if let Some(cible) = vignette_sous(lparam) {
+                    CLIC_DROIT.with(|c| c.set(Some(cible)));
+                }
             }
             LRESULT(0)
         }
