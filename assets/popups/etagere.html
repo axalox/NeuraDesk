@@ -55,6 +55,11 @@
   .etat { font-size: 11px; opacity: .95; }
   .absent { cursor: default; }
   .absent .nom { opacity: .85; text-decoration: line-through; }
+  .element { flex-wrap: wrap; }
+  .formats { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+  .formats[hidden], #conversion[hidden] { display: none; }
+  #conversion { display: flex; gap: 8px; align-items: center; padding: 0 12px 6px; }
+  #conversion span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #pied { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px 12px; }
   #pied .espace { flex: 1; }
   #tout { cursor: grab; }
@@ -69,6 +74,7 @@
   </div>
   <div id="admin" hidden>NeuraDesk est lancé en administrateur : Windows bloque les dépôts depuis l'Explorateur. Relancez-le normalement.</div>
   <div id="message" role="status"></div>
+<div id="conversion" hidden><span id="conversion-texte"></span><button id="arreter">Arrêter</button></div>
   <div id="corps">
     <div id="vide">Déposez ici des fichiers ou des dossiers, puis glissez-les où vous voulez. Ils restent à leur place : l'étagère ne retient que leur emplacement.</div>
     <div id="liste"></div>
@@ -130,17 +136,38 @@
     textes.appendChild(nom);
     if (ETATS[e.etat]) textes.appendChild(el("div", "etat", ETATS[e.etat]));
     l.append(el("span", "ico " + (e.dossier ? "ico-folder" : "ico-file")), textes);
+    // Pas de `<select>` : les formats se déplient en boutons sous la ligne.
+    let formats = null;
+    if (!absent && e.formats.length) {
+      formats = el("div", "formats");
+      formats.hidden = ouvert !== e.id;
+      for (const f of e.formats) {
+        const b = el("button", null, f === "720p" ? "MP4 720p" : f.toUpperCase());
+        b.setAttribute("data-no-i18n", "");
+        b.onclick = () => { ouvert = null; formats.hidden = true; go("convertir", e.id, f); };
+        formats.appendChild(b);
+      }
+      l.appendChild(bouton("ico-arrows-clockwise", "Convertir", () => {
+        formats.hidden = !formats.hidden;
+        ouvert = formats.hidden ? null : e.id;
+      }));
+    }
     if (!absent) {
       l.appendChild(bouton("ico-folder-open", "Afficher dans l'Explorateur", () => go("montrer", e.id)));
       rendreGlissable(l, () => go("glisser", e.id));
     }
     l.appendChild(bouton("ico-x", "Retirer de l'étagère (le fichier reste à sa place)", () => go("retirer", e.id)));
+    if (formats) l.appendChild(formats);
     return l;
   }
 
+  let ouvert = null; // l'élément dont les formats sont dépliés
   window.setState = function (etat) {
     par("admin").hidden = !etat.administrateur;
     par("message").textContent = etat.message;
+    const c = etat.conversion;
+    par("conversion").hidden = !c;
+    par("conversion-texte").textContent = c ? "Conversion : " + c.nom + (c.pourcent === null ? "…" : " (" + c.pourcent + " %)") : "";
     par("epingle").setAttribute("aria-pressed", String(etat.epingle));
     document.body.classList.toggle("survol", etat.survol);
     par("vide").hidden = etat.elements.length > 0;
@@ -158,6 +185,7 @@
   par("vider").onclick = () => go("vider");
   rendreGlissable(par("tout"), () => go("glisser-tout"));
   go("ready");
+  par("arreter").onclick = () => go("annuler-conversion");
 </script>
 </body>
 </html>

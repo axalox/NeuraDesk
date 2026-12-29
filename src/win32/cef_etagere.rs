@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::gfx::device::GfxDevice;
+use crate::win32::conversion_fichiers;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::depot_fichiers::{self, Zone};
 use crate::win32::etagere::{self, Bilan, Etagere, Etat};
@@ -145,8 +146,32 @@ fn message_d_ajout(bilan: Bilan) -> String {
     }
 }
 
+/// Suit la conversion en cours, et range le fichier créé sur l'étagère.
+fn suivre_la_conversion() {
+    thread_local! {
+        static VUE: std::cell::RefCell<Option<conversion_fichiers::EnCours>> = const { std::cell::RefCell::new(None) };
+    }
+    let en_cours = conversion_fichiers::en_cours();
+    if VUE.with(|v| *v.borrow() != en_cours) {
+        VUE.with(|v| *v.borrow_mut() = en_cours);
+        changer();
+    }
+    match conversion_fichiers::prendre_resultat() {
+        Some(Ok(cree)) => {
+            let nom = cree.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let (nouvelle, _) = lire().avec(&[cree]);
+            if remplacer(nouvelle) {
+                dire(format!("Fichier créé : {nom}"));
+            }
+        }
+        Some(Err(raison)) => dire(raison),
+        None => {}
+    }
+}
+
 /// Range ce qui a été déposé. À CHAQUE tour de boucle, fenêtre cachée comprise : la barre reçoit aussi.
 pub fn recevoir(gfx: &GfxDevice) {
+    suivre_la_conversion();
     for depot in depot_fichiers::prendre() {
         let (nouvelle, bilan) = lire().avec(&depot.chemins);
         crate::diag!("[etagere] dépôt {:?} : {bilan:?}", depot.zone);
@@ -275,12 +300,14 @@ fn etat_json(affiche: Affiche) -> String {
             let (etat, dossier) = etat_pour_la_page(avec_etats(|etats| etats.get(&e.chemin).copied()));
             // Une racine (`D:\`) n'a pas de nom : son chemin en tient lieu.
             let nom = e.chemin.file_name().map_or_else(|| e.chemin.display().to_string(), |n| n.to_string_lossy().into_owned());
-            serde_json::json!({ "id": e.id, "nom": nom, "chemin": e.chemin.display().to_string(), "etat": etat, "dossier": dossier })
+            let formats = if dossier { Vec::new() } else { conversion_fichiers::formats(&e.chemin) };
+            serde_json::json!({ "id": e.id, "nom": nom, "chemin": e.chemin.display().to_string(), "etat": etat, "dossier": dossier, "formats": formats })
         })
         .collect();
     serde_json::json!({
         "elements": elements,
         "message": MESSAGE.with(|m| m.borrow().clone()),
+        "conversion": conversion_fichiers::en_cours().map(|c| serde_json::json!({ "nom": c.nom, "pourcent": c.pourcent })),
         "survol": affiche.survol,
         "epingle": affiche.epingle,
         "administrateur": ADMINISTRATEUR.with(Cell::get) == Some(true),
@@ -376,6 +403,18 @@ pub fn dispatch_actions() {
                     }
                 }
             }
+            ["convertir", id, format] => {
+                if let Some(chemin) = chemin_de(id) {
+                    if conversion_fichiers::lancer(chemin, format.to_string()) {
+                        dire("");
+                    } else {
+                        dire("Une conversion est déjà en cours");
+                    }
+                }
+            }
+
+            ["annuler-conversion"] => conversion_fichiers::annuler(),
+
             ["vider"] => {
                 if remplacer(lire().videe()) {
                     dire("Étagère vidée : vos fichiers n'ont pas bougé");

@@ -183,7 +183,7 @@ impl<W: Write> EcrivainPdf<W> {
     }
 }
 
-fn sur_blanc(rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn sur_blanc(rgba: &[u8]) -> Vec<u8> {
     rgba.chunks_exact(4)
         .flat_map(|p| {
             let a = u32::from(p[3]);
@@ -233,7 +233,7 @@ pub fn exporter_png(png: &[u8], destination: &Path) -> Result<(), String> {
 }
 
 /// Lit une image en respectant l'orientation que la photo déclare.
-fn ouvrir_droite(chemin: &Path) -> Result<RgbaImage, image::ImageError> {
+pub(crate) fn ouvrir_droite(chemin: &Path) -> Result<RgbaImage, image::ImageError> {
     let mut decodeur = image::ImageReader::open(chemin)?.with_guessed_format()?.into_decoder()?;
     let orientation = decodeur.orientation()?;
     // ⛔ `into_decoder` puis `from_decoder` ne réserve rien : sans ceci un en-tête

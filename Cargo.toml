@@ -117,6 +117,9 @@ windows = { version = "0.101", features = [
     # (voir `win32::pty`).
     "Win32_System_Pipes",
     "Media_Control",
+    # Conversion de son et de vidéo depuis l'étagère (`win32::conversion_fichiers`).
+    "Media_Transcoding",
+    "Media_MediaProperties",
     "Devices_Radios",
     # Les appareils Bluetooth associés, listés dans l'applet « Modifier réglages
     # réseau » (voir `win32::bluetooth_appareils`).

@@ -11,7 +11,7 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use super::audio;
+use super::{audio, voicemeeter};
 
 /// Un cran complet vaut `WHEEL_DELTA`.
 const CRAN: f32 = 120.0;
@@ -24,11 +24,125 @@ const DUREE_AFFICHAGE: Duration = Duration::from_millis(1500);
 pub enum Cible {
     Sortie,
     Application(u32),
+    /// Le gain d'une entrée de Voicemeeter.
+    Voicemeeter(usize),
 }
+
+/// Un « point » de molette vaut un demi-décibel : un cran de souris, 1 dB.
+const DB_PAR_POINT: f32 = 0.5;
+/// La course d'un curseur de Voicemeeter.
+const GAIN_MIN: f32 = -60.0;
+const GAIN_MAX: f32 = 12.0;
 
 thread_local! {
     static RESTE: Cell<(Cible, f32)> = const { Cell::new((Cible::Sortie, 0.0)) };
-    static REGLE: Cell<Option<(Instant, u8)>> = const { Cell::new(None) };
+    static REGLE: Cell<Option<(Instant, Valeur)>> = const { Cell::new(None) };
+    static MUET: Cell<Option<(Instant, usize, bool)>> = const { Cell::new(None) };
+}
+
+/// La dernière valeur réglée, pour l'infobulle.
+#[derive(Clone, Copy)]
+enum Valeur {
+    Pourcent(u8),
+    Gain(usize, f32),
+}
+
+/// L'entrée virtuelle de Voicemeeter qui reçoit la sortie `nom` de Windows ; la première quand
+/// `nom` n'est pas un périphérique de Voicemeeter. `vtype` : 1 Standard, 2 Banana, 3 Potato.
+fn entree_voicemeeter(vtype: i32, entrees: usize, nom: &str) -> usize {
+    let virtuelles = match vtype {
+        2 => 2,
+        3 => 3,
+        _ => 1,
+    };
+    let rang = if nom.contains("VAIO3 Input") {
+        2
+    } else if nom.contains("AUX Input") {
+        1
+    } else {
+        0
+    };
+    entrees.saturating_sub(virtuelles) + rang.min(virtuelles - 1)
+}
+
+/// La sortie `nom` de Windows est-elle une entrée de Voicemeeter ? Son volume Windows n'agit alors pas.
+fn est_entree_voicemeeter(nom: &str) -> bool {
+    ["Voicemeeter Input", "Voicemeeter AUX Input", "Voicemeeter VAIO3 Input"].iter().any(|n| nom.contains(n))
+}
+
+/// L'entrée de Voicemeeter qui reçoit le son de Windows ; `None` si Voicemeeter ne tourne pas.
+fn entree_de_la_sortie() -> Option<usize> {
+    let etat = voicemeeter::snapshot().filter(|s| s.running)?;
+    let nom = audio::default_output_name().unwrap_or_default();
+    Some(entree_voicemeeter(etat.vtype, etat.strip_count, &nom))
+}
+
+/// Voicemeeter rend encore l'ancienne valeur juste après une écriture : ce qu'on vient d'écrire
+/// prime pendant [`DUREE_AFFICHAGE`].
+fn gain_de(entree: usize) -> Option<f32> {
+    let recent = REGLE.get().and_then(|(quand, valeur)| match valeur {
+        Valeur::Gain(e, db) if e == entree && quand.elapsed() < DUREE_AFFICHAGE => Some(db),
+        _ => None,
+    });
+    recent.or_else(|| voicemeeter::get_float(&format!("Strip[{entree}].Gain")))
+}
+
+fn muet_de(entree: usize) -> bool {
+    MUET
+        .get()
+        .filter(|(quand, e, _)| *e == entree && quand.elapsed() < DUREE_AFFICHAGE)
+        .map(|(_, _, muet)| muet)
+        .unwrap_or_else(|| voicemeeter::get_float(&format!("Strip[{entree}].Mute")).is_some_and(|v| v != 0.0))
+}
+
+fn ecrire_gain(entree: usize, db: f32, ecrire: bool) {
+    let db = db.clamp(GAIN_MIN, GAIN_MAX);
+    if ecrire {
+        voicemeeter::set_float(&format!("Strip[{entree}].Gain"), db);
+    }
+    REGLE.set(Some((Instant::now(), Valeur::Gain(entree, db))));
+}
+
+/// Règle le gain Voicemeeter de l'entrée qui joue le son de Windows. `false` : Voicemeeter ne tourne pas.
+pub fn regler_voicemeeter(delta: f32) -> bool {
+    let Some(entree) = entree_de_la_sortie() else { return false };
+    let points = points(Cible::Voicemeeter(entree), delta);
+    let Some(gain) = gain_de(entree) else { return false };
+    ecrire_gain(entree, gain + points as f32 * DB_PAR_POINT, points != 0);
+    true
+}
+
+/// Ce que le panneau Son montre quand la sortie de Windows est une entrée de Voicemeeter.
+pub struct Entree {
+    pub nom: Option<String>,
+    pub db: f32,
+    pub muet: bool,
+}
+
+/// L'entrée qui fait le volume, ou `None` quand c'est le volume de Windows.
+pub fn entree_qui_fait_le_volume() -> Option<Entree> {
+    audio::default_output_name().filter(|n| est_entree_voicemeeter(n))?;
+    let entree = entree_de_la_sortie()?;
+    Some(Entree {
+        nom: voicemeeter::get_string(&format!("Strip[{entree}].Label")),
+        db: gain_de(entree)?,
+        muet: muet_de(entree),
+    })
+}
+
+/// Le curseur du panneau.
+pub fn fixer_gain(db: f32) {
+    if let Some(entree) = entree_de_la_sortie().filter(|_| db.is_finite()) {
+        ecrire_gain(entree, db, true);
+    }
+}
+
+pub fn basculer_muet() {
+    if let Some(entree) = entree_de_la_sortie() {
+        let muet = !muet_de(entree);
+        voicemeeter::set_float(&format!("Strip[{entree}].Mute"), if muet { 1.0 } else { 0.0 });
+        MUET.set(Some((Instant::now(), entree, muet)));
+    }
 }
 
 /// `(points à appliquer, reste à garder)`. Changer de sens abandonne le reste.
@@ -53,13 +167,17 @@ pub fn points(cible: Cible, delta: f32) -> i32 {
 
 /// Applique un delta de molette (positif vers le haut) au volume de la sortie par défaut.
 pub fn regler_sortie(delta: f32) {
+    // Sortie dans Voicemeeter : c'est son curseur qui fait le volume.
+    if audio::default_output_name().is_some_and(|n| est_entree_voicemeeter(&n)) && regler_voicemeeter(delta) {
+        return;
+    }
     let points = points(Cible::Sortie, delta);
     let Some(volume) = audio::output_volume_percent() else { return };
     let nouveau = borner(volume, points);
     if points != 0 {
         audio::set_output_volume_percent(nouveau);
     }
-    REGLE.set(Some((Instant::now(), nouveau)));
+    REGLE.set(Some((Instant::now(), Valeur::Pourcent(nouveau))));
 }
 
 /// Applique un delta au volume d'une application dont on connaît le volume actuel.
@@ -72,12 +190,28 @@ pub fn regler_application(pid: u32, volume: u8, delta: f32) {
 
 /// Le volume à montrer dans l'infobulle, juste après un réglage à la molette.
 pub fn infobulle() -> Option<String> {
-    REGLE.get().filter(|(quand, _)| quand.elapsed() < DUREE_AFFICHAGE).map(|(_, v)| format!("Volume : {v} %"))
+    REGLE.get().filter(|(quand, _)| quand.elapsed() < DUREE_AFFICHAGE).map(|(_, v)| match v {
+        Valeur::Pourcent(p) => format!("Volume : {p} %"),
+        Valeur::Gain(_, db) => format!("Voicemeeter : {db:.1} dB"),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_sortie_windows_designe_son_entree_voicemeeter() {
+        let potato = |nom| entree_voicemeeter(3, 8, nom);
+        assert_eq!(potato("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"), 5);
+        assert_eq!(potato("Voicemeeter AUX Input (VB-Audio Voicemeeter VAIO)"), 6);
+        assert_eq!(potato("Voicemeeter VAIO3 Input (VB-Audio Voicemeeter VAIO)"), 7);
+        assert_eq!(potato("Haut-parleurs (Yeti Classic)"), 5);
+        assert_eq!(entree_voicemeeter(2, 5, "Voicemeeter Input"), 3);
+        assert_eq!(entree_voicemeeter(1, 3, "Voicemeeter AUX Input"), 2);
+        assert!(est_entree_voicemeeter("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"));
+        assert!(!est_entree_voicemeeter("CABLE Input (VB-Audio Virtual Cable)"));
+    }
 
     #[test]
     fn un_cran_de_souris_vaut_deux_points() {

@@ -121,7 +121,26 @@
     gap: 8px;
     padding: 2px 4px;
     border-radius: var(--nd-rayon-controle);
+    flex-wrap: wrap;
   }
+  .app-sortie, .app-choix button {
+    all: unset;
+    padding: 4px 8px;
+    border-radius: var(--nd-rayon-controle);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .app-sortie:hover, .app-choix button:hover {
+    background: rgba(var(--menu-zone-rgb, 255, 255, 255), calc(0.46 * var(--popup-fond-alpha, 1)));
+  }
+  .app-sortie.choisie, .app-choix button.choisie {
+    background: rgba(var(--menu-active-rgb, 255, 255, 255), calc(0.52 * var(--popup-fond-alpha, 1)));
+    color: rgba(var(--menu-on-accent-rgb, 0, 0, 0), min(1, var(--popup-alpha, 1)));
+  }
+  .app-sortie[hidden], .app-choix[hidden], .app-etat[hidden] { display: none; }
+  .app-etat, .app-choix { flex: 0 0 100%; }
+  .app-etat { font-size: 12px; opacity: calc(0.7 * max(1, var(--popup-alpha, 1))); }
+  .app-choix { display: flex; flex-direction: column; align-items: flex-start; padding-left: 12px; }
   .app-row:hover {
     /* Même palier de survol que les autres lignes de menu (voir ci-dessus). */
     background: rgba(var(--menu-zone-rgb, 255, 255, 255), calc(0.46 * var(--popup-fond-alpha, 1)));
@@ -254,7 +273,7 @@
     }
 
     document.addEventListener("wheel", (e) => {
-      const curseur = e.target.closest(".app-row input, .app-row .app-value");
+      const curseur = e.target.closest(".app-row[data-pid] input, .app-row[data-pid] .app-value");
       if (!curseur && e.target.closest("#sorties-liste, #entrees, .app-row") && panneauDeborde(e.target)) return;
       e.preventDefault();
       // `wheelDeltaY` (120 par cran attendu, positif vers le haut) plutôt que `deltaY`, qui dépend du zoom de la page ;
@@ -267,6 +286,27 @@
       }
       molette.delta += e.wheelDeltaY || -e.deltaY;
     }, { passive: false });
+
+    /// Le curseur Voicemeeter est tenu : reconstruire la section le ferait lâcher.
+    let gainTenu = false;
+    for (const fin of ["pointerup", "pointercancel"]) window.addEventListener(fin, () => (gainTenu = false));
+
+    /// La sortie de Windows est une entrée de Voicemeeter : son volume Windows n'agit pas.
+    function voletVoicemeeter(box, vm) {
+      const texte = (db) => Number(db).toFixed(1) + " dB";
+      const valeur = el("span", { class: "app-value" }, [texte(vm.db)]);
+      const curseur = el("input", { type: "range", min: "-60", max: "12", step: "0.5", value: String(vm.db) });
+      curseur.addEventListener("pointerdown", () => (gainTenu = true));
+      curseur.addEventListener("input", () => {
+        valeur.textContent = texte(curseur.value);
+        go("vm-gain", curseur.value);
+      });
+      const nom = el("span", { class: "app-name", "data-no-i18n": "1" }, ["Voicemeeter" + (vm.nom ? " · " + vm.nom : "")]);
+      box.appendChild(el("div", { class: "app-row" }, [nom, curseur, valeur]));
+      box.appendChild(el("button", { class: "row", onclick: () => go("vm-muet") }, [
+        vm.muet ? "Réactiver le son" : "Couper le son",
+      ]));
+    }
 
     function el(tag, attrs, children) {
       const node = document.createElement(tag);
@@ -296,15 +336,18 @@
     let lastStateJson = null;
 
     function renderSorties() {
+      if (gainTenu) return;
       const box = document.getElementById("sorties");
       box.replaceChildren();
 
+      const vm = state.voicemeeter;
       const outputLabel = state.output
-        ? `Sortie : ${state.output.name}` + (state.output.volume !== null ? ` (${state.output.volume}%)` : "")
+        ? `Sortie : ${state.output.name}` + (!vm && state.output.volume !== null ? ` (${state.output.volume}%)` : "")
         : "Sortie : indisponible";
       box.appendChild(el("h2", {}, [outputLabel]));
 
-      if (state.output) {
+      if (vm) voletVoicemeeter(box, vm);
+      else if (state.output) {
         const volumes = el("div", { class: "volumes" });
         for (const percent of VOLUME_STEPS) {
           const active = state.output.volume === percent;
@@ -401,7 +444,14 @@
       // `data-i18n-ctx` : « Couper » seul vaut « Cut » au dictionnaire, et
       // c'est un bouton MUET (voir assets/i18n/en.tsv, `son|Couper`).
       const mute = el("button", { class: "app-mute", "data-i18n-ctx": "son" }, [app.muted ? "Réactiver" : "Couper"]);
-      const row = el("div", { class: "app-row", "data-pid": String(app.pid) }, [nom, curseur, valeur, mute]);
+      // La sortie propre à l'application. Pas de `<select>` : la liste se déplie en boutons.
+      const sortie = el("button", { class: "app-sortie" }, ["Sortie"]);
+      const etat = el("div", { class: "app-etat" }, []);
+      const choix = el("div", { class: "app-choix" }, []);
+      etat.hidden = true;
+      choix.hidden = true;
+      sortie.addEventListener("click", () => { choix.hidden = !choix.hidden; });
+      const row = el("div", { class: "app-row", "data-pid": String(app.pid) }, [nom, curseur, valeur, mute, sortie, etat, choix]);
 
       curseur.addEventListener("input", () => {
         valeur.textContent = curseur.value + "%";
@@ -412,7 +462,37 @@
       curseur.addEventListener("pointerup", relacher);
       curseur.addEventListener("pointercancel", relacher);
       mute.addEventListener("click", () => go("toggle-app-mute", String(app.pid)));
-      return { row, nom, curseur, valeur, mute };
+      return { row, nom, curseur, valeur, mute, sortie, etat, choix, cle: "" };
+    }
+
+    function renderSortieApp(ligne, app) {
+      const sorties = state.outputs || [];
+      // Les « Sons du système » suivent toujours la sortie par défaut.
+      ligne.sortie.hidden = app.pid === 0 || (sorties.length < 2 && !app.sortie);
+      const choisie = (app.sortie || "").toLowerCase();
+      const active = sorties.find((s) => s.id.toLowerCase() === choisie);
+      ligne.sortie.classList.toggle("choisie", !!choisie);
+      const refus = state.refus === app.pid;
+      ligne.etat.hidden = !refus && !choisie;
+      ligne.etat.textContent = refus ? "Windows a refusé de changer la sortie"
+        : active ? "→ " + active.name : "Sortie choisie débranchée";
+      // La liste n'est reconstruite que si elle change : un état arrive à chaque image.
+      const cle = choisie + "|" + sorties.map((s) => s.id + s.name).join("|");
+      if (cle === ligne.cle) return;
+      ligne.cle = cle;
+      const bouton = (libelle, id, pris, attrs) => {
+        const b = el("button", attrs, [libelle]);
+        b.classList.toggle("choisie", pris);
+        b.addEventListener("click", () => {
+          ligne.choix.hidden = true;
+          go("set-app-output", String(app.pid), id);
+        });
+        return b;
+      };
+      ligne.choix.replaceChildren(
+        bouton("Par défaut", "", !choisie, {}),
+        ...sorties.map((s) => bouton(s.name, s.id, s.id.toLowerCase() === choisie, { "data-no-i18n": "1" })),
+      );
     }
 
     function renderApps() {
@@ -434,6 +514,7 @@
         ligne.valeur.textContent = app.volume + "%";
         ligne.mute.textContent = app.muted ? "Réactiver" : "Couper";
         ligne.mute.classList.toggle("muet", app.muted);
+        renderSortieApp(ligne, app);
         // ⛔ Ne pas réécrire la valeur du curseur pendant qu'on le glisse :
         // le nœud est le même, mais lui imposer une position sous la main
         // ferait sauter le bouton. Le drapeau est celui du GLISSEMENT, pas du

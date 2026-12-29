@@ -21,6 +21,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::win32::routage_audio::Routes;
 use windows::core::{GUID, HRESULT, Interface, PCWSTR};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
@@ -180,7 +181,7 @@ fn pids_de_capture_actifs() -> Vec<u32> {
 // PID 0 = « Sons du système » (le bip de Windows, les alertes) : une ligne à
 // part, contrôlable comme les autres.
 
-/// Une application qui a une session audio sur la sortie par défaut.
+/// Une application qui a une session audio sur une des sorties.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioApp {
     /// PID du processus ; **0** pour les « Sons du système ».
@@ -194,6 +195,8 @@ pub struct AudioApp {
     pub muted: bool,
     /// Au moins une session joue en ce moment.
     pub active: bool,
+    /// La sortie choisie pour elle seule (voir `routage_audio`) ; `None` = sortie par défaut.
+    pub sortie: Option<String>,
 }
 
 /// Une session audio brute, avant regroupement par processus.
@@ -203,6 +206,8 @@ struct SessionBrute {
     volume: f32,
     muted: bool,
     active: bool,
+    /// Sur la sortie par défaut, et non sur une autre.
+    par_defaut: bool,
 }
 
 thread_local! {
@@ -212,20 +217,35 @@ thread_local! {
     static NOMS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
-/// Le gestionnaire de sessions de la sortie par défaut.
-fn session_manager() -> Option<IAudioSessionManager2> {
+/// Les gestionnaires de sessions de TOUTES les sorties actives, chacun avec « est-ce la sortie par
+/// défaut ? », celle-ci en tête. ⛔ Lire la seule sortie par défaut ferait disparaître du panneau une
+/// application envoyée ailleurs, sans moyen de la ramener.
+fn session_managers() -> Vec<(IAudioSessionManager2, bool)> {
     unsafe {
-        let device = enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
-        device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()
+        let Some(enumerateur) = enumerator() else { return Vec::new() };
+        let defaut = enumerateur.GetDefaultAudioEndpoint(eRender, eConsole).ok().and_then(|d| device_id(&d));
+        let Ok(sorties) = enumerateur.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return Vec::new() };
+        let mut gestionnaires: Vec<_> = (0..sorties.GetCount().unwrap_or(0))
+            .filter_map(|i| {
+                let sortie = sorties.Item(i).ok()?;
+                let par_defaut = device_id(&sortie) == defaut;
+                Some((sortie.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()?, par_defaut))
+            })
+            .collect();
+        gestionnaires.sort_by_key(|(_, par_defaut)| !*par_defaut);
+        gestionnaires
     }
 }
 
-/// Toutes les sessions de la sortie par défaut, une par session (pas encore
-/// regroupées). Les sessions EXPIRÉES sont écartées : leur processus n'existe
-/// plus, elles ne servent à rien.
+/// Toutes les sessions, une par session (pas encore regroupées). Les sessions
+/// EXPIRÉES sont écartées : leur processus n'existe plus, elles ne servent à rien.
+/// Les « Sons du système » ne sont pris que sur la sortie par défaut.
 fn sessions_brutes() -> Vec<SessionBrute> {
+    session_managers().into_iter().flat_map(|(manager, par_defaut)| sessions_de(&manager, par_defaut)).collect()
+}
+
+fn sessions_de(manager: &IAudioSessionManager2, par_defaut: bool) -> Vec<SessionBrute> {
     unsafe {
-        let Some(manager) = session_manager() else { return Vec::new() };
         let Ok(liste) = manager.GetSessionEnumerator() else { return Vec::new() };
         (0..liste.GetCount().unwrap_or(0))
             .filter_map(|i| {
@@ -241,7 +261,10 @@ fn sessions_brutes() -> Vec<SessionBrute> {
                 // système), donc une lecture qui échoue ne doit pas se
                 // déguiser en sons du système — on écarte la session.
                 let pid = controle.cast::<IAudioSessionControl2>().ok().and_then(|c| c.GetProcessId().ok())?;
-                Some(SessionBrute { pid, volume: niveau, muted: muet, active: etat == AudioSessionStateActive })
+                if pid == 0 && !par_defaut {
+                    return None;
+                }
+                Some(SessionBrute { pid, volume: niveau, muted: muet, active: etat == AudioSessionStateActive, par_defaut })
             })
             .collect()
     }
@@ -252,19 +275,22 @@ fn sessions_brutes() -> Vec<SessionBrute> {
 fn regrouper(sessions: &[SessionBrute], nom: impl Fn(u32) -> String) -> Vec<AudioApp> {
     let mut apps: Vec<AudioApp> = Vec::new();
     for session in sessions {
-        match apps.iter_mut().find(|a| a.pid == session.pid) {
-            Some(app) => {
-                app.muted &= session.muted;
-                app.active |= session.active;
-            }
-            None => apps.push(AudioApp {
-                pid: session.pid,
-                name: nom(session.pid),
-                volume: (session.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
-                muted: session.muted,
-                active: session.active,
-            }),
+        if apps.iter().any(|a| a.pid == session.pid) {
+            continue;
         }
+        let du_pid: Vec<&SessionBrute> = sessions.iter().filter(|s| s.pid == session.pid).collect();
+        // Une application déplacée garde une session inactive sur son ancienne sortie : le volume
+        // et le muet se lisent sur la sortie où elle JOUE, sinon sur la sortie par défaut.
+        let principale = du_pid.iter().find(|s| s.active).or_else(|| du_pid.iter().find(|s| s.par_defaut)).unwrap_or(&du_pid[0]);
+        let muets: Vec<bool> = du_pid.iter().filter(|s| s.par_defaut == principale.par_defaut).map(|s| s.muted).collect();
+        apps.push(AudioApp {
+            pid: session.pid,
+            name: nom(session.pid),
+            volume: (principale.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
+            muted: groupe_muet(&muets),
+            active: du_pid.iter().any(|s| s.active),
+            sortie: None,
+        });
     }
     apps
 }
@@ -299,19 +325,35 @@ fn nom_de_l_app(pid: u32) -> String {
     nom
 }
 
-/// **Les applications qui ont une session sur la sortie par défaut**, triées.
-/// La sortie par défaut seulement : c'est celle que l'utilisateur entend, et
-/// c'est déjà celle que contrôle le reste de ce popup.
-pub fn apps_on_default_output() -> Vec<AudioApp> {
+/// **Les applications qui ont une session audio**, toutes sorties confondues, triées, avec la
+/// sortie choisie pour chacune.
+pub fn apps_audio() -> Vec<AudioApp> {
     let mut apps = regrouper(&sessions_brutes(), nom_de_l_app);
+    if let Some(routes) = Routes::nouvelle() {
+        for app in apps.iter_mut().filter(|a| a.pid != 0) {
+            app.sortie = routes.lire(app.pid);
+        }
+    }
     trier(&mut apps);
     apps
 }
 
-/// Applique `action` à toutes les sessions de `pid` sur la sortie par défaut.
+/// Envoie `pid` sur la sortie `device_id` (`None` : la sortie par défaut). `false` si Windows refuse.
+pub fn set_app_output(pid: u32, device_id: Option<&str>) -> bool {
+    pid != 0 && Routes::nouvelle().is_some_and(|routes| routes.poser(pid, device_id))
+}
+
+/// Applique `action` à toutes les sessions de `pid`.
 fn avec_les_sessions(pid: u32, mut action: impl FnMut(&ISimpleAudioVolume)) {
+    for (manager, par_defaut) in session_managers() {
+        if pid != 0 || par_defaut {
+            sur_les_sessions_de(&manager, pid, &mut action);
+        }
+    }
+}
+
+fn sur_les_sessions_de(manager: &IAudioSessionManager2, pid: u32, action: &mut impl FnMut(&ISimpleAudioVolume)) {
     unsafe {
-        let Some(manager) = session_manager() else { return };
         let Ok(liste) = manager.GetSessionEnumerator() else { return };
         for i in 0..liste.GetCount().unwrap_or(0) {
             let Ok(controle) = liste.GetSession(i) else { continue };
@@ -357,13 +399,9 @@ fn groupe_muet(muets: &[bool]) -> bool {
 /// audible, et il faudrait un second clic — exactement le symptôme « mon clic
 /// ne fait rien » déjà documenté sur ce popup.
 pub fn toggle_app_mute(pid: u32) {
-    let mut muets = Vec::new();
-    avec_les_sessions(pid, |volume| {
-        if let Ok(muet) = unsafe { volume.GetMute() } {
-            muets.push(muet.as_bool());
-        }
-    });
-    let cible = !groupe_muet(&muets);
+    // La même lecture que l'affichage : voir `regrouper`.
+    let affiche = regrouper(&sessions_brutes(), |_| String::new());
+    let cible = !affiche.iter().any(|a| a.pid == pid && a.muted);
     avec_les_sessions(pid, |volume| unsafe {
         let _ = volume.SetMute(cible, std::ptr::null());
     });
@@ -377,6 +415,12 @@ fn endpoint_volume(flow: windows::Win32::Media::Audio::EDataFlow) -> Option<IAud
 }
 
 /// Volume actuel de la sortie par défaut, en pourcentage (0..100).
+/// Le nom de la sortie par défaut de Windows.
+pub fn default_output_name() -> Option<String> {
+    let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole).ok()? };
+    Some(device_name(&device))
+}
+
 pub fn output_volume_percent() -> Option<u8> {
     let level = unsafe { endpoint_volume(eRender)?.GetMasterVolumeLevelScalar().ok()? };
     Some((level.clamp(0.0, 1.0) * 100.0).round() as u8)
@@ -522,7 +566,17 @@ mod tests {
     use super::*;
 
     fn session(pid: u32, volume: f32, muted: bool, active: bool) -> SessionBrute {
-        SessionBrute { pid, volume, muted, active }
+        SessionBrute { pid, volume, muted, active, par_defaut: true }
+    }
+
+    /// Une application envoyée ailleurs garde une vieille session muette ou à un autre volume
+    /// sur la sortie par défaut : c'est la session qui JOUE qui est affichée.
+    #[test]
+    fn une_application_deplacee_montre_la_session_qui_joue() {
+        let ancienne = session(5, 0.2, true, false);
+        let jouee = SessionBrute { par_defaut: false, ..session(5, 0.8, false, true) };
+        let apps = regrouper(&[ancienne, jouee], |_| "x".into());
+        assert_eq!((apps.len(), apps[0].volume, apps[0].muted, apps[0].active), (1, 80, false, true));
     }
 
     /// ⭐ Le fait qui justifie tout le module : Chrome ouvre une session par
@@ -587,7 +641,7 @@ mod tests {
     fn essai_reel_les_applications_de_la_sortie_par_defaut() {
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
         let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let apps = apps_on_default_output();
+        let apps = apps_audio();
         for app in &apps {
             println!("pid {:>6}  {:>3}%  {}  {}{}", app.pid, app.volume, if app.muted { "MUET" } else { "    " }, if app.active { "▶ " } else { "  " }, app.name);
         }

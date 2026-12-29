@@ -5384,3 +5384,24 @@ Le glisser a échoué : un des fichiers est introuvable ou inaccessible	The drag
 L'étagère enregistrée est illisible : les changements ne seront pas gardés	The saved shelf cannot be read: changes will not be kept
 L'étagère n'a pas pu être enregistrée : elle sera perdue à la fermeture de NeuraDesk	The shelf could not be saved: it will be lost when NeuraDesk closes
 Fenêtre réduite	Minimized window
+Sortie	Output
+Windows a refusé de changer la sortie	Windows refused to change the output
+Sortie choisie débranchée	Chosen output unplugged
+Convertir	Convert
+Conversion : {} ({} %)	Converting: {} ({} %)
+Conversion : {}…	Converting: {}…
+Fichier créé : {}	File created: {}
+Une conversion est déjà en cours	A conversion is already running
+Conversion arrêtée	Conversion stopped
+Ce fichier n'a pas pu être converti	This file couldn't be converted
+Ce format n'est pas proposé pour ce fichier	That format isn't offered for this file
+Impossible d'écrire dans ce dossier	That folder can't be written to
+Windows ne sait pas convertir ce format	Windows can't convert this format
+LibreOffice est introuvable	LibreOffice wasn't found
+LibreOffice n'a pas démarré	LibreOffice didn't start
+Aperçu avec Espace	Preview with Space
+Espace affiche le fichier sélectionné dans l'Explorateur et sur le bureau	Space shows the file selected in File Explorer and on the desktop
+Images et textes. Les flèches passent au fichier suivant ; Espace ou Échap referme.	Images and text. Arrow keys move to the next file; Space or Esc closes.
+Pas d'aperçu pour ce type de fichier	No preview for this kind of file
+Voicemeeter — gain (molette)	Voicemeeter — gain (wheel)
+Voicemeeter : {} dB	Voicemeeter: {} dB

@@ -3586,6 +3586,7 @@
         auto: state.autoColorScheme,
         lectureVoix: ttsCle(),
         droits: state.demandeDroits,
+        apercu: state.apercuEspace,
         limites: [state.limitesIa, state.limitesIaErreur, state.limitesIaBarre],
         widgets: [state.widgets, state.widgetsErreur],
         codes: state.codesDeConnexion,
@@ -6976,6 +6977,12 @@
         box.appendChild(el("h2", {}, ["Demandes d'autorisation"]));
         checkboxRow(box, state.demandeDroits !== false, "Afficher tout de suite les demandes de droits d'administrateur", (checked) => go("demande-droits", checked ? "1" : "0"));
         box.appendChild(el("p", { class: "hint" }, ["Sans ce réglage, Windows peut les garder en attente dans sa barre des tâches, que NeuraDesk masque."]));
+      });
+
+      section(scroll, (box) => {
+        box.appendChild(el("h2", {}, ["Aperçu avec Espace"]));
+        checkboxRow(box, state.apercuEspace !== false, "Espace affiche le fichier sélectionné dans l'Explorateur et sur le bureau", (checked) => go("apercu-espace", checked ? "1" : "0"));
+        box.appendChild(el("p", { class: "hint" }, ["Images et textes. Les flèches passent au fichier suivant ; Espace ou Échap referme."]));
       });
 
       section(scroll, (box) => {

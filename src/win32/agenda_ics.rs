@@ -1,14 +1,17 @@
 //! **IMPORT / EXPORT `.ics`** de l'agenda partagé — pur et testé. Seuls les VEVENT sont
 //! lus : titre, début/fin, lieu, note, répétition simple (FREQ/INTERVAL/UNTIL).
 //!
-//! - Les heures sont celles « flottantes » du calendrier (pas de fuseau) ; une heure
-//!   finissant par `Z` est prise telle quelle (limite assumée de la v1).
+//! - Le calendrier garde des heures « flottantes » (l'heure de ce PC). À l'import, une heure
+//!   en UTC (`…Z`) ou d'un fuseau nommé (`TZID=`) y est CONVERTIE (voir `fuseau`) ; une heure
+//!   sans fuseau, ou d'un fuseau inconnu, reste telle quelle. Une journée entière ne bouge pas.
+//!   Pour une répétition, seule la première occurrence sert au calcul.
 //! - Un événement « toute la journée » a un `DTEND` EXCLUSIF dans le `.ics`, alors que le
 //!   modèle garde une fin INCLUSIVE : la conversion se fait ici, dans les deux sens.
 //! - ⛔ Un `.ics` vient d'ailleurs : tout est borné (`EVENEMENTS_MAX`) et validé par
 //!   `Evenement::depuis_donnees`, qui rejette ce qui est invalide.
 
-use super::agenda_partage::{Date, Evenement, Frequence, Repetition};
+use super::agenda_partage::{jours_depuis_epoque, Date, Evenement, Frequence, Repetition};
+use super::fuseau::Fuseau;
 use serde_json::Value;
 
 /// Au plus ce nombre d'événements importés d'un fichier.
@@ -126,16 +129,45 @@ fn deplier(texte: &str) -> Vec<String> {
     lignes
 }
 
-/// `(nom en majuscules, paramètres en majuscules, valeur)`.
-fn decouper(ligne: &str) -> Option<(String, String, &str)> {
-    let (gauche, valeur) = ligne.split_once(':')?;
+/// `(nom en majuscules, paramètres tels quels, valeur)`. Le `:` qui sépare la valeur est le premier
+/// HORS guillemets : Outlook écrit des fuseaux comme `TZID="(UTC+01:00) Paris"`.
+fn decouper(ligne: &str) -> Option<(String, &str, &str)> {
+    let mut guillemets = false;
+    let coupe = ligne.char_indices().find(|&(_, c)| {
+        guillemets ^= c == '"';
+        c == ':' && !guillemets
+    })?.0;
+    let (gauche, valeur) = (&ligne[..coupe], &ligne[coupe + 1..]);
     let (nom, params) = gauche.split_once(';').unwrap_or((gauche, ""));
-    Some((nom.to_ascii_uppercase(), params.to_ascii_uppercase(), valeur))
+    Some((nom.to_ascii_uppercase(), params, valeur))
+}
+
+/// La valeur de `TZID=` parmi les paramètres, sans ses guillemets.
+fn tzid(params: &str) -> Option<&str> {
+    params.split(';').find_map(|p| {
+        let (cle, v) = p.split_once('=')?;
+        cle.eq_ignore_ascii_case("TZID").then(|| v.trim_matches('"'))
+    })
+}
+
+/// Lit une date-heure et la ramène à l'heure de `cible` si elle porte un fuseau.
+fn lire_dans(valeur: &str, params: &str, cible: Option<&Fuseau>) -> Option<(Date, Option<u32>)> {
+    let (date, minutes) = lire_date_heure(valeur)?;
+    let converti = || {
+        let origine = if valeur.trim().ends_with(['Z', 'z']) {
+            Fuseau::nomme("Etc/UTC")?
+        } else {
+            Fuseau::nomme(tzid(params)?)?
+        };
+        let local = cible?.horloge(origine.utc(jours_depuis_epoque(date) * 1440 + i64::from(minutes?))?)?;
+        Some((Date::depuis_jours(local.div_euclid(1440)), Some(local.rem_euclid(1440) as u32)))
+    };
+    Some(converti().unwrap_or((date, minutes)))
 }
 
 /// `AAAAMMJJ` ou `AAAAMMJJTHHMMSS[Z]` → (date, minutes depuis minuit si heure).
 fn lire_date_heure(valeur: &str) -> Option<(Date, Option<u32>)> {
-    let v = valeur.trim().trim_end_matches('Z');
+    let v = valeur.trim().trim_end_matches(['Z', 'z']);
     let (jour, heure) = match v.split_once('T') {
         Some((j, h)) => (j, Some(h)),
         None => (v, None),
@@ -160,7 +192,7 @@ fn lire_date_heure(valeur: &str) -> Option<(Date, Option<u32>)> {
     Some((date, minutes))
 }
 
-fn lire_rrule(valeur: &str) -> Option<Repetition> {
+fn lire_rrule(valeur: &str, cible: Option<&Fuseau>) -> Option<Repetition> {
     let mut frequence = None;
     let (mut pas, mut jusqu) = (1u32, None);
     for morceau in valeur.split(';') {
@@ -176,7 +208,7 @@ fn lire_rrule(valeur: &str) -> Option<Repetition> {
                 })
             }
             "INTERVAL" => pas = v.parse::<u32>().ok()?.clamp(1, 366),
-            "UNTIL" => jusqu = lire_date_heure(v).map(|(d, _)| d),
+            "UNTIL" => jusqu = lire_dans(v, "", cible).map(|(d, _)| d),
             // COUNT, BYDAY… : non gérés, la répétition simple est conservée sans eux.
             _ => {}
         }
@@ -187,6 +219,11 @@ fn lire_rrule(valeur: &str) -> Option<Repetition> {
 /// Les événements d'un texte `.ics`. Un VEVENT illisible est ignoré (compté dans le 2ᵉ
 /// résultat) ; au plus `EVENEMENTS_MAX` sont rendus.
 pub fn importer(texte: &str) -> (Vec<Evenement>, usize) {
+    importer_dans(texte, Fuseau::du_pc().as_ref())
+}
+
+/// `importer` avec le fuseau d'arrivée donné, pour que les essais ne dépendent pas de ce PC.
+fn importer_dans(texte: &str, cible: Option<&Fuseau>) -> (Vec<Evenement>, usize) {
     let (mut evenements, mut ignores) = (Vec::new(), 0);
     let mut courant: Option<Vec<String>> = None;
     for ligne in deplier(texte) {
@@ -195,7 +232,7 @@ pub fn importer(texte: &str) -> (Vec<Evenement>, usize) {
             courant = Some(Vec::new());
         } else if majuscule == "END:VEVENT" {
             if let Some(lignes) = courant.take() {
-                match evenement_de(&lignes) {
+                match evenement_de(&lignes, cible) {
                     Some(e) if evenements.len() < EVENEMENTS_MAX => evenements.push(e),
                     _ => ignores += 1,
                 }
@@ -209,7 +246,7 @@ pub fn importer(texte: &str) -> (Vec<Evenement>, usize) {
     (evenements, ignores)
 }
 
-fn evenement_de(lignes: &[String]) -> Option<Evenement> {
+fn evenement_de(lignes: &[String], cible: Option<&Fuseau>) -> Option<Evenement> {
     let (mut titre, mut lieu, mut note) = (String::new(), String::new(), String::new());
     let (mut debut, mut fin, mut repetition) = (None, None, None);
     for ligne in lignes {
@@ -218,13 +255,13 @@ fn evenement_de(lignes: &[String]) -> Option<Evenement> {
             "SUMMARY" => titre = desechapper(valeur),
             "LOCATION" => lieu = desechapper(valeur),
             "DESCRIPTION" => note = desechapper(valeur),
-            "DTSTART" => debut = lire_date_heure(valeur).map(|v| (v, params.contains("VALUE=DATE") && !params.contains("DATE-TIME"))),
-            "DTEND" => fin = lire_date_heure(valeur),
-            "RRULE" => repetition = lire_rrule(valeur),
+            "DTSTART" => debut = lire_dans(valeur, params, cible),
+            "DTEND" => fin = lire_dans(valeur, params, cible),
+            "RRULE" => repetition = lire_rrule(valeur, cible),
             _ => {}
         }
     }
-    let ((date_debut, heure), _) = debut?;
+    let (date_debut, heure) = debut?;
     let (date_fin, heure_fin) = match (fin, heure) {
         // Journée entière : DTEND exclusif → fin inclusive, jamais avant le début.
         (Some((d, None)), None) => (d.plus_jours(-1).max(date_debut), None),
@@ -292,10 +329,10 @@ mod tests {
     #[test]
     fn un_ics_etranger_est_lu() {
         let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Réunion\nDTSTART:20261210T093000Z\nDTEND:20261210T103000Z\nRRULE:FREQ=WEEKLY;COUNT=4;BYDAY=TH\nEND:VEVENT\nEND:VCALENDAR\n";
-        let (liste, ignores) = importer(ics);
+        let (liste, ignores) = importer_dans(ics, Fuseau::nomme("Europe/Paris").as_ref());
         assert_eq!(ignores, 0);
-        assert_eq!(liste[0].heure, Some(9 * 60 + 30));
-        assert_eq!(liste[0].heure_fin, Some(10 * 60 + 30));
+        assert_eq!(liste[0].heure, Some(10 * 60 + 30));
+        assert_eq!(liste[0].heure_fin, Some(11 * 60 + 30));
         assert_eq!(liste[0].repetition.unwrap().frequence, Frequence::Semaine);
     }
 
@@ -315,4 +352,42 @@ mod tests {
         assert_eq!(ignores, 10);
         assert_eq!(importer("n'importe quoi\n\u{0}\u{1}").0.len(), 0);
     }
+
+    fn importe_a_paris(lignes: &str) -> Evenement {
+        let paris = Fuseau::nomme("Europe/Paris");
+        let texte = format!("BEGIN:VEVENT\nSUMMARY:x\n{lignes}\nEND:VEVENT\n");
+        importer_dans(&texte, paris.as_ref()).0.remove(0)
+    }
+
+    #[test]
+    fn une_heure_utc_prend_le_decalage_de_sa_date() {
+        let ete = importe_a_paris("DTSTART:20260715T120000Z\nDTEND:20260715T130000Z");
+        assert_eq!((ete.heure, ete.heure_fin), (Some(14 * 60), Some(15 * 60)));
+        let hiver = importe_a_paris("DTSTART:20260115T120000Z");
+        assert_eq!(hiver.heure, Some(13 * 60));
+    }
+
+    #[test]
+    fn le_jour_change_quand_la_conversion_passe_minuit() {
+        let e = importe_a_paris("DTSTART:20261231T233000Z");
+        assert_eq!((e.debut, e.heure), (d(2027, 1, 1), Some(30)));
+    }
+
+    #[test]
+    fn un_fuseau_nomme_iana_ou_windows_est_converti() {
+        for tz in ["TZID=America/New_York", "TZID=\"Eastern Standard Time\""] {
+            let e = importe_a_paris(&format!("DTSTART;{tz}:20260715T090000"));
+            assert_eq!(e.heure, Some(15 * 60), "{tz}");
+        }
+    }
+
+    #[test]
+    fn sans_fuseau_fuseau_inconnu_et_journee_entiere_ne_bougent_pas() {
+        for ligne in ["DTSTART:20260715T090000", "DTSTART;TZID=\"(UTC+01:00) Ailleurs\":20260715T090000"] {
+            assert_eq!(importe_a_paris(ligne).heure, Some(9 * 60), "{ligne}");
+        }
+        let journee = importe_a_paris("DTSTART;VALUE=DATE:20260715");
+        assert_eq!((journee.debut, journee.heure), (d(2026, 7, 15), None));
+    }
+
 }

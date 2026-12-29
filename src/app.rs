@@ -1160,6 +1160,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         // Ctrl + Alt + L lit la sélection (idempotent, voir `win32::raccourci_lecture`).
         crate::win32::raccourci_lecture::demarrer();
     }
+    crate::win32::apercu_espace::regler(config::load_bool_setting_or(crate::win32::apercu_espace::REGLAGE, true));
     if features.batterie {
         // Le fil de relevé ne démarre que si l'applet est allumée (idempotent).
         crate::win32::batterie_peripheriques::demarrer();
@@ -2544,7 +2545,7 @@ fn tooltip_label_for_icon(
         i if i == topbar_terminal_icon_index => "Terminal".to_string(),
         i if i == sound_icon_index => "Son — volume (molette), périphériques (clic gauche), paramètres de son de Windows (clic droit)".to_string(),
         i if i == network_icon_index => "Réseau — WiFi et Bluetooth (clic gauche), paramètres réseau de Windows (clic droit)".to_string(),
-        i if i == voicemeeter_icon_index => "Voicemeeter".to_string(),
+        i if i == voicemeeter_icon_index => "Voicemeeter — gain (molette)".to_string(),
         i if i == notes_icon_index => "Notes".to_string(),
         // Le libellé dit le GESTE, pas l'état : l'icône est fixe (décision
         // explicite), donc annoncer « thème sombre » mentirait une fois sur
@@ -9014,8 +9015,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                         None => dock.icon_at(x, y, &layout, hwnd),
                     };
+                    crate::diag!("[molette] delta {delta} en ({x}, {y}) : icone {survolee:?}, son {sound_icon_index}, voicemeeter {voicemeeter_icon_index}");
                     if survolee == Some(sound_icon_index) {
                         crate::win32::molette_volume::regler_sortie(delta);
+                        continue;
+                    }
+                    if survolee == Some(voicemeeter_icon_index) {
+                        crate::win32::molette_volume::regler_voicemeeter(delta);
                         continue;
                     }
                     match secondary_index {
@@ -14954,6 +14960,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             crate::win32::cef_visionneuse::dispatch_actions();
+            crate::win32::cef_visionneuse::suivre_l_apercu(&gfx);
             crate::win32::cef_visionneuse::poll();
         }
 
@@ -15802,7 +15809,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             return Some("Ajouter un dossier à la barre du bas".to_string());
                         }
                         // SON : juste après un réglage à la molette, la valeur obtenue.
-                        if index == sound_icon_index {
+                        if index == sound_icon_index || index == voicemeeter_icon_index {
                             if let Some(volume) = crate::win32::molette_volume::infobulle() {
                                 return Some(volume);
                             }

@@ -337,6 +337,11 @@ enum Charge {
     Illisible { raison: String },
 }
 
+fn a_un_apercu(chemin: &Path) -> bool {
+    let extension = chemin.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    crate::win32::texte_fichier::est_une_image(&extension) || crate::win32::texte_fichier::est_un_texte(&extension)
+}
+
 /// **LIT LE FICHIER ET DÉCIDE DE SA FORME.** Le choix se fait sur l'EXTENSION,
 /// et lui seul : deviner au contenu demanderait d'ouvrir tous les fichiers.
 fn charger(chemin: &Path) -> Charge {
@@ -410,6 +415,10 @@ pub fn montrer(gfx: &GfxDevice, chemin: &Path, tri: crate::win32::sous_dock::Tri
     // AVANT `pousser` : la fenêtre, déjà remontrée, gardait l'image d'avant
     // (journal : « n'a pas pu être créée » puis « montrée 0x6e21202 »). L'échec
     // réel, c'est qu'il n'y ait AUCUNE fenêtre après l'appel.
+    // La fenêtre reprise à l'aperçu devient une visionneuse ordinaire.
+    if APERCU.with(Cell::get) == Some(rang) {
+        APERCU.with(|a| a.set(None));
+    }
     cef_popup::montrer_fenetre(slot, &SPECS[rang], rect, gfx);
     if cef_popup::hwnd(slot).is_none() {
         return Err("la fenêtre d'aperçu n'a pas pu être créée".to_string());
@@ -430,6 +439,63 @@ pub fn montrer(gfx: &GfxDevice, chemin: &Path, tri: crate::win32::sous_dock::Tri
     // donc une fenêtre réutilisée a perdu le sien.
     appliquer_l_epinglage(slot);
     Ok(())
+}
+
+thread_local! {
+    /// Le créneau qui sert à l'aperçu avec Espace, et le dernier fichier demandé.
+    static APERCU: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// **À CHAQUE IMAGE** : applique ce que demande `apercu_espace`, et lui dit si la fenêtre est à l'écran.
+pub fn suivre_l_apercu(gfx: &GfxDevice) {
+    use crate::win32::apercu_espace::{self, Ordre};
+    match apercu_espace::prendre() {
+        Some(Ordre::Montrer(chemin)) => apercevoir(gfx, &chemin),
+        Some(Ordre::Suivre(chemin)) => {
+            if APERCU.with(Cell::get).is_some_and(|rang| cef_popup::is_visible(SLOTS[rang])) {
+                apercevoir(gfx, &chemin);
+            }
+        }
+        Some(Ordre::Fermer) => {
+            if let Some(rang) = APERCU.with(Cell::take) {
+                if let Some(hwnd) = cef_popup::hwnd(SLOTS[rang]) {
+                    liberer(rang);
+                    cef_popup::cacher_fenetre(hwnd);
+                }
+            }
+        }
+        None => {}
+    }
+    let a_l_ecran = APERCU.with(Cell::get).filter(|&rang| cef_popup::is_visible(SLOTS[rang]));
+    apercu_espace::dire_ouvert(a_l_ecran.and_then(|rang| cef_popup::hwnd(SLOTS[rang])));
+}
+
+/// Montre `chemin` SANS PRENDRE LE CLAVIER à l'Explorateur, et au-dessus de lui. La même fenêtre sert
+/// tant qu'elle est ouverte.
+fn apercevoir(gfx: &GfxDevice, chemin: &Path) {
+    let ouvert = APERCU.with(Cell::get).filter(|&r| cef_popup::is_visible(SLOTS[r]));
+    let rang = match ouvert {
+        Some(rang) => rang,
+        None => {
+            let (rang, _) = creneau_a_prendre();
+            cef_popup::set_ouverture_sans_focus(true);
+            cef_popup::montrer_fenetre(SLOTS[rang], &SPECS[rang], rect_pour(rang), gfx);
+            rang
+        }
+    };
+    let Some(hwnd) = cef_popup::hwnd(SLOTS[rang]) else { return };
+    APERCU.with(|a| a.set(Some(rang)));
+    let numero = ORDRE.with(|o| {
+        o.set(o.get() + 1);
+        o.get()
+    });
+    // Sans série : les flèches sont celles de l'Explorateur.
+    OCCUPATION.with(|o| o.borrow_mut()[rang] = Some(Vue { chemin: chemin.to_path_buf(), numero, serie: Vec::new() }));
+    pousser(rang, chemin);
+    // SAFETY : fenêtre à nous, sur son fil ; aucun emprunt n'est tenu ici.
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 }
 
 /// **OÙ POSER LA FENÊTRE DU CRÉNEAU `rang`** — centrée, puis décalée en cascade.
@@ -501,7 +567,12 @@ fn rect_pour(rang: usize) -> [i32; 4] {
 
 /// Prépare l'état de ce créneau, le RETIENT, et commence la rafale.
 fn pousser(rang: usize, chemin: &Path) {
-    let charge = charger(chemin);
+    // Avec Espace, n'importe quel fichier arrive ici : un binaire lu comme du texte ne serait que du bruit.
+    let charge = if APERCU.with(Cell::get) == Some(rang) && !a_un_apercu(chemin) {
+        Charge::Illisible { raison: "Pas d'aperçu pour ce type de fichier".to_string() }
+    } else {
+        charger(chemin)
+    };
     // La série vient du créneau, jamais d'un réglage global : c'est le dossier et
     // le tri de la moitié qui a ouvert CE fichier. `montrer` l'a écrite avant de
     // pousser, `changer_de_voisin` la garde telle quelle.
@@ -695,6 +766,9 @@ fn appliquer_l_epinglage(slot: &'static std::thread::LocalKey<PopupSlot>) {
 /// Une fenêtre agrandie reprend son cadre d'avant : rouverte, elle revient à sa
 /// taille.
 fn liberer(rang: usize) {
+    if APERCU.with(Cell::get) == Some(rang) {
+        APERCU.with(|a| a.set(None));
+    }
     OCCUPATION.with(|occupation| occupation.borrow_mut()[rang] = None);
     if est_agrandie(rang) {
         basculer_l_agrandissement(rang);

@@ -1,3 +1,4 @@
+pub mod apercu_espace;
 pub mod app_categories;
 pub mod app_identity;
 pub mod appbar;
@@ -44,6 +45,7 @@ pub mod capture_defilante;
 pub mod capture_ecran;
 pub mod poignees;
 pub mod codes_connexion;
+pub mod routage_audio;
 pub mod saisie_rapide;
 pub mod alim_ecran;
 pub mod glisser_apercu;
@@ -215,6 +217,7 @@ pub mod palette_gpl;
 /// La bibliothèque des effets de lueurs (voir `gfx::lueur`).
 pub mod lueurs_effets;
 pub mod textures_bibliotheque;
+pub mod fuseau;
 pub mod fullscreen_clock;
 pub mod plein_ecran_zone;
 /// Le fondu des fenêtres de NeuraDesk (les effets des autres applications ont été retirés).
@@ -401,6 +404,7 @@ pub mod meteo_carte;
 pub mod meteo_horloge;
 pub mod horloges_monde;
 pub mod conversion;
+pub mod conversion_fichiers;
 pub mod qr;
 /// Lire les QR codes d’une capture.
 pub mod lecture_qr;

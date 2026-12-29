@@ -43,6 +43,8 @@ use crate::win32::menu;
 use crate::win32::vumetre;
 
 thread_local! {
+    /// L'application dont Windows a refusé de changer la sortie, à dire dans sa ligne.
+    static REFUS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     static SLOT: PopupSlot = const { PopupSlot::new() };
     /// Voir `app::content_scale_pour`, doc de fonction — mémorisé ici à
     /// l'ouverture (voir `toggle`) et relu à chaque frame par
@@ -66,7 +68,7 @@ const VU_PERIODE: Duration = Duration::from_millis(33);
 /// Intervalle de relecture du mélangeur par application (voir `APPS`).
 const APPS_TTL: Duration = Duration::from_millis(500);
 
-/// Les apps de la sortie par défaut, depuis le cache sauf si `forcer`.
+/// Les apps qui ont une session audio, depuis le cache sauf si `forcer`.
 fn apps_actuelles(forcer: bool) -> Vec<audio::AudioApp> {
     APPS.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -77,7 +79,7 @@ fn apps_actuelles(forcer: bool) -> Vec<audio::AudioApp> {
                 }
             }
         }
-        let apps = audio::apps_on_default_output();
+        let apps = audio::apps_audio();
         *cache = Some((Instant::now(), apps.clone()));
         apps
     })
@@ -214,16 +216,21 @@ fn pousser(forcer: bool) {
                 "volume": app.volume,
                 "muted": app.muted,
                 "active": app.active,
+                "sortie": app.sortie,
             })
         })
         .collect();
 
+    let voicemeeter_json =
+        molette_volume::entree_qui_fait_le_volume().map(|e| json!({ "nom": e.nom, "db": e.db, "muet": e.muet }));
     let payload = json!({
+        "voicemeeter": voicemeeter_json,
         "output": output_json,
         "outputs": outputs_json,
         "input": input_json,
         "inputs": inputs_json,
         "apps": apps_json,
+        "refus": REFUS.with(|r| r.get()),
     });
     // `payload` (un `serde_json::Value`) affiche du JSON valide via `Display`
     // — un objet littéral JS ordinaire, `window.setState` n'a besoin de rien
@@ -301,6 +308,11 @@ pub fn dispatch_actions() {
             },
             ("set-output-device", Some(id)) => audio::set_default_output(&percent_decode(id)),
             ("set-input-device", Some(id)) => audio::set_default_input(&percent_decode(id)),
+            ("vm-gain", Some(db)) => match percent_decode(db).parse::<f32>() {
+                Ok(db) => molette_volume::fixer_gain(db),
+                Err(_) => eprintln!("[neuradesk][cef] gain invalide : {db:?}"),
+            },
+            ("vm-muet", _) => molette_volume::basculer_muet(),
             // La molette dans le panneau : le delta brut (120 par cran), cumulé côté Rust.
             ("molette-sortie", Some(delta)) => match delta.parse::<f32>() {
                 Ok(delta) => molette_volume::regler_sortie(delta),
@@ -323,6 +335,14 @@ pub fn dispatch_actions() {
                     _ => eprintln!("[neuradesk][cef] volume d'application invalide : {reste:?}"),
                 },
                 None => eprintln!("[neuradesk][cef] volume d'application sans pourcentage : {reste:?}"),
+            },
+            // `set-app-output/<pid>/<identifiant encodé>` ; identifiant vide = sortie par défaut.
+            ("set-app-output", Some(reste)) => match reste.split_once('/').map(|(p, id)| (p.parse::<u32>(), percent_decode(id))) {
+                Some((Ok(pid), id)) => {
+                    let ok = audio::set_app_output(pid, Some(id.as_str()).filter(|i| !i.is_empty()));
+                    REFUS.with(|r| r.set((!ok).then_some(pid)));
+                }
+                _ => eprintln!("[neuradesk][cef] sortie d'application invalide : {reste:?}"),
             },
             ("toggle-app-mute", Some(pid)) => match pid.parse::<u32>() {
                 Ok(pid) => audio::toggle_app_mute(pid),

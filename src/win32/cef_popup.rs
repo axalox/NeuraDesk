@@ -3724,6 +3724,7 @@ mod tests_couleur_des_pages {
 #[allow(dead_code)]
 pub fn montrer_fenetre(slot: &'static LocalKey<PopupSlot>, spec: &PopupSpec, rect: [i32; 4], gfx: &GfxDevice) -> bool {
     // Consommée à chaque appel, comme dans `toggle_with`.
+    let sans_focus = prendre_intention_sans_focus();
     register(slot);
     let existante = slot.with(|s| s.state.borrow().as_ref().map(|state| state.hwnd));
     let (hwnd, creee) = match existante {
@@ -3760,6 +3761,8 @@ pub fn montrer_fenetre(slot: &'static LocalKey<PopupSlot>, spec: &PopupSpec, rec
     let premiere_monte = slot.with(|s| {
         let mut sr = s.state.borrow_mut();
         let Some(state) = sr.as_mut() else { return false };
+        // Relu par la montre différée (`render_if_visible`).
+        state.sans_focus = sans_focus;
         let appliquer = faut_appliquer_le_rect(creee, state.montee, state.rect, rect);
         // POSÉ DANS TOUS LES CAS : une fenêtre est montée à partir d'ici, quoi
         // qu'on décide de sa place.
@@ -3815,8 +3818,12 @@ pub fn montrer_fenetre(slot: &'static LocalKey<PopupSlot>, spec: &PopupSpec, rec
     let differee = slot.with(|s| s.state.borrow().as_ref().is_some_and(|st| st.pending_show.is_some()));
     if !differee {
         unsafe {
-            let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
+            let verbe = if sans_focus { SW_SHOWNOACTIVATE } else if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW };
+            let _ = ShowWindow(hwnd, verbe);
         }
+    }
+    if sans_focus {
+        return creee;
     }
     force_foreground(hwnd);
     slot.with(|s| {

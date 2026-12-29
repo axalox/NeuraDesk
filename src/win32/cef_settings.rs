@@ -1399,6 +1399,10 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 LIMITES_ERREUR.with(|e| *e.borrow_mut() = erreur);
             }
             ["demande-droits", v] => config::save_bool_setting(crate::win32::demande_droits::REGLAGE, *v == "1"),
+            ["apercu-espace", v] => {
+                config::save_bool_setting(crate::win32::apercu_espace::REGLAGE, *v == "1");
+                crate::win32::apercu_espace::regler(*v == "1");
+            }
             ["masquage-mots", encoded] => config::save_masquage_mots(&crate::win32::cef_app::percent_decode(encoded)),
             ["widgets-scripts", v] => {
                 crate::win32::widgets_scripts::set_actif(*v == "1");
@@ -6087,6 +6091,7 @@ fn push_state(refs: &mut SettingsRefs) {
         objet.insert("limitesIaBarre".into(), json!(crate::win32::widgets_scripts::barre_des_limites().cle()));
         objet.insert("limitesIaErreur".into(), json!(LIMITES_ERREUR.with(|e| e.borrow().clone())));
         objet.insert("demandeDroits".into(), json!(config::load_bool_setting_or(crate::win32::demande_droits::REGLAGE, true)));
+        objet.insert("apercuEspace".into(), json!(config::load_bool_setting_or(crate::win32::apercu_espace::REGLAGE, true)));
         objet.insert("codesDeConnexion".into(), json!(crate::win32::codes_connexion::est_actif()));
         let (autocollant_contour, autocollant_ombre) = config::load_autocollant_effets();
         objet.insert("autocollantModele".into(), json!(config::load_autocollant_modele().cle()));
