@@ -29,10 +29,12 @@
 //!    une vignette y perdrait ses couleurs (`new_textured`, pas `new_glyph`).
 //!
 //! Le contenu des vignettes vient de `win32::wgc` (Windows.Graphics.Capture) —
-//! voir sa doc de module, qui porte les mesures ayant validé la voie.
+//! voir sa doc de module, qui porte les mesures ayant validé la voie. Celui
+//! d'une fenêtre RÉDUITE, que WGC ne livre pas, vient de `win32::apercu_reduit`.
 
 use std::cell::RefCell;
 
+use crate::win32::apercu_reduit::{self, choisir_source, Miniature, Source};
 use crate::win32::glisser_apercu;
 use windows::core::{w, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -42,7 +44,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassExW,
+    CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassExW,
     SC_CLOSE, WM_SYSCOMMAND,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE,
     HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
@@ -203,6 +205,14 @@ pub fn take_clicked_window() -> Option<HWND> {
     CLICKED.with(|c| c.borrow_mut().take())
 }
 
+/// Une fenêtre prévisualisée, vue du côté « réduite ou non ».
+struct Reduction {
+    hwnd: HWND,
+    reduite: bool,
+    /// Présente tant que la capture n'a pas d'image à montrer à sa place.
+    miniature: Option<Miniature>,
+}
+
 /// Le panneau et l'état de ses vignettes.
 pub struct PreviewPanel {
     hwnd: HWND,
@@ -214,10 +224,16 @@ pub struct PreviewPanel {
     sessions: Vec<(HWND, CaptureSession)>,
     /// Les fenêtres prévisualisées, **dans l'ordre des cellules** — c'est la
     /// source de vérité de la disposition, pas la liste des sessions. Une
-    /// cellule existe donc même si sa capture a échoué (fenêtre réduite,
-    /// protégée) : elle reste CLIQUABLE, ce qui permet justement de restaurer
-    /// une fenêtre réduite — et c'est là une bonne part de l'intérêt.
+    /// cellule existe donc même si sa capture a échoué (fenêtre protégée) :
+    /// elle reste CLIQUABLE.
     targets: Vec<(HWND, String)>,
+    /// L'état réduit de chaque cible, et sa miniature DWM s'il en faut une.
+    reductions: Vec<Reduction>,
+    /// L'icône des programmes que ni WGC ni DWM ne montrent. `None` mémorisé :
+    /// pas d'icône, inutile de la redemander à chaque image.
+    icones: Vec<(HWND, Option<(Texture, f32, f32)>)>,
+    /// « Fenêtre réduite », rendu une fois par taille de police.
+    mention: Option<(i32, Texture, f32, f32)>,
     /// Titres rendus en bitmap, mémorisés par (texte, taille de police) — même
     /// garde-fou double que `tooltip_texture` dans `app::run`.
     titles: Vec<(String, i32, Texture, f32, f32)>,
@@ -230,6 +246,10 @@ pub struct PreviewPanel {
     hover: Option<[f32; 4]>,
     applied_region: Option<(i32, i32, u32)>,
     visible: bool,
+    /// Un rendu présenté AVANT que la fenêtre soit montrée est perdu : elle
+    /// apparaît blanche. Une capture qui arrive redessine et le cachait ; des
+    /// fenêtres toutes réduites n'en livrent aucune.
+    a_redessiner: bool,
     /// Opacité ANIMÉE du panneau (0.0 = invisible, 1.0 = pleine) — DEMANDE
     /// EXPLICITE : « ajouter un effet de fondu à l'apparition et à la disparition
     /// des fenêtres de prévisualisation ». Animée par `tick`.
@@ -311,12 +331,16 @@ impl PreviewPanel {
                 swapchain: None,
                 sessions: Vec::new(),
                 targets: Vec::new(),
+                reductions: Vec::new(),
+                icones: Vec::new(),
+                mention: None,
                 titles: Vec::new(),
                 thumb_width: DEFAULT_THUMB_WIDTH,
                 placement: Placement::Below,
                 hover: None,
                 applied_region: None,
                 visible: false,
+                a_redessiner: false,
                 // Voir `fade` : un panneau neuf n'est pas encore là. `applied_fade`
                 // démarre à une valeur IMPOSSIBLE, pour forcer la première pose.
                 fade: 0.0,
@@ -395,10 +419,11 @@ impl PreviewPanel {
         if !self.visible {
             self.fade = 0.0;
             self.applied_fade = -1.0;
+            self.a_redessiner = true;
         }
         self.fade_target = 1.0;
         self.set_click_through(false);
-        self.sync_sessions(gfx, targets);
+        self.sync_sessions(gfx);
         self.layout_and_render(gfx, icon_rect)
     }
 
@@ -422,9 +447,13 @@ impl PreviewPanel {
 
         // Une cellule partie impose de redessiner : sa voisine prend sa place,
         // et les rectangles cliquables d'avant viseraient la mauvaise fenêtre.
-        let mut changed = self.targets.len() != avant;
-        for (_, session) in self.sessions.iter_mut() {
-            changed |= session.poll(&gfx.device);
+        let mut changed = self.targets.len() != avant || std::mem::take(&mut self.a_redessiner);
+        changed |= self.suivre_reductions(gfx);
+        for (hwnd, session) in self.sessions.iter_mut() {
+            // Réduite, elle ne livre plus rien : on garde sa dernière image.
+            if !unsafe { IsIconic(*hwnd) }.as_bool() {
+                changed |= session.poll(&gfx.device);
+            }
         }
         // Ne redessiner que si une frame est arrivée ou si la surbrillance
         // change : présenter 144 fois par seconde un contenu à 30 Hz serait du
@@ -464,6 +493,9 @@ impl PreviewPanel {
         self.sessions.clear();
         self.targets.clear();
         self.titles.clear();
+        self.icones.clear();
+        // Les miniatures DWM, elles, restent jusqu'à `hide_now` : elles ne sont
+        // pas dans l'image présentée, et leur cellule se viderait avant le fondu.
         HIT_CELLS.with(|cells| cells.borrow_mut().clear());
         HIT_CROIX.with(|croix| croix.borrow_mut().clear());
     }
@@ -486,6 +518,7 @@ impl PreviewPanel {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
         self.visible = false;
+        self.reductions.clear();
     }
 
     /// Avance le fondu — **À APPELER À CHAQUE FRAME, même quand le panneau est
@@ -531,22 +564,104 @@ impl PreviewPanel {
         })
     }
 
-    /// Ouvre les sessions manquantes et ferme celles devenues inutiles, sans
+    /// Ferme les sessions devenues inutiles et ouvre les manquantes, sans
     /// toucher aux autres — pour ne pas relancer un moteur de capture à chaque
     /// frame.
-    fn sync_sessions(&mut self, gfx: &GfxDevice, targets: &[(HWND, String)]) {
-        self.sessions.retain(|(hwnd, _)| targets.iter().any(|(t, _)| t == hwnd));
-        for (hwnd, _) in targets.iter().take(MAX_CELLS) {
-            if self.sessions.iter().any(|(existing, _)| existing == hwnd) {
+    fn sync_sessions(&mut self, gfx: &GfxDevice) {
+        self.sessions.retain(|(hwnd, _)| self.targets.iter().any(|(t, _)| t == hwnd));
+        self.icones.retain(|(hwnd, _)| self.targets.iter().any(|(t, _)| t == hwnd));
+        // `hide` a fermé les sessions : une cible sans rien à montrer repart de
+        // zéro, sinon son état inchangé la laisserait vide.
+        let sessions = &self.sessions;
+        self.reductions.retain(|r| r.miniature.is_some() || sessions.iter().any(|(h, _)| *h == r.hwnd));
+        self.suivre_reductions(gfx);
+    }
+
+    /// Accorde chaque cible à son état réduit ou non : vrai si l'un a changé.
+    ///
+    /// ⛔ Jamais de session OUVERTE sur une fenêtre réduite : elle ne livre rien,
+    /// et garde ses tampons à la taille de l'icône une fois la fenêtre restaurée.
+    fn suivre_reductions(&mut self, gfx: &GfxDevice) -> bool {
+        let targets = &self.targets;
+        self.reductions.retain(|r| targets.iter().any(|(t, _)| *t == r.hwnd));
+        let mut change = false;
+        for (hwnd, _) in targets {
+            let reduite = unsafe { IsIconic(*hwnd) }.as_bool();
+            let connue = self.reductions.iter().position(|r| r.hwnd == *hwnd);
+            if connue.is_some_and(|i| self.reductions[i].reduite == reduite) {
                 continue;
             }
-            // `None` est le cas NORMAL d'une fenêtre qui refuse la capture
-            // (réduite, protégée) — voir la doc de `CaptureSession::start` : on
-            // n'affiche alors simplement pas de vignette pour elle.
-            if let Some(session) = CaptureSession::start(&gfx.device, *hwnd) {
-                self.sessions.push((*hwnd, session));
+            change = true;
+            let i = connue.unwrap_or_else(|| {
+                self.reductions.push(Reduction { hwnd: *hwnd, reduite, miniature: None });
+                self.reductions.len() - 1
+            });
+            self.reductions[i].reduite = reduite;
+            if reduite {
+                self.sessions.retain(|(h, session)| h != hwnd || session.srv().is_some());
+                let a_une_image = self.sessions.iter().any(|(h, _)| h == hwnd);
+                if !a_une_image && self.reductions[i].miniature.is_none() {
+                    self.reductions[i].miniature = Miniature::new(self.hwnd, *hwnd);
+                }
+            } else if !self.sessions.iter().any(|(h, _)| h == hwnd) {
+                // `None` : une fenêtre protégée, qui refuse la capture — voir la
+                // doc de `CaptureSession::start`.
+                if let Some(session) = CaptureSession::start(&gfx.device, *hwnd) {
+                    self.sessions.push((*hwnd, session));
+                }
             }
         }
+        change
+    }
+
+    /// Ce que montre chaque cellule, les miniatures DWM posées à leur place. Une
+    /// miniature que DWM refuse de poser est lâchée : sa cellule prend l'icône.
+    fn sources(&mut self, vignettes: &[[f32; 4]]) -> Vec<Source> {
+        let mut sources = Vec::with_capacity(vignettes.len());
+        for ((hwnd, _), vignette) in self.targets.iter().zip(vignettes) {
+            let a_une_image = self.sessions.iter().any(|(h, session)| h == hwnd && session.srv().is_some());
+            let mut reduite = false;
+            let mut a_une_miniature = false;
+            if let Some(reduction) = self.reductions.iter_mut().find(|r| r.hwnd == *hwnd) {
+                reduite = reduction.reduite;
+                if a_une_image {
+                    // Lâchée APRÈS l'image présentée (voir `layout_and_render`).
+                    a_une_miniature = reduction.miniature.is_some();
+                } else if let Some(miniature) = &mut reduction.miniature {
+                    match miniature.poser(*vignette) {
+                        Ok(()) => a_une_miniature = true,
+                        Err(e) => {
+                            crate::diag!("[apercus] miniature non posee : {e:?}");
+                            reduction.miniature = None;
+                        }
+                    }
+                }
+            }
+            sources.push(choisir_source(reduite, a_une_image, a_une_miniature));
+        }
+        sources
+    }
+
+    /// Prépare les textures du repli « Fenêtre réduite » des cellules qui en ont
+    /// besoin.
+    fn preparer_mentions(&mut self, gfx: &GfxDevice, sources: &[Source], font_px: i32) -> Result<()> {
+        if !sources.contains(&Source::Mention) {
+            return Ok(());
+        }
+        if self.mention.as_ref().map(|(px, ..)| *px) != Some(font_px) {
+            let (texture, w, h) = text::render_text(&gfx.device, "Fenêtre réduite", font_px, &crate::ui::style::police(), false)?;
+            self.mention = Some((font_px, texture, w as f32, h as f32));
+        }
+        for ((hwnd, _), source) in self.targets.iter().zip(sources) {
+            if *source != Source::Mention || self.icones.iter().any(|(h, _)| h == hwnd) {
+                continue;
+            }
+            let icone = apercu_reduit::icone_du_programme(*hwnd).and_then(|(w, h, rgba)| {
+                Texture::from_rgba(&gfx.device, w, h, &rgba).ok().map(|texture| (texture, w as f32, h as f32))
+            });
+            self.icones.push((*hwnd, icone));
+        }
+        Ok(())
     }
 
     /// Calcule la disposition, (re)positionne la fenêtre et dessine — en UN SEUL
@@ -604,6 +719,15 @@ impl PreviewPanel {
             // panneau resterait un aplat opaque assombri.
             None => self.swapchain = Some(SwapChain::new(&gfx.device, self.hwnd, width, height, true)?),
         }
+
+        let vignettes: Vec<[f32; 4]> = (0..count)
+            .map(|i| {
+                let cell = cell_rect(i, cell_w, cell_h, vertical);
+                [cell[0], cell[1], cell_w, thumb_h]
+            })
+            .collect();
+        let sources = self.sources(&vignettes);
+        self.preparer_mentions(gfx, &sources, font_px)?;
         let swapchain = self.swapchain.as_ref().expect("swapchain créé/redimensionné juste au-dessus");
 
         // Coins vraiment arrondis par RÉGION, pas seulement par l'alpha du
@@ -684,12 +808,12 @@ impl PreviewPanel {
         //
         // Une vignette par lot : chaque session a SA texture, et le pipeline ne
         // lie qu'une texture à la fois. Une session sans frame encore arrivée
-        // n'a pas d'instance du tout — sa cellule reste vide.
+        // n'a pas d'instance du tout.
         let mut thumb_instances: Vec<QuadInstance> = Vec::new();
         let mut thumb_srvs: Vec<&windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView> = Vec::new();
         for i in 0..count {
-            // Une fenêtre SANS session — capture refusée (réduite, protégée) —
-            // n'a pas de vignette : sa cellule reste vide, mais cliquable.
+            // Une fenêtre SANS session est réduite (miniature DWM ou mention,
+            // plus bas) ou protégée : la cellule reste alors vide, mais cliquable.
             let Some(session) =
                 self.sessions.iter().find(|(hwnd, _)| *hwnd == self.targets[i].0).map(|(_, s)| s)
             else {
@@ -699,8 +823,7 @@ impl PreviewPanel {
                 continue;
             };
             let (cw, ch) = session.size();
-            let cell = cell_rect(i, cell_w, cell_h, vertical);
-            let thumb = [cell[0], cell[1], cell_w, thumb_h];
+            let thumb = vignettes[i];
             // `fit_rect` : letterbox, le contenu garde son rapport d'aspect au
             // lieu d'être étiré.
             let rect = fit_rect(cw as f32, ch as f32, thumb);
@@ -708,6 +831,26 @@ impl PreviewPanel {
             thumb_srvs.push(srv);
         }
         for (srv, instance) in thumb_srvs.iter().zip(thumb_instances.iter()) {
+            batches.push(QuadBatch::new(Some(srv), std::slice::from_ref(instance)));
+        }
+
+        // Le repli « Fenêtre réduite » : icône et texte, là où ni WGC ni DWM n'ont
+        // d'image.
+        let mut mention_instances: Vec<QuadInstance> = Vec::new();
+        let mut mention_srvs: Vec<&windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView> = Vec::new();
+        for (i, _) in sources.iter().enumerate().filter(|(_, source)| **source == Source::Mention) {
+            let Some((_, texte, tw, th)) = &self.mention else { continue };
+            let icone = self.icones.iter().find(|(h, _)| *h == self.targets[i].0).and_then(|(_, icone)| icone.as_ref());
+            let taille = icone.map_or((1.0, 1.0), |(_, w, h)| (*w, *h));
+            let (rect_icone, rect_texte) = apercu_reduit::poser_mention(vignettes[i], taille, (*tw, *th));
+            if let Some((texture, ..)) = icone {
+                mention_instances.push(QuadInstance::new_textured(rect_icone, 0.0, 1.0));
+                mention_srvs.push(&texture.srv);
+            }
+            mention_instances.push(QuadInstance::new_glyph(rect_texte, title_color()));
+            mention_srvs.push(&texte.srv);
+        }
+        for (srv, instance) in mention_srvs.iter().zip(mention_instances.iter()) {
             batches.push(QuadBatch::new(Some(srv), std::slice::from_ref(instance)));
         }
 
@@ -761,6 +904,12 @@ impl PreviewPanel {
             crate::win32::window::hwnd_screen_origin(self.hwnd).unwrap_or((0, 0)),
         )?;
         swapchain.present()?;
+        // La capture est à l'écran : la miniature qui l'attendait peut partir.
+        for ((hwnd, _), _) in self.targets.iter().zip(&sources).filter(|(_, source)| **source == Source::Capture) {
+            if let Some(reduction) = self.reductions.iter_mut().find(|r| r.hwnd == *hwnd) {
+                reduction.miniature = None;
+            }
+        }
 
         HIT_CELLS.with(|hit| *hit.borrow_mut() = cells);
         HIT_CROIX.with(|hit| *hit.borrow_mut() = croix_visible.into_iter().collect());
@@ -788,7 +937,7 @@ fn cell_rect(i: usize, cell_w: f32, cell_h: f32, vertical: bool) -> [f32; 4] {
 ///
 /// Fonction PURE, et testée : c'est la seule géométrie du panneau qui se trompe
 /// silencieusement (une vignette étirée reste « une image », juste fausse).
-fn fit_rect(content_w: f32, content_h: f32, cell: [f32; 4]) -> [f32; 4] {
+pub(super) fn fit_rect(content_w: f32, content_h: f32, cell: [f32; 4]) -> [f32; 4] {
     let [cx, cy, cw, ch] = cell;
     if content_w <= 0.0 || content_h <= 0.0 || cw <= 0.0 || ch <= 0.0 {
         return cell;
@@ -884,7 +1033,7 @@ fn poser_panneau(placement: Placement, icon: [f32; 4], libre: [f32; 4], count: u
 }
 
 /// La croix de fermeture d'une cellule : son coin haut droit.
-fn close_rect(cell: [f32; 4]) -> [f32; 4] {
+pub(super) fn close_rect(cell: [f32; 4]) -> [f32; 4] {
     let cote = (cell[2] / 6.0).round().clamp(28.0, 56.0);
     [cell[0] + cell[2] - cote - 4.0, cell[1] + 4.0, cote, cote]
 }
@@ -1110,5 +1259,92 @@ mod tests {
         assert_eq!(fit_rect(0.0, 100.0, cell), cell);
         assert_eq!(fit_rect(100.0, 0.0, cell), cell);
         assert_eq!(fit_rect(100.0, 100.0, [1.0, 2.0, 0.0, 4.0]), [1.0, 2.0, 0.0, 4.0]);
+    }
+
+    /// Le VRAI panneau, photographié à l'écran, dans chaque état de la fenêtre —
+    /// voir `apercu_reduit_sonde`, qui explique le lancement.
+    #[test]
+    #[ignore = "ouvre des fenetres de test a l'ecran"]
+    fn sonde_apercu_reduit_du_panneau() {
+        use crate::win32::apercu_reduit_sonde::{attendre, ecran, fenetre_source, part_magenta, preparer};
+        use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, SW_SHOWMINNOACTIVE};
+        preparer();
+        // Sans cela, nos fenêtres sont absentes de toute capture d'écran.
+        crate::gfx::capture_visibility::forcer_capturable(true);
+        let gfx = GfxDevice::new().expect("device");
+        let mut panneau = PreviewPanel::new(&gfx).expect("panneau");
+        panneau.set_thumb_width(360.0);
+        let reduite = fenetre_source([120, 700, 720, 440], SW_SHOWNOACTIVATE);
+        let nee = fenetre_source([200, 760, 720, 440], SW_SHOWMINNOACTIVE);
+        attendre(500);
+        unsafe {
+            let _ = ShowWindow(reduite, SW_SHOWMINNOACTIVE);
+        }
+        attendre(800);
+        let cibles = [(reduite, "Réduite".to_string()), (nee, "Née réduite".to_string())];
+        let ancre = [900.0, 100.0, 60.0, 60.0];
+        panneau.show(&gfx, ancre, &cibles, Placement::Below, [0.0, 0.0, 3000.0, 1600.0]).expect("show");
+
+        let photo = |panneau: &mut PreviewPanel, nom: &str, i: usize| {
+            attendre(200);
+            ecran(panneau.screen_rect.map(|v| v.round() as i32), nom);
+            let [px, py, ..] = panneau.screen_rect;
+            let [x, y, w, h] = cell_rect(i, 360.0, cell_height_for(360.0), false);
+            let cellule = [(px + x) as i32, (py + y) as i32, w as i32, (h * 0.85) as i32];
+            let part = part_magenta(&ecran(cellule, &format!("{nom}_cellule")));
+            println!("== {nom} : magenta {:.1} %, sessions {}, miniatures {}", part * 100.0, panneau.sessions.len(),
+                panneau.reductions.iter().filter(|r| r.miniature.is_some()).count());
+            part
+        };
+        // Quelques images de la boucle : `refresh` et `tick`, comme `app::run`.
+        let boucler = |panneau: &mut PreviewPanel, tours: usize| {
+            for _ in 0..tours {
+                attendre(16);
+                panneau.tick(0.05);
+                panneau.refresh(&gfx).expect("refresh");
+            }
+        };
+        boucler(&mut panneau, 20);
+        assert!(photo(&mut panneau, "p1_reduite", 0) > 0.3);
+
+        panneau.hover = Some(HIT_CELLS.with(|c| c.borrow()[0].0));
+        panneau.layout_and_render(&gfx, ancre).expect("rendu");
+        assert!(photo(&mut panneau, "p2_survol", 0) > 0.3);
+
+        // DWM n'a rien : l'icône et la mention.
+        panneau.hover = None;
+        panneau.reductions.iter_mut().for_each(|r| r.miniature = None);
+        panneau.layout_and_render(&gfx, ancre).expect("rendu");
+        assert!(photo(&mut panneau, "p3_mention", 0) < 0.01);
+
+        unsafe {
+            let _ = ShowWindow(reduite, SW_SHOWNOACTIVATE);
+        }
+        boucler(&mut panneau, 60);
+        assert!(photo(&mut panneau, "p4_restauree", 0) > 0.3);
+        assert_eq!(panneau.sessions.len(), 1, "retour à la capture");
+
+        unsafe {
+            let _ = ShowWindow(reduite, SW_SHOWMINNOACTIVE);
+        }
+        boucler(&mut panneau, 60);
+        assert!(photo(&mut panneau, "p5_reduite_pendant", 0) > 0.3, "dernière image gardée");
+
+        // À mi-fondu de sortie, sur une cellule tenue par DWM.
+        panneau.sessions.clear();
+        panneau.reductions.clear();
+        panneau.suivre_reductions(&gfx);
+        panneau.layout_and_render(&gfx, ancre).expect("rendu");
+        photo(&mut panneau, "p6_avant_fondu", 0);
+        panneau.hide();
+        panneau.fade = 0.5;
+        panneau.tick(0.0);
+        photo(&mut panneau, "p7_mi_fondu", 0);
+        panneau.tick(10.0);
+        assert!(!panneau.visible && panneau.reductions.is_empty(), "miniatures rendues à DWM");
+        unsafe {
+            let _ = DestroyWindow(reduite);
+            let _ = DestroyWindow(nee);
+        }
     }
 }

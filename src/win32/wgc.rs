@@ -81,8 +81,11 @@ pub struct CaptureSession {
 
 impl CaptureSession {
     /// Ouvre une session sur `hwnd`. `None` si la fenêtre refuse la capture —
-    /// cas normal et non signalé d'une fenêtre réduite, protégée, ou en cours
-    /// de fermeture, qu'on traite en n'affichant pas de vignette.
+    /// cas normal et non signalé d'une fenêtre protégée ou en cours de
+    /// fermeture, qu'on traite en n'affichant pas de vignette.
+    ///
+    /// ⛔ Une fenêtre RÉDUITE, elle, rend `Some` — mais aucune image n'arrive
+    /// jamais (mesuré) : voir `win32::apercu_reduit`.
     pub fn start(device: &ID3D11Device, hwnd: HWND) -> Option<Self> {
         // Une seule fois pour toute la vie du processus : sur une édition de
         // Windows sans le pack média, `IsSupported` est faux et AUCUNE session

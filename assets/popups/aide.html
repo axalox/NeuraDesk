@@ -342,6 +342,19 @@
       <li><b>Glisser une capture</b> — tirez l'aperçu de la capture vers un courriel ou une conversation : il y arrive comme un fichier PNG.</li>
       <li><b>Demande en attente</b> — elle apparaît aussi dans la barre ; un clic l'affiche.</li>
     <li><b>Désinstaller</b> — clic droit sur un programme du Dash ▸ Désinstaller. Après confirmation, son propre désinstalleur s'ouvre ; s'il n'est pas identifié à coup sûr, on vous propose la liste de Windows.</li>
+    <li><b>Fermer une fenêtre depuis son aperçu</b> — survolez la vignette et cliquez sur sa croix ; le programme peut vous proposer d'enregistrer.</li>
+    <li><b>Volume à la molette</b> — sur l'icône du son, ou dans son panneau (sur le curseur d'une application pour elle seule). Le panneau montre aussi la lecture en cours et un vumètre.</li>
+    <li><b>Qui a chargé le processeur ?</b> — Moniteur système : clic sur la courbe du processeur. Les noms des programmes sont gardés 7 jours sur le disque de ce PC ; la minute en cours n'y est pas encore.</li>
+    <li><b>Viser une capture</b> — pendant la sélection d'une zone : molette pour élargir ou resserrer le cadre, <kbd>Ctrl</kbd>+clic pour la fenêtre, <kbd>Maj</kbd>+clic pour l'écran.</li>
+    <li><b>Capturer une longue page</b> — Capture d'écran ▸ Défilante : tracez la zone, faites défiler vous-même, puis « Terminer ». Allez doucement.</li>
+    <li><b>Lire un QR code à l'écran</b> — capturez-le, puis « Lire le QR code ». Rien ne s'ouvre seul.</li>
+    <li><b>PDF et partage</b> — « Exporter en PDF… » et « Partager… » après une capture ; « Créer un PDF des images » et « Partager… » au clic droit dans un panneau de dossier (partage : fichiers seulement).</li>
+    <li><b>Image épinglée qui laisse passer les clics</b> — clic droit sur l'image ; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Maj</kbd>+<kbd>E</kbd> (ou le raccourci de repli affiché dans le menu) rend les clics.</li>
+    <li><b>Doublons</b> — clic droit dans un panneau de dossier ▸ Chercher les doublons. Les copies vont à la corbeille seulement, et un exemplaire reste toujours.</li>
+    <li><b>Qui utilise ce fichier ?</b> — clic droit sur le fichier dans un panneau de dossier. Utile quand Windows refuse de le déplacer ou de le supprimer.</li>
+    <li><b>GIF d'un enregistrement</b> — à la fin d'une vidéo, « Convertir en GIF » : dernier enregistrement seulement, sans le son, 60 secondes au plus.</li>
+    <li><b>Presse-papiers chiffré</b> — son historique sur le disque n'est lisible que par votre session Windows de ce PC.</li>
+    <li><b>Mises à jour signées</b> — clic droit sur le logo ▸ Rechercher les mises à jour. NeuraDesk refuse d'installer une version dont la signature ne se vérifie pas.</li>
   </ul>
 
     <h2>Les Réglages</h2>
@@ -579,6 +592,7 @@ Win+D</pre></li>
     <h2 id="taches">Gestionnaire de tâches</h2>
     <p>La liste de tous les processus de la machine, avec le processeur (en % de la machine entière), la mémoire de travail et le nombre de fils. Cliquez sur un en-tête pour trier, tapez dans le champ pour filtrer par nom ou par numéro. Elle n'est relevée que tant que le panneau est ouvert.</p>
     <div class="note">« Terminer » (ou la touche Suppr) demande toujours une confirmation. Les processus critiques de Windows et ceux de NeuraDesk sont refusés. Les processus que Windows protège s'affichent sans chiffres ; terminer un programme fait perdre ses données non enregistrées.</div>
+    <p>Le <b>clic droit</b> sur un processus propose aussi de terminer toute son arborescence (avec confirmation), de le suspendre ou de le reprendre, de changer sa priorité et de voir ses ports. Un programme suspendu le reste même si NeuraDesk se ferme. En tête du panneau, à côté de « Processus » : la vue <b>Ports</b>, en lecture seule. La vue <b>Démarrage</b> active ou désactive les programmes lancés à l'ouverture de session sans rien supprimer ; les lignes marquées « administrateur » ne sont pas modifiables sans ces droits, et les tâches planifiées, services, applications du Store, clés « RunOnce » et stratégies de groupe n'y sont pas listés.</p>
 
     <h2 id="equations">Équations</h2>
     <p>Un éditeur d'équations. Écrivez directement dans le champ (« / » fait une fraction, « ^ » un exposant, « _ » un indice), choisissez un modèle dans la palette, ou tapez le code LaTeX dessous. L'aperçu montre exactement l'image qui sera enregistrée ou copiée ; l'encre, le fond et la taille se règlent. La dernière équation est retenue. Pour la corriger, cliquez dans le champ ou dans le code LaTeX ; « Défaire » (Ctrl+Z) et « Refaire » (Ctrl+Y) reviennent sur vos modifications. L'image se copie en PNG (partout) ou en SVG (vectoriel : Office, logiciels de dessin), ou s'enregistre dans l'un de ces deux formats. L'onglet « Courbe » trace l'équation quand c'est une fonction de x (« y = … », « f(x) = … » ou l'expression seule ; deux membres en x donnent deux courbes), angles en radians : glissez pour déplacer, molette pour zoomer. Les courbes implicites (cercle…) ne sont pas prises en charge. Le fond du graphique se choisit en douze nuances, du blanc au noir (ou « Auto » : celui du thème), ici comme dans l'onglet Courbes de la calculatrice. Les champs x min, x max, y min et y max fixent le repère jusqu'à « Recentrer », et « Capture de zone » ouvre la sélection à l'écran, graphique compris ; le panneau se referme ensuite (sauf épinglé). « Carré » met la zone de dessin au format carré.</p>

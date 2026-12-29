@@ -479,6 +479,9 @@ pub mod wallpaper_color;
 pub mod material_you;
 pub mod wgc;
 pub mod window;
+mod apercu_reduit;
+#[cfg(test)]
+mod apercu_reduit_sonde;
 pub mod window_previews;
 pub mod windows_update;
 // **LA MISE À JOUR DEPUIS LA DERNIÈRE RELEASE GITHUB** — vérification, archive,

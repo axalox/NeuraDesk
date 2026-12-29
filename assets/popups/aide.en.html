@@ -340,6 +340,19 @@
       <li><b>Drag a screenshot</b> — drag the capture preview into an e-mail or a chat: it arrives as a PNG file.</li>
       <li><b>Pending request</b> — it also shows in the bar; click it to bring it up.</li>
     <li><b>Uninstall</b> — right-click a program in the Dash ▸ Uninstall. After confirmation its own uninstaller opens; if it cannot be identified for certain, you are offered the Windows list.</li>
+    <li><b>Close a window from its preview</b> — hover the thumbnail and click its cross; the program may offer to save.</li>
+    <li><b>Volume with the wheel</b> — on the sound icon, or in its panel (on an app’s slider for that app alone). The panel also shows what is playing and a level meter.</li>
+    <li><b>What loaded the CPU?</b> — System monitor: click the CPU curve. Program names are kept 7 days on this PC’s disk; the current minute is not there yet.</li>
+    <li><b>Aim a capture</b> — while selecting an area: wheel to widen or narrow the frame, <kbd>Ctrl</kbd>+click for the window, <kbd>Shift</kbd>+click for the screen.</li>
+    <li><b>Capture a long page</b> — Screenshot ▸ Scrolling: draw the area, scroll yourself, then “Terminer” (finish). Go slowly.</li>
+    <li><b>Read a QR code on screen</b> — capture it, then “Read QR code”. Nothing opens by itself.</li>
+    <li><b>PDF and sharing</b> — “Export to PDF…” and “Share…” after a capture; “Create a PDF from images” and “Share…” on right-click in a folder panel (sharing: files only).</li>
+    <li><b>Pinned picture that lets clicks through</b> — right-click the picture; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> (or the fallback shortcut shown in the menu) gives clicks back.</li>
+    <li><b>Duplicates</b> — right-click in a folder panel ▸ Find duplicates. Copies go to the Recycle Bin only, and one copy always stays.</li>
+    <li><b>What is using this file?</b> — right-click the file in a folder panel. Useful when Windows refuses to move or delete it.</li>
+    <li><b>GIF from a recording</b> — when a video ends, “Convert to GIF”: last recording only, without sound, 60 seconds at most.</li>
+    <li><b>Encrypted clipboard</b> — its history on disk can only be read by your Windows session on this PC.</li>
+    <li><b>Signed updates</b> — right-click the logo ▸ Check for updates. NeuraDesk refuses to install a version whose signature does not check out.</li>
   </ul>
 
     <h2>Settings</h2>
@@ -572,6 +585,7 @@ Win+D</pre></li>
     <h2 id="taches">Task manager</h2>
     <p>The list of every process on the machine, with CPU (as a % of the whole machine), working-set memory and thread count. Click a header to sort, type in the box to filter by name or number. It is only sampled while the panel is open.</p>
     <div class="note">“End” (or the Del key) always asks for confirmation. Critical Windows processes and NeuraDesk's own are refused. Processes that Windows protects are shown without figures; ending a program loses its unsaved data.</div>
+    <p><b>Right-click</b> a process to also end its whole tree (with confirmation), suspend or resume it, change its priority and show its ports. A suspended program stays suspended even if NeuraDesk closes. Buttons at the top of the panel switch views; the <b>Ports</b> view is read-only. The <b>Startup</b> view enables or disables the programs started at sign-in without deleting anything; rows marked “administrator” cannot be changed without those rights, and scheduled tasks, services, Store apps, “RunOnce” keys and group policy entries are not listed.</p>
 
     <h2 id="equations">Equations</h2>
     <p>An equation editor. Type straight into the field (“/” makes a fraction, “^” a superscript, “_” a subscript), pick a template from the palette, or type LaTeX below. The preview is exactly the image that will be saved or copied; ink, background and size are adjustable. The last equation is remembered. To correct it, click in the field or in the LaTeX code; “Undo” (Ctrl+Z) and “Redo” (Ctrl+Y) step back and forth through your changes. The picture can be copied as PNG (anywhere) or SVG (vector: Office, drawing programs), or saved in either format. The “Graph” tab plots the equation when it is a function of x (“y = …”, “f(x) = …” or the bare expression; two sides in x give two curves), angles in radians: drag to move, wheel to zoom. Implicit curves (a circle…) are not supported. The graph background can be set to one of twelve shades from white to black (or “Auto”, the theme's), here as in the calculator's Graphs tab. The x min, x max, y min and y max fields set the axes until “Recenter”, and “Area capture” opens the screen selection with the graph in it; the panel then closes (unless pinned). “Square” gives the drawing area a square shape.</p>
