@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  win32::cef_etagere — la fenêtre « Étagère de fichiers ».
+  ⚠️ L'état vient de Rust (`window.setState`) ; la page n'envoie que des numéros, jamais de chemin.
+  ⚠️ AUCUN `background` sur <html>/<body> : le fond est le bureau flouté que Rust dessine sous la page.
+  ⛔ Un test Rust lit ce fichier : chaque verbe de `go` est écrit en toutes lettres.
+  ⛔ Pas de miniature : en fabriquer une ouvrirait le fichier, et téléchargerait ceux de OneDrive.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+  :root {
+    --fg: var(--popup-fg-rgb, 255, 255, 255);
+    --ac: var(--popup-accent-rgb, 255, 255, 255);
+    --carte: rgba(0, 0, 0, 0.22);
+    --ctrl: rgba(var(--fg), 0.30);
+    --ctrl-survol: rgba(var(--fg), 0.42);
+    --ctrl-lisere: inset 0 0 0 1px rgba(var(--fg), 0.22);
+  }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--nd-police);
+    font-size: 13px;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    user-select: none;
+  }
+  button { all: unset; box-sizing: border-box; cursor: pointer; border-radius: var(--nd-rayon-petit);
+    background: var(--ctrl); box-shadow: var(--ctrl-lisere); padding: 5px 10px; }
+  button:hover { background: var(--ctrl-survol); }
+  button:focus-visible { outline: 2px solid rgb(var(--ac)); }
+  button:disabled { opacity: .4; cursor: default; }
+  button[aria-pressed="true"] { background: rgba(var(--ac), 0.55); }
+  .carre { flex: 0 0 auto; padding: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+  .carre .ico { width: 18px; height: 18px; }
+  #barre { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; }
+  #titre { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #admin, #message { padding: 0 12px 6px 12px; font-size: 12px; }
+  #admin { font-weight: 600; }
+  #admin[hidden], #message:empty { display: none; }
+  #corps { flex: 1; min-height: 0; overflow: auto; margin: 0 8px; padding: 4px; border-radius: var(--nd-rayon-grand);
+    border: 2px dashed transparent; }
+  body.survol #corps { border-color: rgb(var(--ac)); background: rgba(var(--ac), 0.18); }
+  #vide { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; opacity: .75; padding: 0 16px; }
+  #vide[hidden] { display: none; }
+  .element { display: flex; align-items: center; gap: 8px; background: var(--carte); border-radius: var(--nd-rayon-petit);
+    padding: 5px 6px 5px 8px; margin: 0 0 5px 0; cursor: grab; }
+  .element:hover { background: rgba(var(--fg), 0.16); }
+  .element > .ico { flex: 0 0 auto; width: 20px; height: 20px; }
+  .textes { flex: 1; min-width: 0; }
+  .nom { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .etat { font-size: 11px; opacity: .95; }
+  .absent { cursor: default; }
+  .absent .nom { opacity: .85; text-decoration: line-through; }
+  #pied { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px 12px; }
+  #pied .espace { flex: 1; }
+  #tout { cursor: grab; }
+  #tout:disabled { cursor: default; }
+</style>
+</head>
+<body>
+  <div id="barre">
+    <span id="titre">Étagère de fichiers</span>
+    <button id="epingle" class="carre" title="Rester au premier plan"><span class="ico ico-push-pin"></span></button>
+    <button id="fermer" class="carre" title="Fermer"><span class="ico ico-x"></span></button>
+  </div>
+  <div id="admin" hidden>NeuraDesk est lancé en administrateur : Windows bloque les dépôts depuis l'Explorateur. Relancez-le normalement.</div>
+  <div id="message" role="status"></div>
+  <div id="corps">
+    <div id="vide">Déposez ici des fichiers ou des dossiers, puis glissez-les où vous voulez. Ils restent à leur place : l'étagère ne retient que leur emplacement.</div>
+    <div id="liste"></div>
+  </div>
+  <div id="pied">
+    <button id="tout" title="Glissez ce bouton vers un dossier ou une application">Tout glisser</button>
+    <span class="espace"></span>
+    <button id="vider" title="Vide la liste, sans toucher aux fichiers">Vider</button>
+  </div>
+<script>
+  function go(...segments) {
+    location.href = "neuradesk://etagere/" + segments.map(encodeURIComponent).join("/");
+  }
+  const par = (id) => document.getElementById(id);
+  const SEUIL_PX = 8;
+  const ETATS = {
+    "en-ligne": "En ligne seulement (OneDrive)",
+    "disparu": "Introuvable : déplacé, renommé ou supprimé",
+    "injoignable": "Emplacement injoignable",
+  };
+  let affichee = "";
+
+  function el(tag, classe, texte) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texte !== undefined) e.textContent = texte;
+    return e;
+  }
+
+  // Un appui puis quelques pixels de mouvement : le glisser part, et Windows prend la suite.
+  function rendreGlissable(cible, partir) {
+    let depart = null;
+    cible.addEventListener("mousedown", (e) => {
+      depart = e.button === 0 && !(e.target.closest("button") && e.target.closest("button") !== cible) ? [e.clientX, e.clientY] : null;
+    });
+    cible.addEventListener("mousemove", (e) => {
+      if (!depart || !(e.buttons & 1) || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) < SEUIL_PX) return;
+      depart = null;
+      partir();
+    });
+  }
+
+  function bouton(glyphe, titre, geste) {
+    const b = el("button", "carre");
+    b.title = titre;
+    b.setAttribute("aria-label", titre);
+    b.appendChild(el("span", "ico " + glyphe));
+    b.onclick = geste;
+    return b;
+  }
+
+  function ligne(e) {
+    const absent = e.etat === "disparu" || e.etat === "injoignable";
+    const l = el("div", "element" + (absent ? " absent" : ""));
+    const textes = el("div", "textes");
+    const nom = el("div", "nom", e.nom);
+    nom.title = e.chemin;
+    nom.setAttribute("data-no-i18n", "");
+    textes.appendChild(nom);
+    if (ETATS[e.etat]) textes.appendChild(el("div", "etat", ETATS[e.etat]));
+    l.append(el("span", "ico " + (e.dossier ? "ico-folder" : "ico-file")), textes);
+    if (!absent) {
+      l.appendChild(bouton("ico-folder-open", "Afficher dans l'Explorateur", () => go("montrer", e.id)));
+      rendreGlissable(l, () => go("glisser", e.id));
+    }
+    l.appendChild(bouton("ico-x", "Retirer de l'étagère (le fichier reste à sa place)", () => go("retirer", e.id)));
+    return l;
+  }
+
+  window.setState = function (etat) {
+    par("admin").hidden = !etat.administrateur;
+    par("message").textContent = etat.message;
+    par("epingle").setAttribute("aria-pressed", String(etat.epingle));
+    document.body.classList.toggle("survol", etat.survol);
+    par("vide").hidden = etat.elements.length > 0;
+    par("tout").disabled = par("vider").disabled = !etat.elements.length;
+    // Reconstruire la liste sous un appui en cours couperait le glisser : seulement si elle a changé.
+    const cle = JSON.stringify(etat.elements);
+    if (cle === affichee) return;
+    affichee = cle;
+    par("liste").replaceChildren(...etat.elements.map(ligne));
+  };
+
+  par("barre").addEventListener("mousedown", (e) => { if (!e.target.closest("button")) go("deplacer"); });
+  par("epingle").onclick = () => go("epingler");
+  par("fermer").onclick = () => go("fermer");
+  par("vider").onclick = () => go("vider");
+  rendreGlissable(par("tout"), () => go("glisser-tout"));
+  go("ready");
+</script>
+</body>
+</html>

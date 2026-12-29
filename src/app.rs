@@ -538,6 +538,9 @@ pub(crate) struct Features {
     /// **L'APPLET « ÉQUATIONS »** (voir `win32::cef_equations`) — éditeur d'équations, enregistrement en image. Un PANNEAU,
     /// posé dans Intégrés après le Gestionnaire de tâches (voir `EQUATIONS_INTEGRES`), index EN FIN DE CHAÎNE.
     pub equations: bool,
+    /// **L'APPLET « ÉTAGÈRE DE FICHIERS »** (voir `win32::cef_etagere`) — une FENÊTRE, et la seule icône qui accepte un
+    /// dépôt. Posée dans Intégrés après les Équations (voir `ETAGERE_INTEGRES`), index EN FIN DE CHAÎNE.
+    pub etagere: bool,
 }
 
 impl Features {
@@ -628,6 +631,7 @@ impl Features {
         rss: config::load_feature_enabled("rss"),
         taches: config::load_feature_enabled("taches"),
         equations: config::load_feature_enabled("equations"),
+        etagere: config::load_feature_enabled("etagere"),
         }
     }
 }
@@ -753,6 +757,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "rss" => &mut features.rss,
         "taches" => &mut features.taches,
         "equations" => &mut features.equations,
+        "etagere" => &mut features.etagere,
         _ => return false,
     };
     *field = enabled;
@@ -839,6 +844,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "rss" => features.rss,
         "taches" => features.taches,
         "equations" => features.equations,
+        "etagere" => features.etagere,
         _ => return None,
     })
 }
@@ -977,6 +983,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     let rss_icon_index = ascii_icon_index + 1;
     let taches_icon_index = rss_icon_index + 1;
     let equations_icon_index = taches_icon_index + 1;
+    let etagere_icon_index = equations_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -1046,6 +1053,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (rss_icon_index, "rss"),
         (taches_icon_index, "taches"),
         (equations_icon_index, "equations"),
+        (etagere_icon_index, "etagere"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1143,6 +1151,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, rss_icon_index, features.rss);
     set_icon_feature_enabled(dock, taches_icon_index, features.taches);
     set_icon_feature_enabled(dock, equations_icon_index, features.equations);
+    set_icon_feature_enabled(dock, etagere_icon_index, features.etagere);
     if features.recherche {
         // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
         crate::win32::raccourci_recherche::demarrer();
@@ -1187,7 +1196,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss", "taches", "equations"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss", "taches", "equations", "etagere"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2524,6 +2533,7 @@ fn tooltip_label_for_icon(
     rss_icon_index: usize,
     taches_icon_index: usize,
     equations_icon_index: usize,
+    etagere_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2532,7 +2542,7 @@ fn tooltip_label_for_icon(
         SETTINGS_ICON_INDEX => "Réglages".to_string(),
         i if i == power_icon_index => "Alimentation".to_string(),
         i if i == topbar_terminal_icon_index => "Terminal".to_string(),
-        i if i == sound_icon_index => "Son — volume et périphériques (clic gauche), paramètres de son de Windows (clic droit)".to_string(),
+        i if i == sound_icon_index => "Son — volume (molette), périphériques (clic gauche), paramètres de son de Windows (clic droit)".to_string(),
         i if i == network_icon_index => "Réseau — WiFi et Bluetooth (clic gauche), paramètres réseau de Windows (clic droit)".to_string(),
         i if i == voicemeeter_icon_index => "Voicemeeter".to_string(),
         i if i == notes_icon_index => "Notes".to_string(),
@@ -2560,6 +2570,7 @@ fn tooltip_label_for_icon(
         i if i == ascii_icon_index => "ASCII art".to_string(),
         i if i == taches_icon_index => "Gestionnaire de tâches".to_string(),
         i if i == equations_icon_index => "Équations".to_string(),
+        i if i == etagere_icon_index => "Étagère de fichiers".to_string(),
         i if i == rss_icon_index => match crate::win32::cef_rss::non_lus() {
             0 => "Flux RSS".to_string(),
             n => format!("Flux RSS ({n} non lus)"),
@@ -2699,6 +2710,7 @@ fn zone_row_for_icon(
     rss_icon_index: usize,
     taches_icon_index: usize,
     equations_icon_index: usize,
+    etagere_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2764,6 +2776,7 @@ fn zone_row_for_icon(
         rss_icon_index,
         taches_icon_index,
         equations_icon_index,
+        etagere_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2796,6 +2809,7 @@ fn zone_row_for_icon(
         i if i == rss_icon_index => Some("rss"),
         i if i == taches_icon_index => Some("taches"),
         i if i == equations_icon_index => Some("equations"),
+        i if i == etagere_icon_index => Some("etagere"),
         i if i == couleurs_icon_index => Some("couleurs"),
         i if i == optional_features_icon_index => Some("optional_features"),
         i if i == notifications_icon_index => Some("notifications"),
@@ -3149,6 +3163,7 @@ impl Drop for GpuCacheGuard {
         // APRÈS `app::run`). Les laisser vivre jusqu'à la fin du thread faisait
         // mourir le device avant eux — même exception DXGI, constatée dès qu'un
         // panneau était ouvert au moment de quitter.
+        crate::win32::depot_fichiers::tout_retirer();
         crate::win32::cef_popup::release_all();
         crate::gfx::blur::release_gpu_resources();
         crate::gfx::duplication::release();
@@ -4087,6 +4102,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut bovo_accent = accent_du_dash("bovo");
     let mut patience_accent = accent_du_dash("patience");
     let mut dns_accent = accent_du_dash("dns");
+    let mut etagere_accent = accent_du_dash("etagere");
     let mut agenda_accent = accent_du_dash("agenda");
     let mut apropos_accent = accent_du_dash("apropos");
     let mut capture_accent = accent_du_dash("capture");
@@ -4391,6 +4407,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let rss_icon_index = ascii_icon_index + 1;
     let taches_icon_index = rss_icon_index + 1;
     let equations_icon_index = taches_icon_index + 1;
+    let etagere_icon_index = equations_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -6120,6 +6137,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::EQUATIONS_INTEGRES, true);
             }
+            if !config::load_bool_setting(config::ETAGERE_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], etagere_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == equations_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, etagere_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::ETAGERE_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6357,6 +6384,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::RSS_INTEGRES,
                 config::TACHES_INTEGRES,
                 config::EQUATIONS_INTEGRES,
+                config::ETAGERE_INTEGRES,
             ] {
                 config::save_bool_setting(drapeau, true);
             }
@@ -6441,7 +6469,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ⛔ **LA PLACE SE DONNE PAR IDENTITÉ** : `icon_order.txt` range des index, qui peuvent
     // désigner une autre icône d'une version à l'autre (mesuré sur la même VM). Une applet
     // nouvelle qui a une place voulue s'ajoute ICI, à côté de sa pose par défaut.
-    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii"), ("noyau:taches", "noyau:rss"), ("noyau:equations", "noyau:taches")];
+    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii"), ("noyau:taches", "noyau:rss"), ("noyau:equations", "noyau:taches"), ("noyau:etagere", "noyau:equations")];
     let applets_ajoutees = dock.ajouter_les_applets_absentes(&mut zones, PLACES_DES_APPLETS);
     if !applets_ajoutees.is_empty() {
         let ecrit = ecriture_permise && config::save_zones(&zones);
@@ -8435,6 +8463,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &gfx,
                 ),
                 Some("mascotte") => crate::win32::mascotte::afficher(true),
+                Some("etagere") => crate::win32::cef_etagere::toggle(&gfx),
                 Some("dns") => crate::win32::cef_dns::toggle(
                     crate::win32::cef_dns::rect_pour_ecran_primaire(),
                     &gfx,
@@ -8447,6 +8476,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
                     &gfx,
                     1.0,
+                ),
+                // Harnais : le dossier à analyser vient de `NEURADESK_DEBUG_DOUBLONS`.
+                Some("cef-doublons") => crate::win32::cef_doublons::ouvrir(
+                    std::env::var_os("NEURADESK_DEBUG_DOUBLONS").map(std::path::PathBuf::from),
+                    &gfx,
                 ),
                 Some("apropos") => crate::win32::cef_apropos::toggle(
                     crate::win32::cef_apropos::rect_pour_ecran_primaire(),
@@ -8972,6 +9006,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // barre : survoler l'espace entre deux icônes doit défiler
                     // la barre qu'on survole, pas ne rien faire.
                     let secondary_index = secondary_docks.iter().position(|m| m.window.hwnd == hwnd);
+                    // Sur l'icône du SON, la molette règle le volume au lieu de faire défiler.
+                    let survolee = match secondary_index {
+                        Some(i) => {
+                            let m = &secondary_docks[i].dock_instance;
+                            m.dock.icon_at(x, y, &m.layout, hwnd)
+                        }
+                        None => dock.icon_at(x, y, &layout, hwnd),
+                    };
+                    if survolee == Some(sound_icon_index) {
+                        crate::win32::molette_volume::regler_sortie(delta);
+                        continue;
+                    }
                     match secondary_index {
                         Some(i) => {
                             let m = &mut secondary_docks[i];
@@ -10371,6 +10417,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 // la fenêtre en couches apparaît ou disparaît.
                                 crate::win32::mascotte::basculer();
                             }
+                            _ if index == etagere_icon_index => crate::win32::cef_etagere::toggle(&gfx),
                             _ if index == dns_icon_index => {
                                 // DNS (DEMANDE, 2026-11-22) — une FENÊTRE.
                                 let rect = crate::win32::cef_dns::rect_pour_ecran_primaire();
@@ -12396,9 +12443,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 crate::win32::cef_bovo::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_patience::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_dns::recaler_si_il_ne_tient_plus();
+                crate::win32::cef_etagere::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_agenda::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_apropos::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_capture::recaler_si_il_ne_tient_plus();
+                crate::win32::cef_doublons::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_visionneuse::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_couleurs::recaler_si_il_ne_tient_plus();
                 window.resync_to_primary_monitor();
@@ -12806,6 +12855,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let bovo_tint_rgba = teinte_du_panneau(&bovo_accent);
             let patience_tint_rgba = teinte_du_panneau(&patience_accent);
             let dns_tint_rgba = teinte_du_panneau(&dns_accent);
+            let etagere_tint_rgba = teinte_du_panneau(&etagere_accent);
             let agenda_tint_rgba = teinte_du_panneau(&agenda_accent);
             let apropos_tint_rgba = teinte_du_panneau(&apropos_accent);
             let capture_tint_rgba = teinte_du_panneau(&capture_accent);
@@ -12919,6 +12969,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     rss_icon_index,
                     taches_icon_index,
                     equations_icon_index,
+                    etagere_icon_index,
                     &pinned_apps,
                 )
             };
@@ -12968,6 +13019,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 bovo_accent: &mut bovo_accent,
                 patience_accent: &mut patience_accent,
                 dns_accent: &mut dns_accent,
+                etagere_accent: &mut etagere_accent,
                 agenda_accent: &mut agenda_accent,
                 apropos_accent: &mut apropos_accent,
                 capture_accent: &mut capture_accent,
@@ -13472,6 +13524,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // de la moitié droite doit épingler LE DOSSIER DE LA MOITIÉ DROITE.
             // Les collages finis sur leur fil (voir `coller_dans_la_moitie`) :
             // les deux moitiés se relisent — un déplacement vide aussi la source.
+            // La feuille « Partager » de Windows : elle s'ouvre ici, sur le fil d'interface (voir `win32::partage`).
+            // Le panneau d'origine ne se retire qu'APRÈS une ouverture réussie : un échec doit s'y lire.
+            for (origine, resultat) in crate::win32::partage::releve() {
+                use crate::win32::partage::Origine;
+                match (origine, resultat) {
+                    (Origine::Dossier(_), Ok(())) => crate::win32::cef_sous_dock::hide_if_visible(),
+                    (Origine::Dossier(cote), Err(raison)) => crate::win32::cef_sous_dock::signaler(cote, raison),
+                    (Origine::Capture, Ok(())) => crate::win32::cef_capture::hide_if_visible(),
+                    (Origine::Capture, Err(raison)) => crate::win32::cef_capture::partage_refuse(&raison),
+                    (Origine::Scanner, Ok(())) => {}
+                    (Origine::Scanner, Err(raison)) => crate::win32::cef_scanner::partage_refuse(raison),
+                }
+            }
+            for (cote, message) in crate::win32::cef_sous_dock::usages_trouves() {
+                crate::win32::cef_sous_dock::signaler(cote, message);
+            }
             for (cote, message) in crate::win32::cef_sous_dock::collages_termines() {
                 for autre in crate::win32::sous_dock::Cote::TOUTES {
                     if autre != cote {
@@ -13680,6 +13748,31 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         Err(raison) => crate::win32::cef_sous_dock::signaler(cote, raison),
                     }
                 }
+                Some(crate::win32::cef_sous_dock::Demande::QuiUtilise(cote, chemin)) => {
+                    dire_qui_utilise(cote, chemin);
+                }
+                Some(crate::win32::cef_sous_dock::Demande::Partager(cote, chemins)) => {
+                    let origine = crate::win32::partage::Origine::Dossier(cote);
+                    if let Err(raison) = crate::win32::partage::demander(origine, chemins) {
+                        crate::win32::cef_sous_dock::signaler(cote, raison);
+                    }
+                }
+                Some(crate::win32::cef_sous_dock::Demande::Pdf(cote, chemins)) => {
+                    // Le PDF se pose dans le dossier montré ; sans sélection, ses images.
+                    if let Some(dossier) = crate::win32::cef_sous_dock::dossier_affiche(cote) {
+                        let chemins = if chemins.is_empty() { vec![dossier.clone()] } else { chemins };
+                        let fini = move |message| crate::win32::cef_sous_dock::collage_termine(cote, message);
+                        let lance = crate::win32::pdf_images::lancer_pdf_dans(chemins, dossier, fini);
+                        let message = if lance { "Création du PDF…" } else { "Un PDF est déjà en cours" };
+                        crate::win32::cef_sous_dock::signaler(cote, message);
+                    }
+                }
+                Some(crate::win32::cef_sous_dock::Demande::Doublons(cote, dossier)) => {
+                    // Le panneau (topmost) s'efface : la fenêtre des doublons est une fenêtre ordinaire.
+                    let dossier = dossier.or_else(|| crate::win32::cef_sous_dock::dossier_affiche(cote));
+                    crate::win32::cef_sous_dock::hide_if_visible();
+                    crate::win32::cef_doublons::ouvrir(dossier, &gfx);
+                }
                 Some(crate::win32::cef_sous_dock::Demande::CopierFichier(cote, chemins)) => {
                     basculer_le_presse_papiers_de_fichiers(cote, &chemins, false);
                 }
@@ -13741,6 +13834,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     1.0,
                     &format!("Terminer « {nom} » (PID {pid}) ? Les données non enregistrées de ce programme seront perdues."),
                     crate::win32::cef_confirm::Confirmed::TerminerProcessus { pid, creation, nom },
+                );
+            }
+            if let Some((question, cibles)) = crate::win32::cef_taches::prendre_demande_arbre() {
+                crate::win32::cef_confirm::ask(
+                    dash_rect(window.screen_origin().unwrap_or((0, 0)), &layout),
+                    &gfx,
+                    1.0,
+                    &question,
+                    crate::win32::cef_confirm::Confirmed::TerminerArborescence { cibles },
                 );
             }
 
@@ -13844,7 +13946,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 // verrou vivait dans son propre fichier — c'est exactement le
                                 // motif « frère oublié » que le fichier unique supprime : deux
                                 // écrivains pour une même zone ne peuvent plus diverger.
-                                persist_lateral_sizes(None, &dock, &mut secondary_screen_overrides);
+                                // Différé : ce curseur émet une action PAR PAS.
+                                config::differer_zones();
                             }
                         }
                     }
@@ -13891,6 +13994,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     crate::win32::cef_confirm::Confirmed::TerminerProcessus { pid, creation, nom } => {
                         match crate::win32::gestionnaire_taches::terminer(pid, creation) {
                             Ok(()) => crate::win32::cef_taches::signaler(&format!("« {nom} » a été terminé."), false),
+                            Err(raison) => crate::win32::cef_taches::signaler(&raison, true),
+                        }
+                    }
+                    crate::win32::cef_confirm::Confirmed::TerminerArborescence { cibles } => {
+                        match crate::win32::actions_processus::terminer_arbre(&cibles) {
+                            Ok(n) => crate::win32::cef_taches::signaler(&format!("{n} processus terminés."), false),
                             Err(raison) => crate::win32::cef_taches::signaler(&raison, true),
                         }
                     }
@@ -14356,6 +14465,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::win32::cef_dns::dispatch_actions();
             crate::win32::cef_dns::refresh_if_visible();
             crate::win32::cef_dns::render_if_visible(dns_tint_rgba, dns_accent.effective_palette(), dark_mode);
+            crate::win32::depot_fichiers::inscrire(window.hwnd, crate::win32::depot_fichiers::Zone::Icone);
+            crate::win32::cef_etagere::recevoir(&gfx);
+            crate::win32::cef_etagere::dispatch_actions();
+            crate::win32::cef_etagere::refresh_if_visible();
+            crate::win32::cef_etagere::render_if_visible(etagere_tint_rgba, etagere_accent.effective_palette(), dark_mode);
             // ⭐ Un clic sur le toast d'un rappel d'agenda (voir `win32::ouvrir_agenda`) : on l'ouvre, et les
             // rappels sont vus — la cloche s'éteint comme si on l'avait cliquée.
             if crate::win32::cef_agenda::demande_d_ouverture() {
@@ -14436,6 +14550,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::win32::cef_capture::avancer();
             crate::win32::cef_capture::refresh_if_visible();
             crate::win32::cef_capture::render_if_visible(capture_tint_rgba, capture_accent.effective_palette(), dark_mode);
+            // La fenêtre des doublons (voir `win32::cef_doublons`) : mêmes couleurs.
+            crate::win32::cef_doublons::dispatch_actions();
+            crate::win32::cef_doublons::refresh_if_visible();
+            crate::win32::cef_doublons::render_if_visible(capture_tint_rgba, capture_accent.effective_palette(), dark_mode);
             // ⚠️ **`meteo::avancer` TOURNE MÊME PANNEAU FERMÉ** : c'est lui qui
             // draine ce que le fil d'interrogation a rapporté. Le sauter quand la
             // fenêtre est cachée perdrait la réponse arrivée entre-temps — et le
@@ -14845,6 +14963,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // popup CEF dont les actions n'ont aucun accès à cette variable — il
         // lève donc `RELOAD_REQUESTED` (voir `request_reload`). Relire le drapeau
         // ICI fait qu'il n'existe qu'UN seul chemin de rechargement.
+        // Les curseurs n'écrivent pas à chaque pas (voir `regroupement`).
+        config::ecrire_les_zones_differees(&dock, false);
+        crate::win32::batterie_reglages::ecrire_si_du(false);
+
         if should_close || reload_was_requested() {
             break 'main;
         }
@@ -15254,8 +15376,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // Clic droit sur une vignette : le menu des bureaux, au pointeur.
         if let Some(cible) = crate::win32::window_previews::take_right_clicked_window() {
             if crate::win32::cef_fenetre_bureau::disponible() {
-                preview_panel.hide();
-                previews_open_for = None;
+                // Le panneau RESTE affiché sous son menu.
                 previews_hide_at = None;
                 if let Some((anchor, room)) = pointeur_et_zone_de_travail() {
                     let echelle = content_scale_pour(window.hwnd, None, &secondary_screen_scales, None);
@@ -15300,7 +15421,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if preview_panel.is_visible() {
             let on_icon = previews_wanted.is_some() && previews_wanted == previews_open_for;
             let on_panel = cursor_screen_pos().is_some_and(|(x, y)| preview_panel.contains_screen_point(x, y));
-            if on_icon || on_panel {
+            if on_icon || on_panel || crate::win32::cef_fenetre_bureau::occupe() {
                 previews_hide_at = None;
                 preview_panel.refresh(&gfx)?;
             } else {
@@ -15311,7 +15432,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     previews_hide_at = None;
                 }
             }
-        } else if !crate::win32::cef_fenetre_bureau::occupe() {
+        } else if !crate::win32::cef_fenetre_bureau::occupe() && crate::win32::cef_popup::menus_visibles().is_empty() {
+            // Un aperçu passant devant tout, il masquerait le menu ouvert sur l'icône.
             // (Tant que le menu des bureaux est là, les aperçus ne reviennent pas dessus.)
             // 3) Ouvrir : **DÈS le survol, sans aucun délai** — DEMANDE
             //    EXPLICITE : « je voudrais que le panneau commence à apparaître
@@ -15387,7 +15509,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             Some(Side::Right) => window_previews::Placement::LeftOf,
                         };
                         let screen = [rect[0] + origin_x as f32, rect[1] + origin_y as f32, rect[2], rect[3]];
-                        preview_panel.show(&gfx, screen, &targets, placement)?;
+                        let (ox, oy) = (origin_x as f32, origin_y as f32);
+                        // ⛔ Jamais sur une barre : l'espace ENTRE elles.
+                        let libre = [
+                            ox + layout.left_width,
+                            oy + layout.haut_colonnes,
+                            ox + layout.total_width - layout.right_width,
+                            oy + layout.total_height - layout.bottom_thickness,
+                        ];
+                        preview_panel.show(&gfx, screen, &targets, placement, libre)?;
                         previews_open_for = Some(PreviewsFor::Icon(index));
                     }
                 }
@@ -15480,9 +15610,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             desktop,
                             desktop_windows.get(desktop).map(|w| w.as_slice()).unwrap_or(&[]),
                             [dot[0].round() as i32, dot[1].round() as i32, dot[2].round() as i32, dot[3].round() as i32],
-                            // ⛔ Jamais sur une barre latérale : l'espace ENTRE
-                            // elles (voir `preview_box_entre`).
-                            [origin_x + disposition.left_width.round() as i32, origin_x + (disposition.total_width - disposition.right_width).round() as i32],
+                            // ⛔ Jamais sur une barre : l'espace ENTRE elles (voir
+                            // `preview_box_entre`).
+                            [
+                                origin_x + disposition.left_width.round() as i32,
+                                origin_y + disposition.haut_colonnes.round() as i32,
+                                origin_x + (disposition.total_width - disposition.right_width).round() as i32,
+                                origin_y + (disposition.total_height - disposition.bottom_thickness).round() as i32,
+                            ],
                         )?;
                         desktop_preview_open_for = Some(desktop);
                         desktop_preview_hide_at = None;
@@ -15666,6 +15801,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         if dock.is_plus_dossier(index) {
                             return Some("Ajouter un dossier à la barre du bas".to_string());
                         }
+                        // SON : juste après un réglage à la molette, la valeur obtenue.
+                        if index == sound_icon_index {
+                            if let Some(volume) = crate::win32::molette_volume::infobulle() {
+                                return Some(volume);
+                            }
+                        }
                         // BATTERIE (2026-12-03) : l'infobulle est le DERNIER RELEVÉ, un appareil
                         // par ligne — pas le libellé fixe du panneau des zones.
                         if index == batterie_icon_index {
@@ -15735,6 +15876,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             rss_icon_index,
                             taches_icon_index,
                             equations_icon_index,
+                            etagere_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -17709,6 +17851,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let rss_instance = dock.external_glyph_instance(rss_icon_index, &layout, effective_topbar_text_color);
             let taches_instance = dock.external_glyph_instance(taches_icon_index, &layout, effective_topbar_text_color);
             let equations_instance = dock.external_glyph_instance(equations_icon_index, &layout, effective_topbar_text_color);
+            let etagere_instance = dock.external_glyph_instance(etagere_icon_index, &layout, effective_topbar_text_color);
+            // Où la barre accepte un dépôt : la partie VISIBLE de sa case (voir `win32::depot_fichiers`).
+            crate::win32::depot_fichiers::publier_case(etagere_instance.as_ref().and_then(|_| {
+                let (ox, oy) = hwnd_screen_origin(window.hwnd);
+                let [x, y, l, h] = dock.case_visible(etagere_icon_index, &layout)?;
+                Some([ox + x as i32, oy + y as i32, l.ceil() as i32, h.ceil() as i32])
+            }));
             let couleurs_instance = dock.external_glyph_instance(couleurs_icon_index, &layout, effective_topbar_text_color);
             let optional_features_instance = dock.external_glyph_instance(optional_features_icon_index, &layout, effective_topbar_text_color);
             let notifications_instance = dock.external_glyph_instance(notifications_icon_index, &layout, effective_topbar_text_color);
@@ -18635,6 +18784,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if let Some(instance) = &equations_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, equations_icon_index, &icones.equations, instance, clipped_for(equations_icon_index));
             }
+            if let Some(instance) = &etagere_instance {
+                push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, etagere_icon_index, &icones.etagere, instance, clipped_for(etagere_icon_index));
+            }
             if let Some(instance) = &settings_render_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, SETTINGS_ICON_INDEX, &icones.settings, instance, clipped_for(SETTINGS_ICON_INDEX));
             }
@@ -19368,10 +19520,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // Le dock est DÉJÀ en tête de la bande topmost. Le refaire n'a de sens
             // que si :
             // - l'élément agrandi vient d'apparaître ou a CHANGÉ (`dernier_…`) ;
-            // - une de nos fenêtres qui SE REPOSE elle-même chaque frame est
-            //   visible — c'était la raison du rappel par frame : l'aperçu des
-            //   fenêtres (`PreviewPanel`) et l'aperçu des bureaux virtuels se
-            //   replacent sans nous demander ;
             // - ou par précaution toutes les `REMONTEE_PERIODIQUE`, même
             //   cadence que `ombre_barre::synchroniser`.
             //
@@ -19380,8 +19528,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             // `cef_popup::raise_above_tooltips`, `sous_le_dock`) ; il suffit de
             // replacer les deux fenêtres ci-dessus QUAND on remonte vraiment.
             let a_remonter = dernier_overflow_remonte != last_applied_overflow
-                || preview_panel.is_visible()
-                || desktop_preview.is_visible()
                 || Instant::now() >= prochaine_remontee;
             if magnifie && a_remonter {
                 dernier_overflow_remonte = last_applied_overflow;
@@ -19423,6 +19569,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 // barres et un menu resterait sous elles, alors que la demande
                 // inverse ne valait que pendant la magnification.
                 crate::win32::ombre_barre::remonter();
+            }
+            // ⛔ LES APERÇUS PASSENT DEVANT TOUT, magnification ou non — donc
+            // EN DERNIER, après tout ce qui vient de remonter.
+            if desktop_preview.is_visible() {
+                desktop_preview.reassert_on_top();
+            }
+            // Sauf sur son propre menu du clic droit, qui le recouvre.
+            if !crate::win32::cef_fenetre_bureau::occupe() {
+                preview_panel.reassert_on_top();
             }
 
             // L'ICÔNE « AFFICHER LE BUREAU » EST POUSSÉE ICI, EN DERNIER — et non
@@ -19722,6 +19877,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     rss: icones.rss.clone(),
                     taches: icones.taches.clone(),
                     equations: icones.equations.clone(),
+                    etagere: icones.etagere.clone(),
                 };
                 render_secondary_docks(
                     &gfx.device,
@@ -19839,9 +19995,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("bovo") => Some(crate::win32::cef_bovo::debug_dump_backbuffer),
                 Some("patience") => Some(crate::win32::cef_patience::debug_dump_backbuffer),
                 Some("dns") => Some(crate::win32::cef_dns::debug_dump_backbuffer),
+                Some("etagere") => Some(crate::win32::cef_etagere::debug_dump_backbuffer),
                 Some("agenda") => Some(crate::win32::cef_agenda::debug_dump_backbuffer),
                 Some("apropos") => Some(crate::win32::cef_apropos::debug_dump_backbuffer),
                 Some("capture") => Some(crate::win32::cef_capture::debug_dump_backbuffer),
+                Some("cef-doublons") => Some(crate::win32::cef_doublons::debug_dump_backbuffer),
                 Some("lueurs") => Some(crate::win32::cef_lueurs::debug_dump_backbuffer),
                 Some("textures") => Some(crate::win32::cef_textures::debug_dump_backbuffer),
                 Some("moniteur") => Some(crate::win32::cef_moniteur::debug_dump_backbuffer),
@@ -19979,6 +20137,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         debug_frame += 1;
     }
+
+    // Ce qu'un curseur attendait encore d'écrire — AVANT qu'un import confirmé ne s'applique
+    // (voir `main`).
+    config::ecrire_les_zones_differees(&dock, true);
+    crate::win32::batterie_reglages::ecrire_si_du(true);
 
     // Referme les shells du panneau Terminal plutôt que de les laisser
     // tourner sans fenêtre (voir `win32::pty::fermer_tout`).
@@ -20310,6 +20473,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     // Une BASCULE : pas de page, pas de fond au survol.
     ("mascotte", None),
     ("dns", Some("dns.html")),
+    ("etagere", Some("etagere.html")),
     ("agenda", Some("agenda.html")),
     ("batterie", None),
     ("lecture_voix", None),
@@ -22358,6 +22522,23 @@ fn coller_dans_la_moitie(cote: crate::win32::sous_dock::Cote, dossier: Option<st
         unsafe { windows::Win32::System::Com::CoUninitialize() };
         crate::win32::cef_sous_dock::collage_termine(cote, message);
     });
+}
+
+/// **QUI UTILISE CE FICHIER ?** — sur un fil à part : le Restart Manager interroge les processus. La réponse revient
+/// par `cef_sous_dock::usages_trouves`.
+fn dire_qui_utilise(cote: crate::win32::sous_dock::Cote, chemin: std::path::PathBuf) {
+    let nom = chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| chemin.display().to_string());
+    crate::win32::cef_sous_dock::signaler(cote, format!("Recherche des programmes qui utilisent « {nom} »…"));
+    let lance = std::thread::Builder::new().name("qui-utilise".into()).spawn(move || {
+        let message = match crate::win32::qui_utilise::chercher(&chemin) {
+            Ok(utilisateurs) => crate::win32::qui_utilise::phrase(&nom, &utilisateurs),
+            Err(raison) => raison,
+        };
+        crate::win32::cef_sous_dock::usage_trouve(cote, message);
+    });
+    if let Err(erreur) = lance {
+        crate::win32::cef_sous_dock::signaler(cote, format!("La recherche n'a pas pu démarrer : {erreur}"));
+    }
 }
 
 /// **COPIER OU COUPER UN FICHIER** dans le presse-papiers de fichiers, et DIRE ce
@@ -25176,7 +25357,7 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // et le lecteur de livres est EN DERNIER (voir `lecteur_icon_index`, après `ftp_icon_index`). C'est ce
     // qui fait que les rangs ci-dessous ne bougent PAS : une applet insérée au
     // milieu aurait décalé tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -25686,6 +25867,7 @@ mod top_slot_tests {
             rss: false,
             taches: false,
             equations: false,
+            etagere: false,
         }
     }
 

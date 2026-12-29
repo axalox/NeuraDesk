@@ -66,6 +66,9 @@ pub enum Confirmed {
     /// TEL QU'AFFICHÉ : Windows réutilise les numéros, et la réponse arrive des secondes plus tard —
     /// `terminer` refuse si le numéro désigne maintenant un autre processus.
     TerminerProcessus { pid: u32, creation: u64, nom: String },
+    /// Terminer une arborescence (voir `win32::actions_processus`) : les `(pid, création)` MONTRÉS
+    /// dans la question, parents d'abord — rien d'autre.
+    TerminerArborescence { cibles: Vec<(u32, u64)> },
     /// Garder la nouvelle taille de barre (voir `win32::garde_taille`).
     GarderTaille,
 }

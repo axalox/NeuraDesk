@@ -35,8 +35,12 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use crate::gfx::device::GfxDevice;
 use crate::win32::audio;
 use crate::win32::cef_app::percent_decode;
+use crate::win32::molette_volume;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::media;
+use crate::win32::media_details;
 use crate::win32::menu;
+use crate::win32::vumetre;
 
 thread_local! {
     static SLOT: PopupSlot = const { PopupSlot::new() };
@@ -50,7 +54,14 @@ thread_local! {
     /// les sessions WASAPI + lire les noms d'exécutables à cette cadence
     /// serait du gaspillage pur.
     static APPS: RefCell<Option<(Instant, Vec<audio::AudioApp>)>> = RefCell::new(None);
+    /// Ce que la page a déjà du morceau : `(clé, numéro de pochette)`.
+    static MEDIA: RefCell<(Option<String>, Option<u32>)> = const { RefCell::new((None, None)) };
+    /// Le dernier envoi du vumètre : `(instant, niveau)`.
+    static VU: Cell<Option<(Instant, u8)>> = const { Cell::new(None) };
 }
+
+/// Le vumètre part vers la page au plus à ce rythme.
+const VU_PERIODE: Duration = Duration::from_millis(33);
 
 /// Intervalle de relecture du mélangeur par application (voir `APPS`).
 const APPS_TTL: Duration = Duration::from_millis(500);
@@ -98,7 +109,74 @@ pub fn preload(gfx: &GfxDevice) {
 pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     CONTENT_SCALE.with(|c| c.set(content_scale));
     cef_popup::toggle(&SLOT, &SPEC, rect, gfx);
+    tout_redire();
     push_state();
+    pousser_media();
+}
+
+/// La page a tout oublié (ou on ne sait pas ce qu'elle a) : tout repartira.
+fn tout_redire() {
+    MEDIA.with(|m| *m.borrow_mut() = (None, None));
+    VU.with(|v| v.set(None));
+}
+
+/// Le morceau, sa progression et sa pochette — envoyés quand ils CHANGENT ; entre deux envois, la
+/// page fait avancer la barre seule.
+fn pousser_media() {
+    let morceau = media::dernier();
+    let (numero, image) = morceau.as_ref().map_or((0, None), |m| (m.pochette_no, m.pochette.clone()));
+    let cle = morceau.as_ref().map_or(String::new(), |m| {
+        format!("{}\n{}\n{}\n{}\n{:?}", m.title, m.artist, m.album, m.is_playing, m.chronologie)
+    });
+    let (dire, imager) = MEDIA.with(|deja| {
+        let mut deja = deja.borrow_mut();
+        let dire = deja.0.as_deref() != Some(cle.as_str());
+        let imager = deja.1 != Some(numero);
+        *deja = (Some(cle), Some(numero));
+        (dire, imager)
+    });
+    if dire {
+        let charge = media_json(morceau.as_ref(), maintenant_ft());
+        cef_popup::execute_js(&SLOT, &format!("window.media && window.media({charge})"));
+    }
+    if imager {
+        cef_popup::execute_js(&SLOT, &format!("window.pochette && window.pochette({})", json!(image.as_deref())));
+    }
+}
+
+fn maintenant_ft() -> i64 {
+    const DE_1601_A_1970: i64 = 116_444_736_000_000_000;
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_nanos() / 100) as i64 + DE_1601_A_1970)
+        .unwrap_or(0)
+}
+
+/// `null` sans morceau.
+fn media_json(morceau: Option<&media::NowPlaying>, maintenant: i64) -> serde_json::Value {
+    let Some(m) = morceau else { return serde_json::Value::Null };
+    let temps = m.chronologie.and_then(|c| media_details::position_estimee(c, maintenant, m.is_playing));
+    json!({
+        "titre": m.title,
+        "artiste": m.artist,
+        "album": m.album,
+        "lecture": m.is_playing,
+        "vitesse": m.chronologie.map_or(1.0, |c| c.vitesse),
+        "positionMs": temps.map(|t| t.0),
+        "dureeMs": temps.map(|t| t.1),
+    })
+}
+
+fn pousser_vumetre() {
+    let ancien = VU.with(Cell::get);
+    if ancien.is_some_and(|(quand, _)| quand.elapsed() < VU_PERIODE) {
+        return;
+    }
+    let niveau = vumetre::crete().map_or(0, vumetre::niveau);
+    VU.with(|v| v.set(Some((Instant::now(), niveau))));
+    if ancien.map(|(_, n)| n) != Some(niveau) {
+        cef_popup::execute_js(&SLOT, &format!("window.vumetre && window.vumetre({niveau})"));
+    }
 }
 
 /// Pousse l'état audio ACTUEL (voir `win32::audio`) dans la page via
@@ -162,6 +240,11 @@ fn pousser(forcer: bool) {
 pub fn poll() {
     if cef_popup::is_visible(&SLOT) {
         push_state();
+        pousser_media();
+        pousser_vumetre();
+    } else {
+        // ⛔ Rien n'est mesuré panneau fermé.
+        vumetre::oublier();
     }
 }
 
@@ -209,6 +292,7 @@ pub fn dispatch_actions() {
             None => (rest, None),
         };
         match (verb, arg) {
+            ("ready", _) => tout_redire(),
             ("toggle-output-mute", _) => audio::toggle_output_mute(),
             ("toggle-input-mute", _) => audio::toggle_input_mute(),
             ("set-output-volume", Some(percent)) => match percent_decode(percent).parse::<u8>() {
@@ -217,6 +301,19 @@ pub fn dispatch_actions() {
             },
             ("set-output-device", Some(id)) => audio::set_default_output(&percent_decode(id)),
             ("set-input-device", Some(id)) => audio::set_default_input(&percent_decode(id)),
+            // La molette dans le panneau : le delta brut (120 par cran), cumulé côté Rust.
+            ("molette-sortie", Some(delta)) => match delta.parse::<f32>() {
+                Ok(delta) => molette_volume::regler_sortie(delta),
+                Err(_) => eprintln!("[neuradesk][cef] delta de molette invalide : {delta:?}"),
+            },
+            ("molette-app", Some(reste)) => match reste.split_once('/').map(|(p, d)| (p.parse::<u32>(), d.parse::<f32>())) {
+                Some((Ok(pid), Ok(delta))) => {
+                    if let Some(app) = apps_actuelles(false).into_iter().find(|a| a.pid == pid) {
+                        molette_volume::regler_application(pid, app.volume, delta);
+                    }
+                }
+                _ => eprintln!("[neuradesk][cef] molette d'application invalide : {reste:?}"),
+            },
             // `set-app-volume/<pid>/<pourcentage>` — DEUX numéros, découpés
             // avant tout décodage (même règle que ci-dessus, voir
             // `percent_decode`). Les deux sont des chiffres : rien à décoder.
@@ -233,7 +330,9 @@ pub fn dispatch_actions() {
             },
             _ => eprintln!("[neuradesk][cef] action son inconnue : {action:?}"),
         }
-        if verb != "set-app-volume" {
+        // `molette-sortie` ne touche pas aux applications ; `molette-app` doit les relire, le cran suivant
+        // partant du volume en cache.
+        if verb != "set-app-volume" && verb != "molette-sortie" {
             forcer = true;
         }
     }
@@ -298,6 +397,27 @@ mod tests {
                 reste[1..].split(guillemet).next().map(str::to_string)
             })
             .collect()
+    }
+
+    #[test]
+    fn le_morceau_part_avec_sa_position_estimee() {
+        use crate::win32::media_details::Chronologie;
+        let m = media::NowPlaying {
+            title: "T\"".into(),
+            artist: "A".into(),
+            is_playing: true,
+            album: String::new(),
+            chronologie: Some(Chronologie { debut: 0, fin: 100_000_000, position: 10_000_000, maj: 1000, vitesse: 1.0 }),
+            pochette_no: 0,
+            pochette: None,
+        };
+        let v = media_json(Some(&m), 1000 + 20_000_000);
+        assert_eq!((v["positionMs"].as_i64(), v["dureeMs"].as_i64()), (Some(3000), Some(10_000)));
+        assert_eq!(v["titre"], "T\"");
+        assert!(media_json(None, 0).is_null());
+        for fonction in ["window.media", "window.pochette", "window.vumetre"] {
+            assert!(PAGE.contains(fonction), "{fonction} absente de sound.html");
+        }
     }
 
     /// ⛔ **LE SEUL TEST QUI GARDE CETTE PAGE.** Un verbe ajouté d'un côté

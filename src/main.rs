@@ -25,6 +25,7 @@ mod config_initiale;
 mod diag;
 mod blocage;
 mod plantages;
+mod regroupement;
 mod rythme_images;
 mod dock_instance;
 mod ecrans_identites;
@@ -172,6 +173,9 @@ fn main() {
     // `cef_args`/`cef_app` DOIVENT rester en vie jusqu'à `cef_shutdown()`
     // (CEF garde une référence interne) — voir `win32::cef_app::init`.
     win32::cef_app::init(&cef_args, &mut cef_app);
+    // L'historique du presse-papiers en clair est chiffré (voir `presse_papiers_disque`) :
+    // après `cef_app::init`, donc jamais par une seconde instance, et avant `app::run`.
+    config::chiffrer_l_historique_du_presse_papiers();
     // APRÈS CEF, qui peut installer le sien (voir `plantages`, PLANTAGE NATIF).
     plantages::installer_le_filtre_natif();
     // Un blocage de plus de 90 s relance l'application (voir `blocage`, doc de module).
@@ -218,7 +222,9 @@ fn main() {
         // nom) : relancer, APRÈS `cef_shutdown()` ci-dessus comme « Recharger »,
         // sinon le verrou du cache CEF fait échouer la nouvelle instance.
         if plantages::est_une_perte_du_gpu(err.as_ref()) {
-            if plantages::relance_autorisee() {
+            if plantages::releve_interdite_par_l_essai() {
+                plantages::noter("périphérique graphique perdu : version à l'essai, l'assistant décide");
+            } else if plantages::relance_autorisee() {
                 plantages::noter("périphérique graphique perdu : relance de l'application");
                 app::spawn_replacement_process();
             } else {

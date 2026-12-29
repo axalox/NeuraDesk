@@ -256,6 +256,16 @@ fn liste_en_json(liste: &EtatListe) -> serde_json::Value {
     }
 }
 
+/// La carte « GIF » : seulement pour un enregistrement VIDÉO terminé.
+fn gif_en_json(etat: &Etat) -> serde_json::Value {
+    match etat {
+        Etat::Fini { fichier } if crate::win32::sous_dock::est_une_video(fichier) => {
+            crate::win32::export_gif_tache::etat_json(fichier)
+        }
+        _ => serde_json::Value::Null,
+    }
+}
+
 /// L'état de la page. ⚠️ Les listes proposées (cadences, tailles) viennent
 /// d'ICI : une seconde copie dans la page divergerait.
 fn etat_json() -> String {
@@ -290,6 +300,7 @@ fn etat_json() -> String {
         "ecrans": ecrans,
         "liste": liste_en_json(&enregistreur::liste()),
         "etat": etat_en_json(&enregistreur::etat()),
+        "gif": gif_en_json(&enregistreur::etat()),
         "garderInterface": garde_l_interface(),
         "tailles": enregistreur::TAILLES_VIGNETTE,
         "cadences": enregistreur::CADENCES,
@@ -414,6 +425,29 @@ pub fn dispatch_actions() {
                 enregistreur::montrer(&cible);
             }
             "lire" => lire_le_fichier_enregistre(),
+            // Le fichier vient de l'enregistreur, jamais de la page.
+            "gif" => {
+                if let Etat::Fini { fichier } = enregistreur::etat() {
+                    if crate::win32::sous_dock::est_une_video(&fichier) {
+                        crate::win32::export_gif_tache::lancer(&fichier);
+                    }
+                }
+            }
+            "gif-regler" => {
+                let cle = morceaux.next().unwrap_or("");
+                let valeur = morceaux.next().unwrap_or("");
+                if !crate::win32::export_gif_tache::regler(cle, valeur) {
+                    crate::diag!("[enregistrer] reglage GIF refuse : {cle}={valeur:?}");
+                }
+            }
+            "gif-annuler" => crate::win32::export_gif_tache::annuler(),
+            "gif-montrer" => {
+                if let Etat::Fini { fichier } = enregistreur::etat() {
+                    if let Some(gif) = crate::win32::export_gif_tache::produit(&fichier) {
+                        enregistreur::montrer(&gif);
+                    }
+                }
+            }
             "actualiser" => {
                 releve();
                 enregistreur::demander_la_liste(true);
@@ -513,8 +547,20 @@ mod tests {
         FILME_L_INTERFACE.with(|f| f.set(false));
     }
 
-    const VERBES: [&str; 11] =
-        ["deplacer", "fermer", "epingler", "regler", "demarrer", "arreter", "zone", "dossier", "ouvrir", "lire", "actualiser"];
+    const VERBES: [&str; 15] = [
+        "deplacer", "fermer", "epingler", "regler", "demarrer", "arreter", "zone", "dossier", "ouvrir", "lire", "actualiser",
+        "gif", "gif-regler", "gif-annuler", "gif-montrer",
+    ];
+
+    /// Le GIF n'est proposé qu'après une VIDÉO : ni au repos, ni pour un son seul.
+    #[test]
+    fn le_gif_ne_se_propose_que_pour_une_video_terminee() {
+        assert_eq!(gif_en_json(&Etat::Repos), serde_json::Value::Null);
+        assert_eq!(gif_en_json(&Etat::Fini { fichier: "a.m4a".into() }), serde_json::Value::Null);
+        let carte = gif_en_json(&Etat::Fini { fichier: "a.mp4".into() });
+        assert_eq!(carte["phase"], serde_json::json!("repos"));
+        assert_eq!(carte["largeurs"], serde_json::json!(crate::win32::export_gif::LARGEURS));
+    }
 
     /// Les verbes que la page passe à `go("…")` — le premier segment.
     fn verbes_de_la_page() -> Vec<String> {

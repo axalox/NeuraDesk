@@ -34,6 +34,16 @@ const PART_MIN_CONCORDANTE: f32 = 0.7;
 const RECOUVREMENT_MIN: f32 = 0.2;
 /// Un en-tête ou un pied fixe ne dépasse pas ce tiers de la hauteur.
 const BANDE_MAX: f32 = 1.0 / 3.0;
+/// Une plage de colonnes qui change sur moins que cette part des lignes est tenue pour FIXE (menu latéral, marge) : elle
+/// ne vote pas pour le décalage.
+const PART_PLAGE_FIXE: f32 = 0.05;
+/// En dessous de ce nombre de plages mouvantes, on ne sait rien dire : toutes les plages votent.
+const PLAGES_VOTANTES_MIN: usize = 3;
+/// Deux décalages distants de plus que cela sont des réponses DIFFÉRENTES, et non le même raccord à la tolérance près.
+const ECART_AMBIGU: i64 = 8;
+/// Un second décalage éloigné dont la part de lignes concordantes approche à ce point celle du meilleur rend le raccord
+/// ambigu (page à motif répété : liste, tableau).
+const MARGE_AMBIGUE: f32 = 0.05;
 
 /// Ce qu'une photo a changé à l'image en construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,14 +141,60 @@ fn proche(a: &Signature, b: &Signature) -> bool {
 /// faisait échouer le raccord. Le décalage retenu reste celui qui explique le plus de lignes.
 const PLAGES_MIN_CONCORDANTES: usize = 8;
 
-fn proche_souple(a: &Signature, b: &Signature) -> bool {
-    a.iter().zip(b).filter(|(x, y)| x.abs_diff(**y) <= TOLERANCE).count() >= PLAGES_MIN_CONCORDANTES
+fn proche_souple(a: &Signature, b: &Signature, votantes: &[usize]) -> bool {
+    let concordantes = votantes.iter().filter(|&&k| a[k].abs_diff(b[k]) <= TOLERANCE).count();
+    // La même proportion que `PLAGES_MIN_CONCORDANTES` sur `PLAGES`, arrondie vers le haut.
+    concordantes >= (votantes.len() * PLAGES_MIN_CONCORDANTES).div_ceil(PLAGES)
 }
 
-/// Vrai si la ligne porte assez de relief pour servir de repère (un fond uni, une marge blanche : non).
+/// Vrai si la ligne porte assez de relief pour servir de repère (un fond uni, une marge blanche : non), sur les plages données.
+fn utile_sur(sig: &Signature, plages: &[usize]) -> bool {
+    let (min, max) = plages.iter().fold((255u8, 0u8), |(mn, mx), &k| (mn.min(sig[k]), mx.max(sig[k])));
+    max.saturating_sub(min) >= RELIEF_MIN
+}
+
 fn utile(sig: &Signature) -> bool {
-    let (min, max) = sig.iter().fold((255u8, 0u8), |(mn, mx), &v| (mn.min(v), mx.max(v)));
-    max - min >= RELIEF_MIN
+    utile_sur(sig, &TOUTES_LES_PLAGES)
+}
+
+const TOUTES_LES_PLAGES: [usize; PLAGES] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+/// Les plages de colonnes qui CHANGENT d'une photo à l'autre : elles seules disent de combien la page a défilé. Un menu
+/// latéral fixe concorde avec lui-même au décalage nul et contredit tous les autres.
+fn plages_votantes(anciennes: &[Signature], nouvelles: &[Signature]) -> Vec<usize> {
+    let seuil = ((nouvelles.len() as f32 * PART_PLAGE_FIXE).ceil() as usize).max(1);
+    let mouvantes: Vec<usize> = (0..PLAGES)
+        .filter(|&k| anciennes.iter().zip(nouvelles).filter(|(a, b)| a[k].abs_diff(b[k]) > TOLERANCE).count() >= seuil)
+        .collect();
+    if mouvantes.len() < PLAGES_VOTANTES_MIN {
+        TOUTES_LES_PLAGES.to_vec()
+    } else {
+        mouvantes
+    }
+}
+
+/// Un décalage essayé qui passe le seuil : `dy`, lignes concordantes, lignes comparées.
+#[derive(Clone, Copy)]
+struct Candidat {
+    dy: i64,
+    concordantes: usize,
+    comparees: usize,
+}
+
+impl Candidat {
+    fn part(&self) -> f32 {
+        self.concordantes as f32 / self.comparees.max(1) as f32
+    }
+}
+
+/// Un autre décalage, ÉLOIGNÉ du meilleur et presque aussi bon. Il doit comparer au moins un tiers des lignes du
+/// meilleur : un tout petit recouvrement concorde facilement par hasard.
+fn rival(meilleur: Candidat, candidats: &[Candidat]) -> Option<Candidat> {
+    candidats.iter().copied().find(|c| {
+        (c.dy - meilleur.dy).abs() > ECART_AMBIGU
+            && c.comparees * 3 >= meilleur.comparees
+            && c.part() >= meilleur.part() - MARGE_AMBIGUE
+    })
 }
 
 impl Assembleur {
@@ -289,18 +345,23 @@ impl Assembleur {
     }
 
     /// Le décalage `dy` tel que `nouvelle[y] == ancienne[y + dy]`, s'il y en a un de sûr. `0` : la page n'a pas bougé.
+    ///
+    /// `None` aussi quand DEUX décalages éloignés expliquent presque aussi bien la photo (voir [`rival`]) : mieux vaut
+    /// l'ignorer, la capture continue, que recoller au mauvais endroit.
     fn chercher_decalage(&mut self, nouvelles: &[Signature], haut: usize, bas: usize) -> Option<i64> {
         let h = self.hauteur;
-        let utiles: Vec<bool> = nouvelles.iter().map(utile).collect();
+        let votantes = plages_votantes(&self.empreintes, nouvelles);
+        let utiles: Vec<bool> = nouvelles.iter().map(|s| utile_sur(s, &votantes)).collect();
         let recouvrement_min = ((h as f32) * RECOUVREMENT_MIN) as i64;
         let limite = h as i64 - recouvrement_min;
-        let mut meilleur: Option<(usize, i64)> = None;
-        let mut meilleur_echec: Option<(f32, i64, usize, usize)> = None;
+        let mut meilleur: Option<Candidat> = None;
+        let mut candidats: Vec<Candidat> = Vec::new();
+        let mut meilleur_echec: Option<Candidat> = None;
         // Ne pas bouger concourt aussi : sinon une page animée se raccorde à ±1 ligne (MESURÉ, 2026-12-23).
         let (mut immobiles, mut total_immobile) = (0usize, 0usize);
         for y in (haut..h - bas).filter(|&y| utiles[y]) {
             total_immobile += 1;
-            immobiles += usize::from(proche_souple(&nouvelles[y], &self.empreintes[y]));
+            immobiles += usize::from(proche_souple(&nouvelles[y], &self.empreintes[y], &votantes));
         }
         let part_immobile = if total_immobile >= MIN_LIGNES_UTILES { immobiles as f32 / total_immobile as f32 } else { 0.0 };
         for dy in -limite..=limite {
@@ -315,40 +376,46 @@ impl Assembleur {
                     continue;
                 }
                 total += 1;
-                if proche_souple(&nouvelles[y], &self.empreintes[a as usize]) {
+                if proche_souple(&nouvelles[y], &self.empreintes[a as usize], &votantes) {
                     concordent += 1;
                 }
             }
-            if total >= MIN_LIGNES_UTILES {
-                let part = concordent as f32 / total as f32;
-                if meilleur_echec.is_none_or(|(p, ..)| part > p) {
-                    meilleur_echec = Some((part, dy, concordent, total));
-                }
-            }
-            if total < MIN_LIGNES_UTILES || (concordent as f32) < PART_MIN_CONCORDANTE * total as f32 {
+            if total < MIN_LIGNES_UTILES {
                 continue;
             }
+            let essai = Candidat { dy, concordantes: concordent, comparees: total };
+            if meilleur_echec.is_none_or(|m| essai.part() > m.part()) {
+                meilleur_echec = Some(essai);
+            }
+            if (concordent as f32) < PART_MIN_CONCORDANTE * total as f32 {
+                continue;
+            }
+            candidats.push(essai);
             // Le plus de lignes expliquées ; à égalité, le plus proche du décalage précédent (un motif répété
             // se raccorde alors dans le sens et à la vitesse du geste).
             let mieux = match meilleur {
                 None => true,
-                Some((m, d)) => concordent > m || (concordent == m && (dy - self.dernier_dy).abs() < (d - self.dernier_dy).abs()),
+                Some(m) => {
+                    concordent > m.concordantes
+                        || (concordent == m.concordantes && (dy - self.dernier_dy).abs() < (m.dy - self.dernier_dy).abs())
+                }
             };
             if mieux {
-                meilleur = Some((concordent, dy));
+                meilleur = Some(essai);
             }
         }
-        self.dernier_echec = if meilleur.is_none() { meilleur_echec.map(|(_, dy, c, t)| (dy, c, t)) } else { None };
+        let resume = |c: Candidat| (c.dy, c.concordantes, c.comparees);
+        self.dernier_echec = if meilleur.is_none() { meilleur_echec.map(resume) } else { None };
         // À la proportion et non au nombre : un grand `dy` compare moins de lignes.
-        let (concordent, dy) = meilleur?;
-        let part_du_meilleur = concordent as f32 / self.comparables(&utiles, dy, haut, bas) as f32;
-        Some(if part_immobile >= part_du_meilleur { 0 } else { dy })
-    }
-
-    /// Combien de lignes le vote compare pour le décalage `dy`.
-    fn comparables(&self, utiles: &[bool], dy: i64, haut: usize, bas: usize) -> usize {
-        let fin = (self.hauteur - bas) as i64;
-        (haut..self.hauteur - bas).filter(|&y| utiles[y] && (haut as i64..fin).contains(&(y as i64 + dy))).count()
+        let meilleur = meilleur?;
+        if part_immobile >= meilleur.part() {
+            return Some(0);
+        }
+        if rival(meilleur, &candidats).is_some() {
+            self.dernier_echec = Some(resume(meilleur));
+            return None;
+        }
+        Some(meilleur.dy)
     }
 
     /// L'image finie : `(pixels, hauteur)`, le pied fixe posé à la fin. `None` si aucune photo n'a été donnée.
@@ -599,6 +666,64 @@ mod tests {
         assert_eq!(a.ajouter(&photo(30)), Etape::Decale(30));
         assert_eq!(a.ajouter(&photo(80)), Etape::Decale(50));
         assert_eq!(a.ajouter(&photo(130)), Etape::Decale(50));
+    }
+
+    #[test]
+    fn un_menu_lateral_fixe_et_immobile_ne_vote_pas() {
+        // Les 22 premières colonnes sur 48 (la moitié des plages) portent un menu qui ne change JAMAIS.
+        const W: usize = 48;
+        let p = page(600 * W / L);
+        let menu = page(900 * W / L)[700 * W * 4..800 * W * 4].to_vec();
+        let photo = |debut: usize| {
+            let mut v = p[debut * W * 4..(debut + 100) * W * 4].to_vec();
+            for y in 0..100 {
+                v[y * W * 4..(y * W + 22) * 4].copy_from_slice(&menu[y * W * 4..(y * W + 22) * 4]);
+            }
+            v
+        };
+        let mut a = Assembleur::nouveau(W, 100, 10_000);
+        a.ajouter(&photo(0));
+        assert_eq!(a.ajouter(&photo(30)), Etape::Decale(30));
+        assert_eq!(a.ajouter(&photo(75)), Etape::Decale(45));
+    }
+
+    /// Une page dont les lignes se répètent toutes les `periode` lignes (liste, tableau).
+    fn page_repetee(hauteur: usize, periode: usize) -> Vec<u8> {
+        let motif = page(periode);
+        (0..hauteur).flat_map(|y| lignes(&motif, y % periode, y % periode + 1)).collect()
+    }
+
+    #[test]
+    fn un_motif_repete_est_ambigu_et_la_photo_est_ignoree() {
+        let p = page_repetee(400, 20);
+        let mut a = Assembleur::nouveau(L, 100, 10_000);
+        a.ajouter(&fenetre(&p, 0, 100));
+        assert_eq!(a.ajouter(&fenetre(&p, 30, 100)), Etape::Perdu, "dy = -10, 10, 30, 50 se valent");
+        assert!(a.raison_du_dernier_echec().starts_with("meilleur dy="));
+        assert_eq!(a.lignes_actuelles(), 100);
+        // La référence reste celle d'avant : revenir dessus n'ajoute rien.
+        assert_eq!(a.ajouter(&fenetre(&p, 0, 100)), Etape::Identique);
+    }
+
+    #[test]
+    fn des_voisins_ou_un_recouvrement_minuscule_ne_sont_pas_des_rivaux() {
+        let c = |dy, concordantes, comparees| Candidat { dy, concordantes, comparees };
+        let meilleur = c(30, 70, 70);
+        assert!(rival(meilleur, &[meilleur, c(31, 69, 69), c(38, 62, 62)]).is_none(), "à moins de 8 lignes");
+        assert!(rival(meilleur, &[c(75, 20, 20)]).is_none(), "moins d'un tiers des lignes");
+        assert!(rival(meilleur, &[c(60, 30, 40)]).is_none(), "nettement moins bon");
+        assert!(rival(meilleur, &[c(60, 39, 40)]).is_some());
+    }
+
+    #[test]
+    fn seules_les_plages_qui_changent_votent() {
+        let avant = vec![[10u8; PLAGES]; 100];
+        let mut apres = avant.clone();
+        for ligne in apres.iter_mut() {
+            ligne[4..].fill(200);
+        }
+        assert_eq!(plages_votantes(&avant, &apres), vec![4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(plages_votantes(&avant, &avant), TOUTES_LES_PLAGES.to_vec(), "rien ne bouge : tout vote");
     }
 
     #[test]

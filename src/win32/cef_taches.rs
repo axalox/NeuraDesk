@@ -9,7 +9,12 @@
 //! - `close` ;
 //! - `terminer/<pid>` — **ne termine RIEN** : demande une CONFIRMATION (voir [`prendre_demande`],
 //!   que `app::run` relève, puis `cef_confirm::Confirmed::TerminerProcessus`). La page n'envoie que
-//!   le `pid` ; le nom et l'heure de création sont ceux du DERNIER RELEVÉ, côté Rust.
+//!   le `pid` ; le nom et l'heure de création sont ceux du DERNIER RELEVÉ, côté Rust ;
+//! - `arbre/<pid>` — de même pour l'arborescence (`Confirmed::TerminerArborescence`) ;
+//! - `suspendre/<pid>/<création>`, `reprendre/<pid>/<création>`, `priorite/<pid>/<création>/<niveau>`
+//!   — sans confirmation (réversibles) : la création affichée voyage EN CHAÎNE (elle dépasse 2^53) ;
+//! - `vue/<processus|ports|demarrage>` ;
+//! - `demarrage/<identifiant>/<activer|desactiver>` — voir `win32::cef_taches_demarrage`.
 //!
 //! ⛔ **LA LISTE N'EST RELEVÉE QUE PANNEAU OUVERT** : `refresh_if_visible` renouvelle la demande à
 //! chaque frame, et le fil de `gestionnaire_taches` s'arrête quand elle expire.
@@ -23,6 +28,9 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
+use crate::win32::actions_processus;
+use crate::win32::cef_taches_demarrage as vue_demarrage;
+use crate::win32::connexions::Connexion;
 use crate::win32::gestionnaire_taches::{self, Processus};
 
 thread_local! {
@@ -34,6 +42,8 @@ thread_local! {
     static VU: Cell<u32> = const { Cell::new(0) };
     /// La demande de terminaison en attente de CONFIRMATION : `(pid, heure de création, nom)`.
     static DEMANDE: RefCell<Option<(u32, u64, String)>> = const { RefCell::new(None) };
+    /// De même pour une arborescence : `(question, cibles (pid, création))`.
+    static DEMANDE_ARBRE: RefCell<Option<(String, Vec<(u32, u64)>)>> = const { RefCell::new(None) };
 }
 
 const SPEC: PopupSpec = PopupSpec {
@@ -86,8 +96,10 @@ pub fn toggle(rect: [i32; 4], gfx: &GfxDevice, content_scale: f32) {
     PAYLOAD.with(|c| *c.borrow_mut() = None);
     VU.with(|v| v.set(0));
     DEMANDE.with(|d| *d.borrow_mut() = None);
+    DEMANDE_ARBRE.with(|d| *d.borrow_mut() = None);
     // Le panneau ne montre JAMAIS l'ancien relevé : le fil en fait un neuf dans la seconde.
     gestionnaire_taches::oublier();
+    vue_demarrage::rouvrir();
     cef_popup::toggle_with(&SLOT, &SPEC, rect, gfx, masquer_les_voisins);
     push_state();
 }
@@ -99,17 +111,51 @@ pub fn refresh_if_visible() {
     }
     gestionnaire_taches::demander();
     push_state();
+    if let Some(liste) = vue_demarrage::prendre_liste() {
+        cef_popup::execute_js(&SLOT, &format!("window.taches && window.taches.demarrage({liste})"));
+    }
     if let Some((numero, liste)) = gestionnaire_taches::depuis(VU.with(Cell::get)) {
         VU.with(|v| v.set(numero));
         cef_popup::execute_js(&SLOT, &format!("window.taches && window.taches.releve({})", vers_la_page(numero, &liste)));
+        let connexions = gestionnaire_taches::connexions();
+        if !connexions.is_empty() {
+            cef_popup::execute_js(&SLOT, &format!("window.taches && window.taches.ports({})", ports_vers_la_page(&connexions, &liste)));
+        }
     }
 }
 
-/// Le relevé tel que la page le lit : une ligne par processus, `[pid, nom, cpu, mémoire, fils, accès]`.
+/// `[protocole, adresse, port, adresse distante, port distant, état, pid, nom]` par connexion.
+fn ports_vers_la_page(connexions: &[Connexion], liste: &[Processus]) -> serde_json::Value {
+    let noms: std::collections::HashMap<u32, &str> = liste.iter().map(|p| (p.pid, p.nom.as_str())).collect();
+    connexions
+        .iter()
+        .map(|c| {
+            let (distant, port_distant) = c.distant.map_or((String::new(), 0), |(a, p)| (a.to_string(), p));
+            json!([c.protocole, c.local.to_string(), c.port, distant, port_distant, c.etat, c.pid, noms.get(&c.pid).copied().unwrap_or("")])
+        })
+        .collect()
+}
+
+/// Le relevé tel que la page le lit : une ligne par processus,
+/// `[pid, nom, cpu, mémoire, fils, accès, création, priorité, suspendu]`.
 /// Le JSON passe par `serde_json` (un nom de processus peut porter n'importe quoi).
 fn vers_la_page(numero: u32, liste: &[Processus]) -> serde_json::Value {
-    let lignes: Vec<serde_json::Value> =
-        liste.iter().map(|p| json!([p.pid, p.nom, (f64::from(p.cpu) * 10.0).round() / 10.0, p.memoire, p.fils, p.acces])).collect();
+    let lignes: Vec<serde_json::Value> = liste
+        .iter()
+        .map(|p| {
+            json!([
+                p.pid,
+                p.nom,
+                (f64::from(p.cpu) * 10.0).round() / 10.0,
+                p.memoire,
+                p.fils,
+                p.acces,
+                p.creation.to_string(),
+                actions_processus::nom_de_priorite(p.priorite),
+                actions_processus::est_suspendu(p.pid, p.creation),
+            ])
+        })
+        .collect();
     json!({ "numero": numero, "processus": lignes })
 }
 
@@ -149,6 +195,37 @@ fn demander_la_terminaison(pid: u32) {
     DEMANDE.with(|d| *d.borrow_mut() = Some((processus.pid, processus.creation, processus.nom)));
 }
 
+/// L'arbre de `pid` : refusé d'avance si interdit, sinon mis en attente de confirmation.
+fn demander_l_arbre(pid: u32) {
+    let Some(processus) = gestionnaire_taches::retrouver(pid) else {
+        signaler("Ce processus n'est plus dans la liste.", true);
+        return;
+    };
+    match actions_processus::preparer_arbre(pid, processus.creation) {
+        Ok(arbre) => {
+            let cibles = arbre.iter().map(|p| (p.pid, p.creation)).collect();
+            DEMANDE_ARBRE.with(|d| *d.borrow_mut() = Some((actions_processus::question(&arbre), cibles)));
+        }
+        Err(raison) => signaler(&raison, true),
+    }
+}
+
+pub fn prendre_demande_arbre() -> Option<(String, Vec<(u32, u64)>)> {
+    DEMANDE_ARBRE.with(|d| d.borrow_mut().take())
+}
+
+/// Une action sans confirmation : faite tout de suite, son résultat dit dans la page.
+fn agir(pid: &str, creation: &str, fait: &str, action: impl FnOnce(u32, u64) -> Result<(), String>) {
+    let (Ok(pid), Ok(creation)) = (pid.parse::<u32>(), creation.parse::<u64>()) else {
+        crate::diag!("[taches] processus illisible : {pid:?} {creation:?}");
+        return;
+    };
+    match action(pid, creation) {
+        Ok(()) => signaler(fait, false),
+        Err(raison) => signaler(&raison, true),
+    }
+}
+
 /// Harnais (`NEURADESK_DEBUG_TERMINER=<pid>`) : fait EXACTEMENT ce que fait le verbe `terminer/<pid>`
 /// de la page — refus d'avance, sinon demande de confirmation. Aucune entrée réelle.
 pub fn debug_demander_la_terminaison(pid: u32) {
@@ -164,6 +241,9 @@ pub fn dispatch_actions() {
         let parts: Vec<String> = reste.split('/').map(crate::win32::cef_app::percent_decode).collect();
         match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
             ["ready"] => {
+                // Page neuve : elle montre les processus. Sinon elle garde sa vue d'une ouverture à l'autre.
+                gestionnaire_taches::montrer_les_ports(false);
+                vue_demarrage::montrer(false);
                 PAYLOAD.with(|c| *c.borrow_mut() = None);
                 VU.with(|v| v.set(0));
             }
@@ -171,6 +251,24 @@ pub fn dispatch_actions() {
             ["terminer", pid] => match pid.parse::<u32>() {
                 Ok(pid) => demander_la_terminaison(pid),
                 Err(_) => crate::diag!("[taches] pid illisible : {action:?}"),
+            },
+            ["arbre", pid] => match pid.parse::<u32>() {
+                Ok(pid) => demander_l_arbre(pid),
+                Err(_) => crate::diag!("[taches] pid illisible : {action:?}"),
+            },
+            ["suspendre", pid, creation] => agir(pid, creation, "Processus suspendu.", actions_processus::suspendre),
+            ["reprendre", pid, creation] => agir(pid, creation, "Processus repris.", actions_processus::reprendre),
+            ["priorite", pid, creation, niveau] => {
+                agir(pid, creation, "Priorité changée.", |p, c| actions_processus::regler_priorite(p, c, niveau))
+            }
+            ["vue", vue] => {
+                gestionnaire_taches::montrer_les_ports(*vue == "ports");
+                vue_demarrage::montrer(*vue == "demarrage");
+                VU.with(|v| v.set(0));
+            }
+            ["demarrage", id, voulu] => match vue_demarrage::regler(id, voulu) {
+                Ok(fait) => signaler(fait, false),
+                Err(raison) => signaler(&raison, true),
             },
             _ => crate::diag!("[taches] action inconnue : {action:?}"),
         }
@@ -250,7 +348,7 @@ mod tests {
     /// Les fonctions que Rust appelle dans la page doivent y exister — sinon la liste se perdrait EN SILENCE.
     #[test]
     fn la_page_definit_ce_que_rust_appelle() {
-        for fonction in ["releve(", "message(", "window.setState"] {
+        for fonction in ["releve(", "ports(", "demarrage(", "message(", "window.setState"] {
             assert!(PAGE.contains(fonction), "{fonction} absente de taches.html");
         }
     }
@@ -258,9 +356,9 @@ mod tests {
     #[test]
     fn le_releve_part_en_lignes_compactes() {
         use crate::win32::gestionnaire_taches::Processus;
-        let liste = [Processus { pid: 7, parent: 1, nom: "a\"b.exe".into(), cpu: 12.34, memoire: 2048, fils: 3, acces: true, creation: 9 }];
+        let liste = [Processus { pid: 7, parent: 1, nom: "a\"b.exe".into(), cpu: 12.34, memoire: 2048, fils: 3, acces: true, creation: 9_007_199_254_740_993, priorite: 0x20 }];
         let v = super::vers_la_page(5, &liste);
         assert_eq!(v["numero"], 5);
-        assert_eq!(v["processus"][0], serde_json::json!([7, "a\"b.exe", 12.3, 2048, 3, true]));
+        assert_eq!(v["processus"][0], serde_json::json!([7, "a\"b.exe", 12.3, 2048, 3, true, "9007199254740993", "normale", false]));
     }
 }

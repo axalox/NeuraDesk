@@ -808,3 +808,8 @@ Applet « Équations » (`win32::cef_equations`). **Dessin original** (aucune so
 `C:/ndwork/scripts/equations_icones.py` : blanc (`equations.png`), blanc épais (`energy/`), sur pastille (`fluent_couleur/`,
 `fluent_3d/`). Vecteur : `dessins/equations.svg`. L'ancien sigma et l'équerre faisaient doublon avec l'applet Maths.
 Glyphe du thème Fluent : `E94E` (signe égal).
+
+## etagere.png (2026-12-29)
+
+Dessinées ici, aucune source tierce : `C:/ndwork/scripts/etagere_icones.py` (`etagere.png`, `energy/`, `fluent_couleur/`,
+`fluent_3d/`), tracé dans `dessins/etagere.svg`.

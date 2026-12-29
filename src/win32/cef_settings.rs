@@ -115,6 +115,7 @@ macro_rules! pour_chaque_panneau {
             rss_accent => "rss",
             taches_accent => "taches",
             equations_accent => "equations",
+            etagere_accent => "etagere",
             terminal_accent => "terminal",
             dossier_accent => "dossier",
             visionneuse_accent => "visionneuse",
@@ -447,6 +448,7 @@ pub struct SettingsRefs<'a> {
     pub rss_accent: &'a mut color::WindowAccent,
     pub taches_accent: &'a mut color::WindowAccent,
     pub equations_accent: &'a mut color::WindowAccent,
+    pub etagere_accent: &'a mut color::WindowAccent,
     pub terminal_accent: &'a mut color::WindowAccent,
     /// Dash dossier, visionneuse, sélecteur de couleurs, éditeur d'image
     /// (DEMANDE EXPLICITE, 2026-10-03) — voir `app::run`, `accent_du_dash`.
@@ -1632,7 +1634,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     // PAS, donc `journaliser_les_espaces` (quatre lignes) noierait le journal. Elle
                     // reste sur les gestes RARES — ajouter, supprimer — qui changent la structure.
                     crate::diag!("zone-cote {key} -> espace {index}, cote {px}");
-                    persist_zones(&refs.dock);
+                    config::differer_zones(); // un curseur : une action par pas
                 }
                 // `eprintln!` NE VA NULLE PART : l'application est lancée détachée (voir
                 // `neuradesk-diagnostic-detache`). Un refus muet est ce qui a coûté cette enquête.
@@ -1770,7 +1772,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["zone-columns", key, columns] => match (zone_index(&refs.dock, key), columns.parse::<u16>()) {
                 (Some(index), Ok(columns)) => {
                     refs.dock.set_zone_columns(index, columns);
-                    persist_zones(&refs.dock);
+                    config::differer_zones(); // un curseur : une action par pas
                 }
                 _ => eprintln!("[neuradesk][cef] colonnes de zone invalides : {key:?} {columns:?}"),
             },
@@ -5567,6 +5569,7 @@ fn push_state(refs: &mut SettingsRefs) {
                 "rss": refs.features.rss,
                 "taches": refs.features.taches,
                 "equations": refs.features.equations,
+                "etagere": refs.features.etagere,
                 // ⚠️ **LE SÉLECTEUR DE COULEURS ÉTAIT ABSENT D'ICI (2026-10-08)** —
                 // présent dans `TOPBAR_FEATURES`, donc AVEC une case, mais sans état
                 // poussé : sa case s'affichait **décochée en permanence**, et se

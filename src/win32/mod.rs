@@ -55,6 +55,13 @@ pub mod demande_droits;
 pub mod clipboard;
 pub mod clipboard_fichiers;
 pub mod actions_fichiers;
+pub mod partage;
+/// Détecteur de doublons : le moteur, puis sa fenêtre.
+pub mod doublons;
+pub mod cef_doublons;
+pub mod corbeille;
+/// La sélection d'une capture s'accroche aux contrôles (UI Automation).
+pub mod accroche;
 pub mod cef_visionneuse;
 pub mod texte_fichier;
 pub mod toast_garde;
@@ -219,6 +226,7 @@ pub mod gestionnaire_peripheriques;
 pub mod observateur_evenements;
 pub mod gog_apps;
 pub mod media;
+pub mod media_details;
 #[cfg(test)] // une sonde : son seul point d'entrée est le test ignoré `ou_va_la_memoire`
 pub mod memoire;
 pub mod menu;
@@ -291,6 +299,7 @@ pub mod portables;
 pub mod outils_reseau;
 pub mod surveillance;
 /// Le moniteur système : mesures et historique (voir `cef_moniteur`).
+pub mod moniteur_gourmands;
 pub mod moniteur_systeme;
 /// Les tâches qui consomment le plus de processeur (voir `cef_moniteur`).
 pub mod moniteur_taches;
@@ -323,7 +332,14 @@ pub mod cef_ascii;
 pub mod cef_rss;
 pub mod cef_taches;
 pub mod cef_equations;
+pub mod depot_fichiers;
+pub mod etagere;
+pub mod cef_etagere;
 pub mod widgets_scripts;
+pub mod actions_processus;
+pub mod connexions;
+pub mod demarrage;
+pub mod cef_taches_demarrage;
 pub mod gestionnaire_taches;
 pub mod rss_base;
 pub mod rss_flux;
@@ -361,11 +377,17 @@ pub mod registry_util;
 /// module : un blob CloudStore relu et réécrit octet par octet).
 pub mod night_light;
 
+/// L'historique du presse-papiers sur le disque, chiffré.
+pub mod presse_papiers_disque;
 /// Le gestionnaire de FILE D'IMPRESSION de Windows — une seule commande, mais vérifiée
 /// dans la documentation plutôt que devinée (voir sa doc de module).
 pub mod printer;
 pub mod reglages_ecran;
 pub mod proprietes_systeme;
+pub mod qui_utilise;
+pub mod molette_volume;
+pub mod vumetre;
+pub mod epingle_raccourci;
 pub mod fonctionnalites_facultatives;
 pub mod centre_notifications;
 pub mod everything;
@@ -380,6 +402,16 @@ pub mod meteo_horloge;
 pub mod horloges_monde;
 pub mod conversion;
 pub mod qr;
+/// Lire les QR codes d’une capture.
+pub mod lecture_qr;
+/// Ce qu’on tire d’une capture en tâche de fond (QR, PDF).
+pub mod capture_suites;
+/// Les exports : PDF d’images, GIF d’un enregistrement.
+pub mod fichier_provisoire;
+pub mod pdf_images;
+pub mod export_gif;
+pub mod export_gif_tache;
+pub mod lecture_video_mf;
 pub mod debit_reseau;
 pub mod cef_meteo;
 pub mod cef_aide;
@@ -453,3 +485,5 @@ pub mod windows_update;
 // préparation et assistant de remplacement. Voir sa doc de module pour l'ordre
 // complet et pour la raison du processus séparé.
 pub mod maj;
+/// La signature des mises à jour (voir `maj`).
+pub mod maj_signature;

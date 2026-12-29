@@ -16,7 +16,8 @@
 //!   « Processeur » : la somme des tâches ne dépasse pas 100 %.
 //! - ⛔ **Relevé SEULEMENT panneau ouvert** (voir `demander`) : ouvrir quelques
 //!   centaines de processus chaque seconde n'a de sens que si quelqu'un regarde,
-//!   et rien de tout cela n'est historisé.
+//!   et rien de tout cela n'est historisé (l'historique, lui, fait UN relevé par
+//!   minute — voir `moniteur_gourmands`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -101,7 +102,7 @@ fn en_u64(f: FILETIME) -> u64 {
 
 /// `(exécutable, création, temps processeur noyau + utilisateur)` de chaque
 /// processus lisible — en centaines de nanosecondes.
-fn instantane() -> Vec<(u32, String, u64, u64)> {
+pub(crate) fn instantane() -> Vec<(u32, String, u64, u64)> {
     let mut liste = Vec::new();
     // SAFETY : instantané et descripteurs fermés ci-dessous ; `dwSize` est posé.
     unsafe {

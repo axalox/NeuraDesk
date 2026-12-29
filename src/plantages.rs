@@ -37,6 +37,7 @@ static VERROU: Mutex<()> = Mutex::new(());
 /// depuis le processus PRINCIPAL seulement (après `dispatch_subprocess`), AVANT
 /// `diag::init` : le hook de `diag` s'enchaîne alors sur celui-ci.
 pub fn installer() {
+    noter_l_essai();
     let precedent = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let fil = std::thread::current();
@@ -288,12 +289,43 @@ fn module_de(adresse: usize) -> (String, usize) {
 /// autre ne doit pas en lancer deux (elles se disputeraient le cache CEF).
 static RELEVE_LANCEE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Posée par l'assistant de mise à jour (`win32::maj`) sur la version qu'il met à l'essai.
+pub(crate) const ESSAI_DE_MAJ: &str = "NEURADESK_ESSAI_MAJ";
+
+/// Pendant ce temps après le démarrage d'une version à l'essai, pas de relève : elle couvre les dix
+/// secondes d'essai de l'assistant, qui remet l'ancienne version si celle-ci meurt.
+const SANS_RELEVE_A_L_ESSAI: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Le démarrage de cette instance, si elle est à l'essai.
+static DEBUT_DE_L_ESSAI: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Retient l'essai puis RETIRE la variable : ni les relèves ni les programmes lancés d'ici n'en héritent.
+fn noter_l_essai() {
+    if std::env::var_os(ESSAI_DE_MAJ).is_some() {
+        let _ = DEBUT_DE_L_ESSAI.set(std::time::Instant::now());
+        std::env::remove_var(ESSAI_DE_MAJ);
+    }
+}
+
+/// La relève est-elle interdite, `ecoule` après le début d'un essai de mise à jour (`None` : pas d'essai) ?
+fn essai_interdit_la_releve(ecoule: Option<std::time::Duration>) -> bool {
+    ecoule.is_some_and(|ecoule| ecoule < SANS_RELEVE_A_L_ESSAI)
+}
+
+pub(crate) fn releve_interdite_par_l_essai() -> bool {
+    essai_interdit_la_releve(DEBUT_DE_L_ESSAI.get().map(std::time::Instant::elapsed))
+}
+
 /// Doit-on relancer ? Pas pendant une capture du harnais (la relève hériterait de ses variables), pas sans
 /// l'accord du plafond [`relance_autorisee`] ; jamais deux fois.
 pub(crate) fn relancer_si_permis(cause: &str) -> bool {
     use std::sync::atomic::Ordering;
     if std::env::var_os("NEURADESK_CAPTURE").is_some() || std::env::var_os("NEURADESK_SANS_RELANCE").is_some() {
         noter(&format!("{cause} : relance désactivée (harnais ou NEURADESK_SANS_RELANCE)"));
+        return false;
+    }
+    if releve_interdite_par_l_essai() {
+        noter(&format!("{cause} : relance laissée à l'assistant de mise à jour (version à l'essai)"));
         return false;
     }
     if RELEVE_LANCEE.swap(true, Ordering::SeqCst) {
@@ -352,6 +384,15 @@ pub fn attendre_si_demande() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_releve_n_est_interdite_que_pendant_les_quinze_premieres_secondes_d_un_essai() {
+        use std::time::Duration;
+        assert!(!essai_interdit_la_releve(None));
+        assert!(essai_interdit_la_releve(Some(Duration::ZERO)));
+        assert!(essai_interdit_la_releve(Some(Duration::from_secs(14))));
+        assert!(!essai_interdit_la_releve(Some(Duration::from_secs(15))));
+    }
 
     #[test]
     fn les_erreurs_dxgi_et_d3d11_sont_des_pertes_du_gpu() {

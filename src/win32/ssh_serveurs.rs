@@ -225,22 +225,34 @@ fn prendre_blob(sortie: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 }
 
 pub(crate) fn chiffrer(clair: &str) -> Option<String> {
-    let entree = blob(clair.as_bytes());
+    chiffrer_octets(clair.as_bytes()).map(|octets| base64::engine::general_purpose::STANDARD.encode(octets))
+}
+
+/// DPAPI sur des octets — aussi pour l'historique du presse-papiers (`presse_papiers_disque`).
+pub(crate) fn chiffrer_octets(clair: &[u8]) -> Option<Vec<u8>> {
+    let entree = blob(clair);
     let mut sortie = CRYPT_INTEGER_BLOB::default();
     unsafe { CryptProtectData(&entree, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie) }.ok()?;
-    Some(base64::engine::general_purpose::STANDARD.encode(prendre_blob(sortie)))
+    Some(prendre_blob(sortie))
+}
+
+pub(crate) fn dechiffrer_octets(chiffre: &[u8]) -> windows::core::Result<Vec<u8>> {
+    let entree = blob(chiffre);
+    let mut sortie = CRYPT_INTEGER_BLOB::default();
+    unsafe { CryptUnprotectData(&entree, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie) }?;
+    Ok(prendre_blob(sortie))
 }
 
 pub(crate) fn dechiffrer(chiffre: &str) -> Option<String> {
     let octets = base64::engine::general_purpose::STANDARD.decode(chiffre).ok()?;
-    let entree = blob(&octets);
-    let mut sortie = CRYPT_INTEGER_BLOB::default();
-    if let Err(err) = unsafe { CryptUnprotectData(&entree, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut sortie) } {
-        // Le message ne contient rien du secret.
-        crate::diag!("[ssh] secret enregistré indéchiffrable ({err}) — autre session Windows ?");
-        return None;
+    match dechiffrer_octets(&octets) {
+        Ok(clair) => String::from_utf8(clair).ok(),
+        Err(err) => {
+            // Le message ne contient rien du secret.
+            crate::diag!("[ssh] secret enregistré indéchiffrable ({err}) — autre session Windows ?");
+            None
+        }
     }
-    String::from_utf8(prendre_blob(sortie)).ok()
 }
 
 // ---------------------------------------------------------------------------

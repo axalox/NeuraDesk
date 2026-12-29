@@ -241,6 +241,7 @@
          compose le nom dans le dossier de destination. -->
     <button id="enregistrer-sous" onclick="go('enregistrer-sous')">Enregistrer sous…</button>
     <button id="abandonner" class="cache" onclick="go('abandonner')">Abandonner</button>
+    <button id="partager" class="cache" onclick="go('partager')">Partager…</button>
     <button id="ouvrir" class="cache" onclick="go('ouvrir-dossier')">Ouvrir le dossier</button>
   </footer>
 </div>
@@ -589,6 +590,7 @@
     el("etat").textContent = page ? (page.message || "") : (d ? d.message : "");
     el("etat").className = page ? "" : (d && d.ok ? "ok" : (d ? "echec" : ""));
     el("ouvrir").classList.toggle("cache", !(d && d.fichier));
+    el("partager").classList.toggle("cache", !(d && d.fichier));
   };
 
   go("ready");

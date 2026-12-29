@@ -6,10 +6,16 @@
   ÉTAT REÇU (window.setState) : { contentScale }
 
   APPELS DE RUST (window.taches.*) :
-    releve(r)   — { numero, processus: [[pid, nom, cpu, mémoire, fils, accès], …] } : TOUS les
-                  processus, renouvelés toutes les ~1,5 s tant que le panneau est ouvert.
+    releve(r)   — { numero, processus: [[pid, nom, cpu, mémoire, fils, accès, création, priorité,
+                  suspendu], …] } : TOUS les processus, renouvelés toutes les ~1,5 s tant que le
+                  panneau est ouvert. `création` est une CHAÎNE (elle dépasse 2^53).
+    ports(p)    — [[protocole, adresse, port, adresse distante, port distant, état, pid, nom], …],
+                  seulement dans la vue « Ports ».
                   `cpu` : % de la machine entière ; `mémoire` : octets (mémoire de travail) ;
                   `accès` faux : Windows refuse de lire les chiffres de ce processus (protégé).
+    demarrage(d) — { entrees: [[id, nom, commande, emplacement, état, modifiable]], erreurs },
+                  vue « Démarrage » : envoyé à l'arrivée sur la vue et après chaque changement.
+                  `id` est opaque (Rust retrouve l'entrée) ; état : actif, inactif, illisible.
     message(m)  — { texte, erreur } : un refus ou un résultat, montré sous la barre.
 
   ⛔ « Terminer » ne termine RIEN d'ici : la page envoie le `pid`, Rust demande une CONFIRMATION
@@ -76,6 +82,9 @@
   .colonnes .num { justify-self: end; }
 
   #liste { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 4px; }
+  /* Même gouttière pour l'en-tête que pour la liste : sans elle, l'ascenseur décale les colonnes. */
+  .colonnes, #liste { scrollbar-gutter: stable; }
+  .colonnes { overflow: hidden; }
   .ligne { padding: 3px 8px; border-radius: 4px; cursor: default; font-size: 13px; }
   .ligne:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.06 * var(--popup-fond-alpha, 1))); }
   .ligne.choisi { background: rgba(var(--popup-accent-rgb), calc(0.4 * var(--popup-fond-alpha, 1))); }
@@ -84,6 +93,17 @@
   .ligne .sans-acces { opacity: .45; }
   .ligne .chaud { font-weight: 700; color: rgb(255, 190, 90); }
   .ligne .brulant { font-weight: 700; color: rgb(255, 120, 100); }
+  .marque { margin-left: 8px; font-size: 11px; opacity: calc(.7 * max(1, var(--popup-alpha, 1))); }
+  .vues button.actif { font-weight: 600; background: rgba(var(--popup-accent-rgb), calc(0.55 * var(--popup-fond-alpha, 1))); }
+  .vues { display: flex; gap: 4px; }
+  body.ports .colonnes, body.ports .ligne { grid-template-columns: 46px minmax(0, 1.2fr) 56px minmax(0, 1.2fr) 56px 90px minmax(0, 1fr); }
+  body.ports #colonnes, body:not(.ports) #colonnes-ports, body.ports #terminer { display: none; }
+  .ligne span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #colonnes-demarrage, body.demarrage .ligne { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 260px 90px 100px; }
+  body.demarrage .ligne button:disabled { opacity: .6; }
+  body:not(.demarrage) #colonnes-demarrage, body:not(.demarrage) #note-demarrage { display: none; }
+  body.demarrage #colonnes, body.demarrage #colonnes-ports, body.demarrage #terminer { display: none; }
+  #note-demarrage { flex: 0 0 auto; padding: 4px 16px; font-size: 12px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); }
   .aide { padding: 16px; font-size: 13px; opacity: calc(.6 * max(1, var(--popup-alpha, 1))); }
 
   #pied { flex: 0 0 auto; display: flex; gap: 16px; padding: 6px 16px 10px; font-size: 12px; opacity: calc(.75 * max(1, var(--popup-alpha, 1))); border-top: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1))); }
@@ -92,6 +112,7 @@
 <body>
 <header class="zoome">
   <h1>Gestionnaire de tâches</h1>
+  <div class="vues"><button id="vue-processus" class="actif">Processus</button><button id="vue-ports" title="Ports et connexions par processus (lecture seule)">Ports</button><button id="vue-demarrage" title="Programmes lancés à l'ouverture de session">Démarrage</button></div>
   <input id="filtre" type="text" spellcheck="false" autocomplete="off" placeholder="Filtrer par nom ou par numéro (PID)">
   <button id="terminer" disabled title="Terminer le processus choisi (Suppr)">Terminer</button>
   <button class="close-btn" onclick="go('close')" title="Fermer (Échap)"><span class="ico ico-x"></span></button>
@@ -103,6 +124,13 @@
   <button data-tri="cpu" class="num">Processeur</button>
   <button data-tri="memoire" class="num">Mémoire</button>
   <button data-tri="fils" class="num">Fils</button>
+</div>
+<div class="colonnes zoome" id="colonnes-ports">
+  <span>Type</span><span>Adresse locale</span><span class="num">Port</span><span>Adresse distante</span><span class="num">Port</span><span>État</span><span>Programme (PID)</span>
+</div>
+<div id="note-demarrage" class="zoome">Non listés ici : tâches planifiées, services, applications du Store, clés « RunOnce » et programmes imposés par une stratégie de groupe. Désactiver ne supprime rien ; les entrées de tous les utilisateurs exigent les droits d'administrateur.</div>
+<div class="colonnes zoome" id="colonnes-demarrage">
+  <span>Nom</span><span>Commande</span><span>Emplacement</span><span>État</span><span></span>
 </div>
 <div id="liste"><div class="aide">Lecture des processus…</div></div>
 <div id="pied" class="zoome"><span id="total"></span><span id="cpu-total"></span><span id="memoire-total"></span></div>
@@ -129,8 +157,14 @@
   const filtre = document.getElementById("filtre");
   const message = document.getElementById("message");
   const boutonTerminer = document.getElementById("terminer");
-  // [pid, nom, cpu, mémoire, fils, accès]
-  const PID = 0, NOM = 1, CPU = 2, MEMOIRE = 3, FILS = 4, ACCES = 5;
+  // [pid, nom, cpu, mémoire, fils, accès, création, priorité, suspendu]
+  const PID = 0, NOM = 1, CPU = 2, MEMOIRE = 3, FILS = 4, ACCES = 5, CREATION = 6, PRIORITE = 7, SUSPENDU = 8;
+  const PRIORITES = [["haute", "Haute"], ["superieure", "Supérieure à la normale"], ["normale", "Normale"], ["inferieure", "Inférieure à la normale"], ["inactive", "Inactive"]];
+  let vue = "processus";
+  let ports = [];
+  // [id, nom, commande, emplacement, état, modifiable] — `null` : pas encore reçu.
+  let demarrages = null;
+  let demarragesIllisibles = [];
 
   let processus = [];
   let tri = "cpu";
@@ -172,7 +206,101 @@
     return garde;
   }
 
+  // [protocole, adresse, port, distante, port distant, état, pid, nom]
+  function rendrePorts() {
+    const q = filtre.value.trim().toLowerCase();
+    const lignes = q ? ports.filter((c) => c[7].toLowerCase().includes(q) || String(c[6]) === q || String(c[2]) === q || String(c[4]) === q) : ports;
+    const defilement = liste.scrollTop;
+    liste.replaceChildren(...(lignes.length ? lignes.map((c) => el("div", { class: "ligne", title: c[7] + " — PID " + c[6] }, [
+      el("span", {}, [c[0]]),
+      el("span", {}, [c[1]]),
+      el("span", { class: "num" }, [String(c[2])]),
+      el("span", {}, [c[3]]),
+      el("span", { class: "num" }, [c[3] ? String(c[4]) : ""]),
+      el("span", {}, [c[5]]),
+      el("span", { "data-no-i18n": "1" }, [(c[7] || "?") + " (" + c[6] + ")"]),
+    ])) : [el("div", { class: "aide" }, [ports.length ? "Aucune connexion ne correspond." : "Lecture des connexions…"])]));
+    liste.scrollTop = defilement;
+    document.getElementById("total").textContent = lignes.length + " connexions et ports";
+    document.getElementById("cpu-total").textContent = "";
+    document.getElementById("memoire-total").textContent = "";
+  }
+
+  const ETATS = { actif: "Activé", inactif: "Désactivé", illisible: "État illisible" };
+
+  function ligneDemarrage([id, nom, commande, emplacement, etat, modifiable]) {
+    const bouton = el("button", {}, [etat === "inactif" ? "Activer" : "Désactiver"]);
+    bouton.disabled = !modifiable || etat === "illisible";
+    if (!modifiable) bouton.title = "Droits d'administrateur requis";
+    bouton.addEventListener("click", () => {
+      bouton.disabled = true;
+      go("demarrage", id, etat === "inactif" ? "activer" : "desactiver");
+    });
+    return el("div", { class: "ligne", title: commande }, [
+      el("span", { "data-no-i18n": "1" }, [nom]),
+      el("span", { "data-no-i18n": "1" }, [commande]),
+      el("span", {}, [el("span", {}, [emplacement]), ...(modifiable ? [] : [el("span", { class: "marque" }, ["administrateur"])])]),
+      el("span", {}, [ETATS[etat]]),
+      bouton,
+    ]);
+  }
+
+  function rendreDemarrage() {
+    const q = filtre.value.trim().toLowerCase();
+    const toutes = demarrages || [];
+    const lignes = q ? toutes.filter((d) => d[1].toLowerCase().includes(q) || d[2].toLowerCase().includes(q)) : toutes;
+    const defilement = liste.scrollTop;
+    const vide = demarrages === null ? "Lecture des programmes au démarrage…" : "Aucun programme ne correspond.";
+    liste.replaceChildren(
+      ...demarragesIllisibles.map((nom) => el("div", { class: "aide" }, [el("span", {}, ["Lecture impossible : "]), el("span", {}, [nom])])),
+      ...(lignes.length ? lignes.map(ligneDemarrage) : [el("div", { class: "aide" }, [vide])]),
+    );
+    liste.scrollTop = defilement;
+    document.getElementById("total").textContent = toutes.length + " programmes au démarrage";
+    document.getElementById("cpu-total").textContent = "";
+    document.getElementById("memoire-total").textContent = "";
+  }
+
+  function changerVue(nom) {
+    vue = nom;
+    document.body.classList.toggle("ports", nom === "ports");
+    document.body.classList.toggle("demarrage", nom === "demarrage");
+    document.getElementById("vue-demarrage").classList.toggle("actif", nom === "demarrage");
+    filtre.placeholder = nom === "demarrage" ? "Filtrer par nom ou par commande" : "Filtrer par nom ou par numéro (PID)";
+    document.getElementById("vue-processus").classList.toggle("actif", nom === "processus");
+    document.getElementById("vue-ports").classList.toggle("actif", nom === "ports");
+    liste.scrollTop = 0;
+    rendre();
+  }
+  document.getElementById("vue-processus").addEventListener("click", () => { changerVue("processus"); go("vue", "processus"); });
+  document.getElementById("vue-ports").addEventListener("click", () => { changerVue("ports"); go("vue", "ports"); });
+
+  document.getElementById("vue-demarrage").addEventListener("click", () => { changerVue("demarrage"); go("vue", "demarrage"); });
+
+  // Le menu d'un processus. `création` identifie le processus AFFICHÉ (Rust la vérifie).
+  function menuDe(p) {
+    const pid = String(p[PID]), creation = p[CREATION], lisible = p[ACCES];
+    return [
+      { texte: "Terminer le processus", raccourci: "Suppr", action: () => terminer(p[PID]) },
+      { texte: "Terminer l'arborescence", actif: lisible, action: () => go("arbre", pid) },
+      "-",
+      { texte: "Suspendre", actif: lisible && !p[SUSPENDU], action: () => go("suspendre", pid, creation) },
+      { texte: "Reprendre", actif: lisible, action: () => go("reprendre", pid, creation) },
+      "-",
+      ...PRIORITES.map(([niveau, nom]) => ({
+        texte: "Priorité : " + nom,
+        raccourci: p[PRIORITE] === niveau ? "✓" : "",
+        actif: lisible,
+        action: () => go("priorite", pid, creation, niveau),
+      })),
+      "-",
+      { texte: "Voir ses ports", action: () => { filtre.value = pid; changerVue("ports"); go("vue", "ports"); } },
+    ];
+  }
+
   function rendre() {
+    if (vue === "ports") { rendrePorts(); return; }
+    if (vue === "demarrage") { rendreDemarrage(); return; }
     const defilement = liste.scrollTop;
     const lignes = visibles();
     if (!lignes.length) {
@@ -185,7 +313,7 @@
           title: p[NOM] + " — PID " + p[PID] + (p[ACCES] ? "" : "\nWindows protège ce processus : chiffres indisponibles") + "\nSuppr : terminer",
           onclick: () => choisir(p[PID]),
         }, [
-          el("span", { class: "nom" }, [p[NOM]]),
+          el("span", { class: "nom" }, [el("span", { "data-no-i18n": "1" }, [p[NOM]]), ...(p[SUSPENDU] ? [el("span", { class: "marque" }, ["suspendu"])] : [])]),
           el("span", { class: "num" }, [String(p[PID])]),
           el("span", { class: "num " + (p[ACCES] ? chaud : "sans-acces") }, [p[ACCES] ? pourcent(p[CPU]) : "—"]),
           el("span", { class: "num" + (p[ACCES] ? "" : " sans-acces") }, [p[ACCES] ? octets(p[MEMOIRE]) : "—"]),
@@ -194,7 +322,7 @@
         ligne.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           choisir(p[PID]);
-          menuContextuel.ouvrir(e, [{ texte: "Terminer le processus", raccourci: "Suppr", action: () => terminer(p[PID]) }]);
+          menuContextuel.ouvrir(e, menuDe(p));
         });
         return ligne;
       }));
@@ -230,6 +358,8 @@
     if (e.key === "Escape") {
       e.preventDefault();
       if (filtre.value) { filtre.value = ""; rendre(); } else go("close");
+    } else if (vue !== "processus") {
+      return;
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const lignes = visibles();
@@ -257,7 +387,17 @@
   window.taches = {
     releve(r) {
       processus = r.processus || [];
-      rendre();
+      // La vue « Démarrage » ne dépend pas du relevé : la redessiner ferait perdre des clics.
+      if (vue !== "demarrage") rendre();
+    },
+    demarrage(d) {
+      demarrages = d.entrees || [];
+      demarragesIllisibles = d.erreurs || [];
+      if (vue === "demarrage") rendre();
+    },
+    ports(p) {
+      ports = p || [];
+      if (vue === "ports") rendre();
     },
     message(m) {
       dire(m.texte, m.erreur);

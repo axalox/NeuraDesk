@@ -109,6 +109,7 @@
     margin: 0 0 8px 0;
   }
   .note { font-size: 12px; opacity: .65; margin: 6px 0 0 0; }
+  .carte-gif .note { opacity: 1; margin-bottom: 8px; }
   .erreur { color: rgb(255, 120, 110); opacity: 1; }
 
   /* Les quatre sources : des tuiles, l'icône AU-DESSUS du nom. */
@@ -296,7 +297,7 @@
   .carre { width: 11px; height: 11px; border-radius: 2px; background: rgb(var(--rouge)); }
   #statut { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 0; margin: 0; font-size: 12px; text-align: center; }
   #statut:not(:empty) { margin: 8px 0 0 0; }
-  #statut .fichier { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+  #statut .fichier { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 1; }
   .rec { color: rgb(255, 95, 85); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
   .voyant { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: rgb(255, 70, 60); margin-right: 6px; animation: clignote 1s steps(2, start) infinite; }
   @keyframes clignote { to { visibility: hidden; } }
@@ -591,6 +592,47 @@
     return s;
   }
 
+  // ── GIF : la dernière vidéo enregistrée ───────────────────────────────
+  function segmentsGif(libelle, cle, valeurs, choisie, unite) {
+    const r = el("div", "reglage");
+    r.appendChild(el("span", "libelle", libelle));
+    const s = el("div", "segments");
+    (valeurs || []).forEach(function (v) {
+      const b = el("button", "segment", v + unite);
+      b.setAttribute("aria-pressed", String(v === choisie));
+      b.onclick = function () { go("gif-regler", cle, String(v)); };
+      s.appendChild(b);
+    });
+    r.appendChild(s);
+    return r;
+  }
+
+  function carteGif(gif) {
+    const s = carte("GIF animé");
+    s.classList.add("carte-gif");
+    if (gif.phase === "en-cours") {
+      s.appendChild(el("p", "note", "Conversion en GIF… " + gif.pourcent + " %"));
+      // ⚠️ À l'ENFONCEMENT : la carte est reconstruite à chaque avancement, et un
+      // bouton remplacé entre l'appui et le relâchement ne reçoit aucun `click`.
+      const annuler = action("x", "Annuler", null);
+      annuler.onmousedown = function () { go("gif-annuler"); };
+      s.appendChild(annuler);
+      return s;
+    }
+    s.appendChild(segmentsGif("Largeur", "largeur", gif.largeurs, gif.largeur, " px"));
+    s.appendChild(segmentsGif("Images par seconde", "cadence", gif.cadences, gif.cadence, ""));
+    s.appendChild(segmentsGif("Durée maximale", "duree", gif.durees, gif.duree, " s"));
+    s.appendChild(action("image", "Convertir en GIF", function () { go("gif"); }));
+    if (gif.phase === "fini") {
+      const n = el("p", "note", "GIF créé : " + gif.detail);
+      s.appendChild(n);
+      if (gif.tronque) s.appendChild(el("p", "note", "La vidéo est plus longue : seul le début est dans le GIF."));
+      s.appendChild(action("folder-open", "Montrer le GIF", function () { go("gif-montrer"); }));
+    }
+    if (gif.phase === "echec") s.appendChild(el("p", "note erreur", gif.detail));
+    return s;
+  }
+
   // ── Pied : le bouton et l'état ────────────────────────────────────────
   function remplirPied(state) {
     const pied = document.getElementById("pied");
@@ -658,6 +700,8 @@
       return;
     }
     const c = state.choix || {};
+    // En tête : l'enregistrement vient de finir, c'est ce qu'on cherche.
+    if (state.gif) corps.appendChild(carteGif(state.gif));
     corps.appendChild(carteSource(c, state));
     corps.appendChild(carteSon(c, state));
     if (c.source !== "son") corps.appendChild(carteImage(c, state));

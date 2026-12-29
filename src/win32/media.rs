@@ -39,6 +39,8 @@ use std::cell::RefCell;
 use std::sync::mpsc::Receiver;
 
 use windows_future::IAsyncOperation;
+
+use crate::win32::media_details::{self, Chronologie};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
@@ -56,6 +58,14 @@ pub struct NowPlaying {
     pub title: String,
     pub artist: String,
     pub is_playing: bool,
+    /// Vide si le lecteur ne le dit pas.
+    pub album: String,
+    /// Voir `media_details::position_estimee` ; `None` si le lecteur n'en donne pas.
+    pub chronologie: Option<Chronologie>,
+    /// Change quand `pochette` change.
+    pub pochette_no: u32,
+    /// Adresse `data:` de la vignette.
+    pub pochette: Option<std::sync::Arc<str>>,
 }
 
 thread_local! {
@@ -103,6 +113,12 @@ pub fn now_playing() -> Option<NowPlaying> {
     LAST.with(|l| l.borrow().clone())
 }
 
+/// La dernière valeur connue, SANS relancer de sondage : pour qui lit à chaque frame (le panneau
+/// Son). C'est `now_playing`, appelé chaque seconde par `app::run`, qui la tient à jour.
+pub fn dernier() -> Option<NowPlaying> {
+    LAST.with(|l| l.borrow().clone())
+}
+
 /// Lance un sondage SMTC complet sur un thread à part — voir la doc de
 /// module. Jamais plus d'un en vol à la fois (voir `now_playing`).
 fn spawn_poll() -> Receiver<Option<NowPlaying>> {
@@ -130,11 +146,48 @@ fn poll_now_playing() -> Option<NowPlaying> {
     let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
     let playback = session.GetPlaybackInfo().ok()?;
     let status = playback.PlaybackStatus().ok()?;
+    let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let artist = props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
+    // Chaque champ de plus se passe seul : un lecteur incomplet garde son titre.
+    let album = props.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let chronologie = chronologie(&session, playback.PlaybackRate().and_then(|r| r.Value()).unwrap_or(1.0));
+    let (pochette_no, pochette) = media_details::pochette(&format!("{title}\n{artist}\n{album}"), octets_de_la_vignette);
     Some(NowPlaying {
-        title: props.Title().map(|s| s.to_string_lossy()).unwrap_or_default(),
-        artist: props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default(),
+        title,
+        artist,
         is_playing: status == PlaybackStatus::Playing,
+        album,
+        chronologie,
+        pochette_no,
+        pochette,
     })
+}
+
+fn chronologie(session: &Session, vitesse: f64) -> Option<Chronologie> {
+    let t = session.GetTimelineProperties().ok()?;
+    Some(Chronologie {
+        debut: t.StartTime().ok()?.duration,
+        fin: t.EndTime().ok()?.duration,
+        position: t.Position().ok()?.duration,
+        maj: t.LastUpdatedTime().map(|d| d.universal_time).unwrap_or(0),
+        vitesse,
+    })
+}
+
+/// La vignette de la session active — sur son propre fil (voir `media_details::pochette`), qui
+/// initialise son appartement COM.
+fn octets_de_la_vignette() -> Option<Vec<u8>> {
+    // SAFETY : initialisation et fermeture appariées sur ce fil.
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    let octets = (|| {
+        let props = current_session()?.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        media_details::lire_vignette(&props.Thumbnail().ok()?)
+    })();
+    // SAFETY : voir ci-dessus.
+    unsafe { windows::Win32::System::Com::CoUninitialize() };
+    octets
 }
 
 /// Bascule lecture/pause de la session active. Best-effort : sans effet

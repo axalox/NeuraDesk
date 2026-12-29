@@ -1093,6 +1093,11 @@ impl DockInstance {
         if let Some(instance) = &equations_instance {
             push_icon_batch(&mut batches, &textures.equations, instance, clipped_for(equations_icon_index));
         }
+        let etagere_icon_index = equations_icon_index + 1;
+        let etagere_instance = self.dock.external_glyph_instance(etagere_icon_index, &layout, effective_topbar_text_color);
+        if let Some(instance) = &etagere_instance {
+            push_icon_batch(&mut batches, &textures.etagere, instance, clipped_for(etagere_icon_index));
+        }
 
         // Icône "réglages" : BUG RÉEL SIGNALÉ ("toutes les icones ne
         // s'affichent pas sur l'interface secondaire") — contrairement à
@@ -1763,6 +1768,7 @@ pub struct DockTextures {
     pub rss: Texture,
     pub taches: Texture,
     pub equations: Texture,
+    pub etagere: Texture,
 }
 
 /// Bundle of rendered bar background textures.
@@ -1794,7 +1800,7 @@ mod tests {
 
     /// Les applets, DANS L'ORDRE de `Dock::new` — c'est la table de
     /// résolution de tout ce fichier, et de `apply_topbar_features`.
-    const APPLETS: [&str; 61] = [
+    const APPLETS: [&str; 62] = [
         "alimentation",
         "terminal",
         "son",
@@ -1887,6 +1893,7 @@ mod tests {
         "rss",
         "taches",
         "equations",
+        "etagere",
     ];
 
     /// **LE TEST QUI AURAIT ATTRAPÉ LE DÉFAUT DE DISPLAY2 (2026-09-23).**
@@ -2022,6 +2029,7 @@ mod tests {
             rss: true,
             taches: true,
             equations: true,
+            etagere: true,
         };
         crate::app::apply_topbar_features(&mut instance.dock, PINS, &features);
 

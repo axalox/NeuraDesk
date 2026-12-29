@@ -73,7 +73,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow, HCURSOR, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, WA_INACTIVE, WM_ACTIVATE,
-    WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT,
+    WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -101,8 +101,9 @@ const COULEUR_BOUTON: u32 = 0x0040_4040;
 const POLICE_ETIQUETTE: i32 = 15;
 /// `MK_SHIFT` dans le `wparam` d'un message de souris : Maj+clic prend l'écran.
 const MK_SHIFT: usize = 0x0004;
+const MK_CONTROL: usize = 0x0008;
 /// L'aide affichée tant qu'aucune zone n'est posée.
-const AIDE: &str = "Glisser : une zone  ·  Clic : la fenêtre  ·  Maj+clic : l'écran  ·  Entrée : la dernière zone  ·  Échap : annuler";
+const AIDE: &str = "Glisser : zone · Clic : élément · Molette : élargir · Ctrl+clic : fenêtre · Maj+clic : écran · Entrée : reprendre · Échap : annuler";
 /// Sa hauteur et sa marge au haut de l'écran, en pixels logiques.
 const AIDE_HAUTEUR: i32 = 30;
 const AIDE_MARGE: i32 = 40;
@@ -305,6 +306,21 @@ fn fenetre_sous(fenetres: &[RECT], point: POINT) -> Option<RECT> {
     fenetres.iter().copied().find(|r| poignees::dans(point, *r))
 }
 
+/// Ce qu'un clic en `p` prendrait, et la fenêtre où il se trouve.
+fn cible_sous(e: &Etat, p: POINT) -> Option<(isize, RECT)> {
+    let rang = e.fenetres.iter().position(|r| poignees::dans(p, *r))?;
+    let (poignee, fenetre) = (e.poignees_fenetres[rang], e.fenetres[rang]);
+    let chaine: &[RECT] = if e.accroche.0 == poignee { &e.accroche.1 } else { &[] };
+    Some((poignee, crate::win32::accroche::cible(fenetre, chaine, p, e.niveau, e.minimum())))
+}
+
+/// Demande au fil d'accroche les contrôles de `fenetre` sous le point client `p`.
+fn demander_l_accroche(e: &Etat, fenetre: isize, p: POINT) {
+    if let Some(chercheur) = &e.chercheur {
+        chercheur.demander(fenetre, POINT { x: p.x + e.origine.x, y: p.y + e.origine.y }, e.numero);
+    }
+}
+
 /// **Les poignées et la barre ne s'affichent que sur une zone AJUSTABLE** —
 /// c'est-à-dire relâchée, ou en cours de redimensionnement/déplacement, auquel
 /// cas elles suivent l'aperçu. Pendant le tracé initial il n'y a rien à ajuster,
@@ -345,8 +361,19 @@ struct Etat {
     /// Les fenêtres visibles au gel, en coordonnées CLIENT, du premier plan vers
     /// l'arrière — voir `fenetres_visibles`.
     fenetres: Vec<RECT>,
-    /// La fenêtre survolée tant qu'aucune zone n'est posée : celle qu'un clic prendrait.
+    /// Ce qu'un clic prendrait tant qu'aucune zone n'est posée : un contrôle, à défaut la fenêtre entière.
     survol: Option<RECT>,
+    /// Les poignées (`HWND`) de `fenetres`, dans le même ordre — pour interroger celle qui est sous le curseur.
+    poignees_fenetres: Vec<isize>,
+    /// Le fil qui cherche les contrôles (voir `win32::accroche`).
+    chercheur: Option<crate::win32::accroche::Chercheur>,
+    numero: u64,
+    /// La dernière réponse : la fenêtre interrogée et ses contrôles (coordonnées client).
+    accroche: (isize, Vec<RECT>),
+    /// Crans de molette au-dessus du contrôle le plus précis.
+    niveau: usize,
+    /// Ce que l'appui visait : le relâcher prend exactement ce qui était éclairé.
+    vise: Option<RECT>,
     /// Maj était enfoncée à l'appui : le clic prend l'écran, pas la fenêtre.
     maj: bool,
     /// La sélection a été ouverte pour FILMER une zone (voir
@@ -378,6 +405,8 @@ impl Drop for Etat {
         let _ = unsafe { DeleteObject(self.police.into()) };
     }
 }
+
+static NUMERO_DE_CAPTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 thread_local! {
     static ETAT: RefCell<Option<Etat>> = const { RefCell::new(None) };
@@ -440,7 +469,8 @@ pub fn lancer() {
         return;
     }
     // AVANT de créer notre fenêtre : elle couvrirait tout.
-    let fenetres = fenetres_visibles(POINT { x, y }, largeur, hauteur);
+    let (poignees_fenetres, fenetres): (Vec<isize>, Vec<RECT>) =
+        fenetres_visibles(POINT { x, y }, largeur, hauteur).into_iter().unzip();
     let taille = (largeur * hauteur * 4) as usize;
     let Some(mut sombre) = Surface::nouvelle(largeur, hauteur) else { return };
     let Some(tampon) = Surface::nouvelle(largeur, hauteur) else { return };
@@ -483,6 +513,14 @@ pub fn lancer() {
             appui_droit: false,
             fenetres,
             survol: None,
+            poignees_fenetres,
+            chercheur: crate::win32::accroche::Chercheur::demarrer(hwnd),
+            // Un numéro par capture : une réponse tardive de la précédente est ignorée. Pas un par demande, sinon
+            // toutes les réponses seraient périmées tant que la souris bouge (la cible filtre déjà sur le point).
+            numero: NUMERO_DE_CAPTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            accroche: (0, Vec::new()),
+            niveau: 0,
+            vise: None,
             maj: false,
             pour_filmer: POUR_FILMER.with(|p| p.replace(false)),
             ecran_aide: {
@@ -553,11 +591,11 @@ pub fn prendre_resultat() -> Option<Resultat> {
 /// `WorkerW`) : un clic sur le fond d'écran prend l'écran, pas « la fenêtre du
 /// bureau ». Le cadre est celui que DWM DESSINE (`DWMWA_EXTENDED_FRAME_BOUNDS`),
 /// sans la bordure invisible de redimensionnement que `GetWindowRect` compte.
-fn fenetres_visibles(origine: POINT, largeur: i32, hauteur: i32) -> Vec<RECT> {
+fn fenetres_visibles(origine: POINT, largeur: i32, hauteur: i32) -> Vec<(isize, RECT)> {
     unsafe extern "system" fn une(hwnd: HWND, lparam: LPARAM) -> BOOL {
         // SAFETY : `lparam` est l'adresse du `Vec` de `fenetres_visibles`, vivant
         // pendant tout l'`EnumWindows`.
-        let liste = unsafe { &mut *(lparam.0 as *mut Vec<RECT>) };
+        let liste = unsafe { &mut *(lparam.0 as *mut Vec<(isize, RECT)>) };
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
                 return BOOL(1);
@@ -594,23 +632,23 @@ fn fenetres_visibles(origine: POINT, largeur: i32, hauteur: i32) -> Vec<RECT> {
                 if liste.len() < 12 {
                     crate::diag!("[capture] fenêtre {} : {},{} → {},{}", classe, r.left, r.top, r.right, r.bottom);
                 }
-                liste.push(r);
+                liste.push((hwnd.0 as isize, r));
             }
         }
         BOOL(1)
     }
-    let mut liste: Vec<RECT> = Vec::new();
-    let _ = unsafe { EnumWindows(Some(une), LPARAM(&mut liste as *mut Vec<RECT> as isize)) };
+    let mut liste: Vec<(isize, RECT)> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(une), LPARAM(&mut liste as *mut Vec<(isize, RECT)> as isize)) };
     liste
         .into_iter()
-        .filter_map(|r| {
+        .filter_map(|(hwnd, r)| {
             let client = RECT {
                 left: r.left - origine.x,
                 top: r.top - origine.y,
                 right: r.right - origine.x,
                 bottom: r.bottom - origine.y,
             };
-            borner(client, largeur, hauteur)
+            borner(client, largeur, hauteur).map(|r| (hwnd, r))
         })
         .collect()
 }
@@ -1034,9 +1072,9 @@ unsafe fn dessiner_cadre(dc: HDC, sel: RECT, e: i32) {
 
 /// L'aide des gestes, centrée en haut de l'écran `ecran` (client).
 unsafe fn dessiner_aide(dc: HDC, police: HFONT, ecran: RECT, dpi: i32) {
-    let mut texte: Vec<u16> = AIDE.encode_utf16().collect();
+    let mut texte: Vec<u16> = crate::ui::langue::traduire(AIDE).encode_utf16().collect();
     let (h, marge) = (AIDE_HAUTEUR * dpi / 96, AIDE_MARGE * dpi / 96);
-    let l = (760 * dpi / 96).min(ecran.right - ecran.left);
+    let l = (1000 * dpi / 96).min(ecran.right - ecran.left);
     let x = ecran.left + (ecran.right - ecran.left - l) / 2;
     let mut boite = RECT { left: x, top: ecran.top + marge, right: x + l, bottom: ecran.top + marge + h };
     unsafe {
@@ -1192,6 +1230,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let Some(e) = garde.as_mut() else { return };
                 e.curseur = p;
                 e.maj = wparam.0 & MK_SHIFT != 0;
+                e.vise = if wparam.0 & MK_CONTROL != 0 {
+                    fenetre_sous(&e.fenetres, p)
+                } else {
+                    cible_sous(e, p).map(|(_, r)| r)
+                };
                 let libre = e.geste.is_none();
                 // ⛔ **LES BOUTONS SONT TESTÉS EN PREMIER.** Quand la barre tombe
                 // DEDANS la zone — écran entier, ou pas la place dehors — un clic
@@ -1236,7 +1279,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let bouge = e.curseur != p;
                 e.curseur = p;
                 // Le survol d'une fenêtre ne repeint que quand il CHANGE de fenêtre.
-                let survol = if e.zone.is_none() && e.geste.is_none() { fenetre_sous(&e.fenetres, p) } else { None };
+                let cible = if e.zone.is_none() && e.geste.is_none() { cible_sous(e, p) } else { None };
+                if let Some((fenetre, _)) = cible.filter(|_| bouge) {
+                    demander_l_accroche(e, fenetre, p);
+                }
+                let survol = cible.map(|(_, r)| r);
                 let survol_change = survol != e.survol;
                 e.survol = survol;
                 // ⛔ **ON NE REPEINT QUE PENDANT UN GESTE.** `peindre` recopie
@@ -1287,7 +1334,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     _ => None,
                 };
                 let fenetre = match &geste {
-                    Geste::Tracer { ancre, .. } if !e.maj => fenetre_sous(&e.fenetres, *ancre),
+                    Geste::Tracer { .. } if !e.maj => e.vise,
                     _ => None,
                 };
                 e.survol = None;
@@ -1355,6 +1402,56 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 unsafe { SetCursor(Some(curseur)) };
             }
             return LRESULT(1);
+        }
+        // La molette élargit (vers la fenêtre entière) ou resserre la cible.
+        WM_MOUSEWHEEL => {
+            let cran = (wparam.0 >> 16) as u16 as i16;
+            ETAT.with(|e| {
+                let Ok(mut garde) = e.try_borrow_mut() else { return };
+                let Some(e) = garde.as_mut() else { return };
+                if e.zone.is_some() || e.geste.is_some() || cran == 0 {
+                    return;
+                }
+                let avant = e.survol;
+                e.niveau = if cran > 0 { (e.niveau + 1).min(16) } else { e.niveau.saturating_sub(1) };
+                e.survol = cible_sous(e, e.curseur).map(|(_, r)| r);
+                // Au sommet, les crans en trop ne doivent pas avoir à être redescendus un à un.
+                if cran > 0 && e.survol == avant {
+                    e.niveau -= 1;
+                }
+            });
+            let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
+            return LRESULT(0);
+        }
+        crate::win32::accroche::WM_ACCROCHE => {
+            let Some(reponse) = crate::win32::accroche::prendre() else { return LRESULT(0) };
+            let change = ETAT.with(|e| {
+                let Ok(mut garde) = e.try_borrow_mut() else { return false };
+                let Some(e) = garde.as_mut() else { return false };
+                if reponse.numero != e.numero || e.zone.is_some() || e.geste.is_some() {
+                    return false;
+                }
+                let origine = e.origine;
+                let chaine = reponse
+                    .chaine
+                    .iter()
+                    .map(|r| RECT {
+                        left: r.left - origine.x,
+                        top: r.top - origine.y,
+                        right: r.right - origine.x,
+                        bottom: r.bottom - origine.y,
+                    })
+                    .collect();
+                e.accroche = (reponse.fenetre, chaine);
+                let survol = cible_sous(e, e.curseur).map(|(_, r)| r);
+                let change = survol != e.survol;
+                e.survol = survol;
+                change
+            });
+            if change {
+                let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
+            }
+            return LRESULT(0);
         }
         WM_RBUTTONDOWN => {
             ETAT.with(|e| {

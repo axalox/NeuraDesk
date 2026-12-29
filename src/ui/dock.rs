@@ -3162,6 +3162,18 @@ impl Dock {
             hidden: false,
             sorte: SorteEspace::Rond,
         });
+        // ⭐ **APPLET « ÉTAGÈRE DE FICHIERS »** (voir `win32::cef_etagere`) — EN DERNIER (après Équations), même règle.
+        icons.push(Icon {
+            label: 'x',
+            color: bar_fg,
+            has_texture: false,
+            external_texture: true,
+            is_spacer: false,
+            spacer_size: 0.0,
+            zone_height: 0.0, zone_lead: 0.0, zone_columns: DEFAULT_ZONE_COLUMNS, zone_locked: false, zone_show_name: false, zone_permanent: false,
+            hidden: false,
+            sorte: SorteEspace::Rond,
+        });
         // Les épingles de la VRAIE barre des tâches Windows (voir
         // `win32::taskbar_pins`) ne sont PAS créées ici — voir
         // `ensure_winpin_capacity`, appelée PLUS TARD par `app::run`, après
@@ -7836,6 +7848,12 @@ impl Dock {
             .enumerate()
             .map(|(i, rect)| self.rogner_a_ce_qui_est_dessine(i, rect?, &zones, layout))
             .collect()
+    }
+
+    /// La partie VISIBLE de la case de `index`, magnification comprise ; `None` si le défilement la cache. C'est là que la
+    /// barre accepte un dépôt (voir `win32::depot_fichiers`), comme `icon_at` pour un clic.
+    pub fn case_visible(&self, index: usize, layout: &DockLayout) -> Option<[f32; 4]> {
+        self.rogner_a_ce_qui_est_dessine(index, self.presented_rect(index, layout)?, &self.zone_clips(layout), layout)
     }
 
     /// `rect` de l'icône `index` rogné à ce que sa découpe dessine (voir
@@ -13429,6 +13447,8 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.set_icon_hidden(base - 4, true);
         // ⚠️ **ET LA CINQUIÈME à l'ajout de l'applet Équations** (2026-12-25, 65ᵉ applet), même raison.
         dock.set_icon_hidden(base - 5, true);
+        // ⚠️ **ET LA SIXIÈME à l'ajout de l'applet Étagère de fichiers** (2026-12-29, 66ᵉ applet), même raison.
+        dock.set_icon_hidden(base - 6, true);
         dock.empilement_force = Some(reglage);
         dock
     }
@@ -13474,6 +13494,21 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         let instance = dock.external_icon_instance(derniere, &layout).unwrap();
         assert_eq!((instance.rect, instance.bascule), (entiere, angle));
         assert_eq!(dock.external_icon_instance(premiere, &layout).unwrap().bascule, 0.0);
+    }
+
+    /// La case de dépôt suit ce qui est à l'écran : rien pour une icône rejetée hors de la barre, jamais hors de la découpe.
+    #[test]
+    fn la_case_visible_ne_sort_jamais_de_ce_qui_est_dessine() {
+        let layout = geometry_layout();
+        let dock = dock_qui_deborde(crate::ui::empilement::Empilement::DEFAUT);
+        let clip = Dock::lateral_clip(&layout);
+        let gauche = rects_de_gauche(&dock, &layout);
+        assert!(gauche.iter().any(|&(i, _)| dock.case_visible(i, &layout).is_none()), "prémisse : des icônes sont cachées");
+        for (i, _) in gauche {
+            if let Some([_, y, _, h]) = dock.case_visible(i, &layout) {
+                assert!(h > 0.0 && y >= clip[1] && y + h <= clip[1] + clip[3], "{i}");
+            }
+        }
     }
 
     #[test]
@@ -16797,14 +16832,15 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         // ⚠️ **JUSQU'À 60** — l'applet ASCII art (2026-12-19), même raison.
         // ⚠️ **JUSQU'À 61** — l'applet Flux RSS (2026-12-20), même raison.
         // ⚠️ **JUSQU'À 62** — l'applet Gestionnaire de tâches (2026-12-22), même raison.
-        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 92, 93];
+        // ⚠️ **JUSQU'À 64** — l'applet Étagère de fichiers (2026-12-29), même raison.
+        let avant = vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 92, 93];
         dock.set_icon_order(avant.clone(), vec![], vec![], vec![]);
 
         // --- RETRAIT de l'épingle 5 ---
         dock.decaler_le_bloc_des_epingles(5, limite, true);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 92, 93],
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 92, 93],
             "sa citation part, celles de ]5, 92[ reculent d'un cran, et RIEN au-dessus ne bouge"
         );
 
@@ -16812,7 +16848,7 @@ fn saved_spacer_capacity_never_goes_below_winpin_end() {
         dock.decaler_le_bloc_des_epingles(5, limite, false);
         assert_eq!(
             barre(&dock),
-            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 92, 93],
+            vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 92, 93],
             "l'ajout est l'inverse du retrait — la citation de 5, elle, est reposée par l'APPELANT"
         );
     }

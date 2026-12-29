@@ -77,7 +77,8 @@
        `--menu-zone-rgb` ci-dessus. 0.28 → 0.4 → 0.52, même raison que le
        survol ci-dessus (garder l'état actif nettement plus marqué que le
        survol). */
-    background: rgba(var(--menu-active-rgb, 255, 255, 255), calc(0.52 * var(--popup-fond-alpha, 1)));
+    /* Presque opaque, quel que soit le fond : à 0.52 le texte sombre tombait sur un gris moyen. */
+    background: rgba(var(--menu-active-rgb, 255, 255, 255), .9);
     /* ⛔ **LE TEXTE PASSE SUR LE PÔLE OPPOSÉ.** `--menu-active-rgb` EST la
        couleur du texte : à 0.52 sur le fond, elle donne un aplat CLAIR, et
        du texte blanc dessus est invisible — mesuré sur une capture le
@@ -166,6 +167,21 @@
     color: rgba(var(--menu-on-accent-rgb, 0, 0, 0), min(1, var(--popup-alpha, 1)));
     font-weight: 600;
   }
+  /* --- Lecture en cours et vumètre ------------------------------------ */
+  #media[hidden] { display: none; }
+  .morceau { display: flex; gap: 10px; align-items: center; width: 320px; }
+  #pochette { width: 64px; height: 64px; object-fit: cover; border-radius: var(--nd-rayon-controle); flex: 0 0 auto; }
+  #pochette[hidden] { display: none; }
+  .infos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .infos div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #m-titre { font-size: 15px; font-weight: 600; }
+  #m-temps { display: flex; align-items: center; gap: 6px; width: 320px; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #m-temps[hidden] { display: none; }
+  .piste { flex: 1; height: 5px; border-radius: 3px; overflow: hidden; background: rgba(var(--menu-zone-rgb, 255, 255, 255), calc(0.35 * var(--popup-fond-alpha, 1))); }
+  /* Le vumètre est un enfant de la colonne : sans ceci, `flex: 1` l'écraserait en hauteur. */
+  .menu > .piste { flex: 0 0 5px; }
+  #vu { width: var(--vu, 0%); }
+  .piste > div { height: 100%; background: rgba(var(--menu-accent-rgb, 255, 255, 255), calc(0.9 * var(--popup-fond-alpha, 1))); }
   .app-vide {
     font-size: 13px;
     opacity: calc(0.6 * max(1, var(--popup-alpha, 1)));
@@ -180,7 +196,20 @@
        état (toutes les 500 ms) arracherait le curseur sous la main qui le
        glisse — même leçon que `voicemeeter.html` (doc de `channelRow`). -->
   <div class="menu" id="menu">
+    <div id="media" hidden>
+      <h2>Lecture en cours</h2>
+      <div class="morceau">
+        <img id="pochette" alt="" hidden>
+        <div class="infos">
+          <div id="m-titre" data-no-i18n="1"></div>
+          <div id="m-artiste" data-no-i18n="1"></div>
+          <div id="m-album" data-no-i18n="1"></div>
+        </div>
+      </div>
+      <div id="m-temps" hidden><span id="m-position"></span><div class="piste"><div id="m-barre" style="width: 0"></div></div><span id="m-duree"></span></div>
+    </div>
     <div id="sorties"></div>
+    <div class="piste" title="Niveau de sortie"><div id="vu"></div></div>
     <div id="applications">
       <h2>Applications</h2>
       <div id="apps"></div>
@@ -201,6 +230,43 @@
     function go(...segments) {
       location.href = "neuradesk://sound/" + segments.map(encodeURIComponent).join("/");
     }
+
+    // ---- Le volume à la molette ----------------------------------------
+    // Sur le curseur d'une application : son volume. Sur les listes (et les noms) quand le panneau déborde : on fait
+    // défiler, comme partout. Ailleurs : le volume de sortie.
+    // Les deltas sont groupés : deux `location.href` rapprochés s'écraseraient.
+    let molette = null; // { pid, delta } ; pid null = la sortie
+
+    function envoyerMolette() {
+      if (!molette) return;
+      const { pid, delta } = molette;
+      molette = null;
+      if (!delta) return;
+      if (pid === null) go("molette-sortie", String(delta));
+      else go("molette-app", pid, String(delta));
+    }
+
+    function panneauDeborde(noeud) {
+      for (let n = noeud; n && n !== document.body; n = n.parentElement) {
+        if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+      }
+      return document.documentElement.scrollHeight > window.innerHeight + 1;
+    }
+
+    document.addEventListener("wheel", (e) => {
+      const curseur = e.target.closest(".app-row input, .app-row .app-value");
+      if (!curseur && e.target.closest("#sorties-liste, #entrees, .app-row") && panneauDeborde(e.target)) return;
+      e.preventDefault();
+      // `wheelDeltaY` (120 par cran attendu, positif vers le haut) plutôt que `deltaY`, qui dépend du zoom de la page ;
+      // `deltaY` sert de repli si un petit delta y est arrondi à zéro.
+      const pid = curseur ? curseur.closest(".app-row").dataset.pid : null;
+      if (molette && molette.pid !== pid) envoyerMolette();
+      if (!molette) {
+        molette = { pid, delta: 0 };
+        setTimeout(envoyerMolette, 30);
+      }
+      molette.delta += e.wheelDeltaY || -e.deltaY;
+    }, { passive: false });
 
     function el(tag, attrs, children) {
       const node = document.createElement(tag);
@@ -335,7 +401,7 @@
       // `data-i18n-ctx` : « Couper » seul vaut « Cut » au dictionnaire, et
       // c'est un bouton MUET (voir assets/i18n/en.tsv, `son|Couper`).
       const mute = el("button", { class: "app-mute", "data-i18n-ctx": "son" }, [app.muted ? "Réactiver" : "Couper"]);
-      const row = el("div", { class: "app-row" }, [nom, curseur, valeur, mute]);
+      const row = el("div", { class: "app-row", "data-pid": String(app.pid) }, [nom, curseur, valeur, mute]);
 
       curseur.addEventListener("input", () => {
         valeur.textContent = curseur.value + "%";
@@ -418,6 +484,55 @@
     let lastSortiesJson = null;
     let lastEntreesJson = null;
 
+    // ---- Lecture en cours ----------------------------------------------
+    // { titre, artiste, album, lecture, vitesse, positionMs, dureeMs } ou null. Rust n'envoie que
+    // les CHANGEMENTS : entre deux envois, la barre avance ici.
+    let morceau = null;
+    let recuA = 0;
+
+    function duree(ms) {
+      const s = Math.floor(ms / 1000);
+      const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, "0");
+      return h ? h + ":" + String(m).padStart(2, "0") + ":" + r : m + ":" + r;
+    }
+
+    function avancer() {
+      const temps = document.getElementById("m-temps");
+      const connu = !!morceau && morceau.dureeMs > 0;
+      temps.hidden = !connu;
+      if (!connu) return;
+      const ecoule = morceau.lecture ? (performance.now() - recuA) * (morceau.vitesse || 1) : 0;
+      const position = Math.min(morceau.dureeMs, morceau.positionMs + ecoule);
+      document.getElementById("m-position").textContent = duree(position);
+      document.getElementById("m-duree").textContent = duree(morceau.dureeMs);
+      document.getElementById("m-barre").style.width = (100 * position / morceau.dureeMs) + "%";
+    }
+    setInterval(avancer, 500);
+
+    window.media = function (m) {
+      morceau = m;
+      recuA = performance.now();
+      document.getElementById("media").hidden = !m || !(m.titre || m.artiste);
+      for (const [id, texte] of [["m-titre", m && m.titre], ["m-artiste", m && m.artiste], ["m-album", m && m.album]]) {
+        const ligne = document.getElementById(id);
+        ligne.textContent = texte || "";
+        ligne.title = texte || "";
+      }
+      avancer();
+    };
+
+    window.pochette = function (adresse) {
+      const image = document.getElementById("pochette");
+      image.hidden = !adresse;
+      if (adresse) image.src = adresse;
+      else image.removeAttribute("src");
+    };
+
+    window.vumetre = function (niveau) {
+      // Sur la racine, pas sur la barre : `menu.js` observe la boîte et la remesurerait à chaque niveau.
+      document.documentElement.style.setProperty("--vu", niveau + "%");
+    };
+
     window.setState = function (next) {
       const nextJson = JSON.stringify(next);
       if (nextJson === lastStateJson) return;
@@ -444,6 +559,9 @@
     };
 
     render();
+    // Différé : `menu.js` navigue aussi au chargement, et deux `location.href` du même instant
+    // s'annulent.
+    setTimeout(() => go("ready"), 300);
   </script>
 <script src="menu.js"></script>
 </body>

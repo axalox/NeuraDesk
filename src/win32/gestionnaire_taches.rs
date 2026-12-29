@@ -14,18 +14,19 @@
 //!   « oui » pourrait tuer un AUTRE processus que celui qui était affiché.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME};
+use crate::win32::connexions::Connexion;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
-    GetActiveProcessorCount, GetCurrentProcessId, GetProcessTimes, OpenProcess, TerminateProcess, ALL_PROCESSOR_GROUPS,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    GetActiveProcessorCount, GetCurrentProcessId, GetPriorityClass, GetProcessTimes, OpenProcess, TerminateProcess, ALL_PROCESSOR_GROUPS,
+    PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 
 /// Le panneau redemande à chaque frame ; passé ce délai sans demande, le fil cesse de relever.
@@ -53,6 +54,8 @@ pub struct Processus {
     pub acces: bool,
     /// Heure de création (centaines de ns) — l'identité réelle d'un `pid`.
     pub creation: u64,
+    /// La classe de priorité Windows (`GetPriorityClass`) ; 0 si illisible.
+    pub priorite: u32,
 }
 
 fn en_u64(f: FILETIME) -> u64 {
@@ -67,6 +70,7 @@ struct Brut {
     fils: u32,
     /// `(création, temps processeur, mémoire)` si lisible.
     compteurs: Option<(u64, u64, u64)>,
+    priorite: u32,
 }
 
 fn instantane() -> Vec<Brut> {
@@ -80,6 +84,7 @@ fn instantane() -> Vec<Brut> {
             let long = entree.szExeFile.iter().position(|&c| c == 0).unwrap_or(entree.szExeFile.len());
             let pid = entree.th32ProcessID;
             let mut compteurs = None;
+            let mut priorite = 0;
             if pid != 0 {
                 if let Ok(processus) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                     let (mut creation, mut fin, mut noyau, mut utilisateur) = Default::default();
@@ -88,6 +93,7 @@ fn instantane() -> Vec<Brut> {
                         let octets = if GetProcessMemoryInfo(processus, &mut memoire, memoire.cb).is_ok() { memoire.WorkingSetSize as u64 } else { 0 };
                         compteurs = Some((en_u64(creation), en_u64(noyau) + en_u64(utilisateur), octets));
                     }
+                    priorite = GetPriorityClass(processus);
                     let _ = CloseHandle(processus);
                 }
             }
@@ -97,6 +103,7 @@ fn instantane() -> Vec<Brut> {
                 nom: String::from_utf16_lossy(&entree.szExeFile[..long]),
                 fils: entree.cntThreads,
                 compteurs,
+                priorite,
             });
             suite = Process32NextW(instantane, &mut entree).is_ok();
         }
@@ -144,7 +151,7 @@ impl Releveur {
                     }
                     None => (0, 0, 0.0),
                 };
-                Processus { pid: b.pid, parent: b.parent, nom: b.nom, cpu, memoire, fils: b.fils, acces: b.compteurs.is_some(), creation }
+                Processus { pid: b.pid, parent: b.parent, nom: b.nom, cpu, memoire, fils: b.fils, acces: b.compteurs.is_some(), creation, priorite: b.priorite }
             })
             .collect()
     }
@@ -155,6 +162,18 @@ impl Releveur {
 // ---------------------------------------------------------------------------
 
 static DEMANDE_MS: AtomicU32 = AtomicU32::new(0);
+/// La vue « Ports » est montrée : le fil relève aussi les connexions.
+static VUE_PORTS: AtomicBool = AtomicBool::new(false);
+static CONNEXIONS: Mutex<Vec<Connexion>> = Mutex::new(Vec::new());
+
+pub fn montrer_les_ports(oui: bool) {
+    VUE_PORTS.store(oui, Ordering::Relaxed);
+}
+
+/// Les connexions du dernier relevé (vide hors de la vue « Ports »).
+pub fn connexions() -> Vec<Connexion> {
+    CONNEXIONS.lock().map(|c| c.clone()).unwrap_or_default()
+}
 /// Le dernier relevé et son numéro (le panneau ne repousse que ce qui a changé).
 static DERNIER: Mutex<Option<(u32, Vec<Processus>)>> = Mutex::new(None);
 static DEPART: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -180,6 +199,11 @@ pub fn demander() {
                 }
                 numero = numero.wrapping_add(1);
                 let liste = releveur.relever();
+                // Relevées AVANT de verrouiller : le fil principal ne doit pas attendre sur Windows.
+                let relevees = if VUE_PORTS.load(Ordering::Relaxed) { crate::win32::connexions::lister() } else { Vec::new() };
+                if let Ok(mut connexions) = CONNEXIONS.lock() {
+                    *connexions = relevees;
+                }
                 if let Ok(mut dernier) = DERNIER.lock() {
                     *dernier = Some((numero, liste));
                 }
@@ -235,39 +259,56 @@ pub fn refus(cible: &Processus, moi: u32) -> Option<String> {
     None
 }
 
-/// Termine le processus `pid` — seulement s'il est TOUJOURS celui qu'on a vu (`creation`).
-pub fn terminer(pid: u32, creation: u64) -> Result<(), String> {
+/// Un descripteur de processus, fermé à la sortie.
+#[derive(Debug)]
+pub struct Poignee(pub HANDLE);
+
+impl Drop for Poignee {
+    fn drop(&mut self) {
+        // SAFETY : descripteur ouvert par `ouvrir_verifie`, fermé une seule fois.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Ouvre `pid` avec `droits` pour AGIR dessus — seulement s'il est permis (voir [`refus`], jugé sur
+/// `liste`, fraîche) et s'il est TOUJOURS celui qu'on a vu (`creation`).
+pub fn ouvrir_verifie(liste: &[Processus], pid: u32, creation: u64, droits: PROCESS_ACCESS_RIGHTS) -> Result<Poignee, String> {
+    const AUTRE: &str = "Ce numéro désigne maintenant un autre processus : rien n'a été fait.";
     // SAFETY : sans argument pointeur.
     let moi = unsafe { GetCurrentProcessId() };
-    let liste = instantane_pour_refus();
     let Some(cible) = liste.iter().find(|p| p.pid == pid) else {
         return Err("Ce processus n'existe plus.".into());
     };
     if let Some(raison) = refus(cible, moi) {
         return Err(raison);
     }
-    if cible.creation != creation {
-        return Err("Ce numéro désigne maintenant un autre processus : rien n'a été terminé.".into());
+    if creation == 0 || cible.creation != creation {
+        return Err(AUTRE.into());
     }
-    // SAFETY : descripteur fermé juste après.
+    // SAFETY : le descripteur est confié à `Poignee`, qui le ferme.
     unsafe {
-        let processus = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-            .map_err(|e| format!("Windows refuse d'ouvrir ce processus : {e}"))?;
+        let processus = Poignee(
+            OpenProcess(droits | PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                .map_err(|e| format!("Windows refuse d'ouvrir ce processus : {e}"))?,
+        );
         // Une dernière vérification SUR LE DESCRIPTEUR : entre la liste et l'ouverture, le pid a pu changer.
         let (mut c, mut f, mut n, mut u) = Default::default();
-        let meme = GetProcessTimes(processus, &mut c, &mut f, &mut n, &mut u).is_ok() && en_u64(c) == creation;
-        let resultat = if meme {
-            TerminateProcess(processus, 1).map_err(|e| format!("Windows refuse de le terminer : {e}"))
-        } else {
-            Err("Ce numéro désigne maintenant un autre processus : rien n'a été terminé.".into())
-        };
-        let _ = CloseHandle(processus);
-        resultat
+        if GetProcessTimes(processus.0, &mut c, &mut f, &mut n, &mut u).is_err() || en_u64(c) != creation {
+            return Err(AUTRE.into());
+        }
+        Ok(processus)
     }
 }
 
-/// La liste fraîche pour juger un refus : parentés et heures de création à jour.
-fn instantane_pour_refus() -> Vec<Processus> {
+/// Termine le processus `pid` — voir [`ouvrir_verifie`].
+pub fn terminer(pid: u32, creation: u64) -> Result<(), String> {
+    let processus = ouvrir_verifie(&liste_fraiche(), pid, creation, PROCESS_TERMINATE)?;
+    // SAFETY : descripteur valide tant que `processus` vit.
+    unsafe { TerminateProcess(processus.0, 1) }.map_err(|e| format!("Windows refuse de le terminer : {e}"))
+}
+
+/// La liste fraîche pour juger un refus : parentés, heures de création et priorités à jour.
+pub fn liste_fraiche() -> Vec<Processus> {
     instantane()
         .into_iter()
         .map(|b| Processus {
@@ -279,6 +320,7 @@ fn instantane_pour_refus() -> Vec<Processus> {
             fils: b.fils,
             acces: b.compteurs.is_some(),
             creation: b.compteurs.map_or(0, |(c, _, _)| c),
+            priorite: b.priorite,
         })
         .collect()
 }
@@ -288,7 +330,7 @@ mod tests {
     use super::*;
 
     fn p(pid: u32, parent: u32, nom: &str) -> Processus {
-        Processus { pid, parent, nom: nom.into(), cpu: 0.0, memoire: 0, fils: 1, acces: true, creation: u64::from(pid) * 10 }
+        Processus { pid, parent, nom: nom.into(), cpu: 0.0, memoire: 0, fils: 1, acces: true, creation: u64::from(pid) * 10, priorite: 0 }
     }
 
     #[test]
@@ -333,7 +375,7 @@ mod tests {
     fn terminer_refuse_notre_propre_processus() {
         // SAFETY : sans argument pointeur.
         let moi = unsafe { GetCurrentProcessId() };
-        let creation = instantane_pour_refus().into_iter().find(|p| p.pid == moi).map_or(0, |p| p.creation);
+        let creation = liste_fraiche().into_iter().find(|p| p.pid == moi).map_or(0, |p| p.creation);
         assert!(terminer(moi, creation).unwrap_err().contains("NeuraDesk"));
     }
 
@@ -343,7 +385,7 @@ mod tests {
         use std::os::windows::process::CommandExt;
         let mut enfant = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000).stdout(std::process::Stdio::null()).spawn().unwrap();
         let pid = enfant.id();
-        let creation = instantane_pour_refus().into_iter().find(|p| p.pid == pid).map(|p| p.creation).unwrap();
+        let creation = liste_fraiche().into_iter().find(|p| p.pid == pid).map(|p| p.creation).unwrap();
         let refuse = terminer(pid, creation + 1);
         assert!(refuse.unwrap_err().contains("autre processus"));
         assert!(enfant.try_wait().unwrap().is_none(), "le processus vit toujours");

@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  win32::cef_doublons — la fenêtre « Doublons », ouverte depuis le menu d'un panneau de dossier.
+  ⚠️ L'état vient de Rust (`window.setState`) ; la page n'envoie que des numéros, jamais de chemin.
+  ⚠️ AUCUN `background` sur <html>/<body> : le fond est le bureau flouté que Rust dessine sous la page.
+  ⛔ Un test Rust lit ce fichier : chaque verbe de `go` est écrit en toutes lettres.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+  :root {
+    --fg: var(--popup-fg-rgb, 255, 255, 255);
+    --ac: var(--popup-accent-rgb, 255, 255, 255);
+    --carte: rgba(0, 0, 0, 0.22);
+    --ctrl: rgba(var(--fg), 0.30);
+    --ctrl-survol: rgba(var(--fg), 0.42);
+    --ctrl-lisere: inset 0 0 0 1px rgba(var(--fg), 0.22);
+  }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--nd-police);
+    font-size: 13px;
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    user-select: none;
+  }
+  button { all: unset; box-sizing: border-box; cursor: pointer; border-radius: var(--nd-rayon-petit);
+    background: var(--ctrl); box-shadow: var(--ctrl-lisere); padding: 5px 10px; }
+  button:hover { background: var(--ctrl-survol); }
+  button:disabled { opacity: .4; cursor: default; }
+  #barre { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; }
+  #titre { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  #fermer { padding: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+  #fermer .ico { width: 18px; height: 18px; }
+  #haut { padding: 0 12px 6px 12px; }
+  #racine { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .75; }
+  #message { margin: 4px 0 0 0; }
+  #message:empty { display: none; }
+  #corps { flex: 1; min-height: 0; overflow: auto; padding: 0 12px; }
+  .groupe { background: var(--carte); border-radius: var(--nd-rayon-grand); padding: 8px 10px; margin: 0 0 8px 0; }
+  .entete { font-size: 11px; font-weight: 600; opacity: .65; margin: 0 0 4px 0; }
+  .fichier { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .fichier input { flex: 0 0 auto; width: 15px; height: 15px; margin: 0; }
+  .fichier span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .fichier button { flex: 0 0 auto; padding: 1px 7px; font-size: 11px; }
+  #pied { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px 10px 12px; }
+  /* Deux rangées voulues : la recherche, puis les copies — la corbeille seule à droite. */
+  #pied .rangee { flex-basis: 100%; }
+  #pied .espace { flex: 1; }
+</style>
+</head>
+<body>
+  <div id="barre">
+    <span id="titre">Recherche de doublons</span>
+    <button id="fermer" title="Fermer"><span class="ico ico-x"></span></button>
+  </div>
+  <div id="haut">
+    <span id="racine" data-no-i18n></span>
+    <div id="message"></div>
+  </div>
+  <div id="corps"></div>
+  <div id="pied">
+    <button id="choisir">Choisir un dossier…</button>
+    <button id="relancer">Relancer</button>
+    <button id="annuler">Arrêter</button>
+    <span class="rangee"></span>
+    <button id="cocher">Cocher les copies</button>
+    <span class="espace"></span>
+    <button id="supprimer">Mettre à la corbeille</button>
+  </div>
+<script>
+  function go(...segments) {
+    location.href = "neuradesk://doublons/" + segments.map(encodeURIComponent).join("/");
+  }
+  const par = (id) => document.getElementById(id);
+  const coches = new Set();
+  let etat = null;
+  let listeAffichee = -1;
+  let aConfirmer = false;
+
+  function taille(octets) {
+    const unites = ["o", "Ko", "Mo", "Go", "To"];
+    let n = octets, i = 0;
+    while (n >= 1024 && i < unites.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + unites[i];
+  }
+  function el(tag, classe, texte) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texte !== undefined) e.textContent = texte;
+    return e;
+  }
+
+  // Un groupe ne se coche jamais en entier : la dernière case libre est bloquée (Rust le refuse aussi).
+  function verrouiller(carte, nombre) {
+    const cases = [...carte.querySelectorAll("input")];
+    const cochees = cases.filter((c) => c.checked).length;
+    cases.forEach((c) => { c.disabled = !c.checked && cochees >= nombre - 1; });
+  }
+
+  function piedAJour() {
+    const travail = etat && etat.travail;
+    const enSuppression = Boolean(travail && travail.suppression);
+    par("choisir").disabled = enSuppression;
+    par("relancer").disabled = Boolean(travail) || !etat || !etat.racine;
+    par("annuler").disabled = !travail;
+    par("cocher").disabled = Boolean(travail) || !etat || !etat.groupes.length;
+    par("supprimer").disabled = Boolean(travail) || !coches.size;
+    par("supprimer").textContent = aConfirmer && coches.size
+      ? "Confirmer : " + coches.size + " fichiers à la corbeille"
+      : "Mettre à la corbeille";
+  }
+
+  function dessinerLaListe() {
+    const corps = par("corps");
+    corps.textContent = "";
+    etat.groupes.forEach((groupe, g) => {
+      const carte = el("div", "groupe");
+      carte.appendChild(el("div", "entete", groupe.nombre + " exemplaires de " + taille(groupe.taille)));
+      groupe.fichiers.forEach((chemin, f) => {
+        const ligne = el("div", "fichier");
+        const boite = el("input");
+        boite.type = "checkbox";
+        boite.dataset.cle = g + "." + f;
+        boite.onchange = () => {
+          if (boite.checked) coches.add(boite.dataset.cle); else coches.delete(boite.dataset.cle);
+          aConfirmer = false;
+          verrouiller(carte, groupe.nombre);
+          piedAJour();
+        };
+        const nom = el("span", "", "\u200E" + chemin);
+        nom.title = chemin;
+        nom.setAttribute("data-no-i18n", "");
+        const voir = el("button", "", "Afficher");
+        voir.onclick = () => go("montrer", g, f);
+        ligne.append(boite, nom, voir);
+        carte.appendChild(ligne);
+      });
+      corps.appendChild(carte);
+    });
+    if (etat.total > etat.groupes.length) {
+      corps.appendChild(el("div", "entete", etat.total + " groupes : seuls les plus lourds sont affichés"));
+    }
+  }
+
+  function texteDuTravail(t) {
+    if (t.suppression) return "Vérification puis envoi à la corbeille : " + t.compares + " sur " + t.aComparer;
+    if (t.phase === 0) return "Lecture du dossier : " + t.examines + " fichiers";
+    if (t.phase === 1) return "Comparaison rapide : " + t.compares + " sur " + t.aComparer;
+    return "Comparaison complète : " + t.compares + " sur " + t.aComparer;
+  }
+
+  window.setState = function (nouveau) {
+    etat = nouveau;
+    par("racine").textContent = etat.racine;
+    if (etat.travail) par("message").textContent = texteDuTravail(etat.travail);
+    else if (etat.total) par("message").textContent = etat.total + " groupes · " + taille(etat.gain) + " à récupérer" + (etat.message ? " · " + etat.message : "");
+    else par("message").textContent = etat.message;
+    if (etat.liste !== listeAffichee) {
+      listeAffichee = etat.liste;
+      coches.clear();
+      aConfirmer = false;
+      dessinerLaListe();
+    }
+    piedAJour();
+  };
+
+  par("barre").addEventListener("mousedown", (e) => { if (!e.target.closest("button")) go("deplacer"); });
+  par("fermer").onclick = () => go("fermer");
+  par("choisir").onclick = () => go("choisir");
+  par("relancer").onclick = () => go("relancer");
+  par("annuler").onclick = () => go("annuler");
+  // Le premier exemplaire (le plus ancien) de chaque groupe reste décoché.
+  par("cocher").onclick = () => {
+    coches.clear();
+    document.querySelectorAll(".groupe").forEach((carte, g) => {
+      carte.querySelectorAll("input").forEach((boite, f) => {
+        boite.checked = f > 0;
+        if (boite.checked) coches.add(boite.dataset.cle);
+      });
+      verrouiller(carte, etat.groupes[g].nombre);
+    });
+    aConfirmer = false;
+    piedAJour();
+  };
+  // Un double-clic n'est pas une confirmation : il faut un second geste, au moins 600 ms après le premier.
+  let armeA = 0;
+  par("supprimer").onclick = (e) => {
+    if (!aConfirmer) { aConfirmer = true; armeA = performance.now(); piedAJour(); return; }
+    if (e.detail > 1 || performance.now() - armeA < 600) return;
+    aConfirmer = false;
+    go("supprimer", listeAffichee, [...coches].join(","));
+    piedAJour();
+  };
+  piedAJour();
+  go("ready");
+</script>
+</body>
+</html>

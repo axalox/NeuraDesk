@@ -799,6 +799,7 @@ mod tests {
             "dossiers_images/a.png",
             "notes_images/a.png",
             "clipboard_history.toml",
+            "presse_papiers.chiffre",
             "icon_order.txt.avant-reserve-epingles",
             A_ADAPTER,
         ] {

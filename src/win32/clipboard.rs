@@ -8,6 +8,7 @@
 //! `%APPDATA%\NeuraDesk\clipboard_history.toml` (voir `config::
 //! load_clipboard_history`/`save_clipboard_history`).
 
+use super::presse_papiers_disque::{ecrire_protege, lire_protege};
 use windows::core::w;
 use windows::Win32::Foundation::{HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{BITMAPINFOHEADER, BITMAPV5HEADER, BI_BITFIELDS};
@@ -174,7 +175,7 @@ impl ClipboardEntry {
     /// `None` si absent, d'une autre version ou d'une autre taille de miniature (le décodage
     /// complet reprend alors, puis réécrit le cache).
     pub fn depuis_cache_vignette(chemin: &std::path::Path, width: u32, height: u32) -> Option<Self> {
-        let octets = std::fs::read(vignette_chemin(chemin)).ok()?;
+        let octets = lire_protege(&vignette_chemin(chemin)).ok()?;
         let (thumb_width, thumb_height, thumb_rgba) = lire_vignette(&octets, width, height)?;
         Some(ClipboardEntry::Image {
             width,
@@ -190,7 +191,7 @@ impl ClipboardEntry {
     /// Écrit le cache de miniature de cette entrée (sans effet pour du texte). Best-effort.
     pub fn ecrire_cache_vignette(&self) {
         if let ClipboardEntry::Image { width, height, fichier: Some(chemin), thumb_width, thumb_height, thumb_rgba, .. } = self {
-            let _ = std::fs::write(vignette_chemin(chemin), coder_vignette(*width, *height, *thumb_width, *thumb_height, thumb_rgba));
+            ecrire_protege(&vignette_chemin(chemin), &coder_vignette(*width, *height, *thumb_width, *thumb_height, thumb_rgba));
         }
     }
 
@@ -204,7 +205,7 @@ impl ClipboardEntry {
             ClipboardEntry::Image { width, height, rgba: Some(rgba), .. } => {
                 encode_png(*width, *height, rgba)
             }
-            ClipboardEntry::Image { fichier: Some(chemin), .. } => std::fs::read(chemin).ok(),
+            ClipboardEntry::Image { fichier: Some(chemin), .. } => lire_protege(chemin).ok(),
             ClipboardEntry::Image { .. } => None,
         }
     }
@@ -233,7 +234,7 @@ impl ClipboardEntry {
             ClipboardEntry::Text(_) => None,
             ClipboardEntry::Image { rgba: Some(rgba), .. } => Some(rgba.clone()),
             ClipboardEntry::Image { fichier: Some(chemin), .. } => {
-                let octets = std::fs::read(chemin).ok()?;
+                let octets = lire_protege(chemin).ok()?;
                 decode_png(&octets).map(|(_, _, rgba)| rgba)
             }
             ClipboardEntry::Image { .. } => None,

@@ -55,6 +55,7 @@ use crate::win32::debit_reseau;
 use crate::win32::moniteur_peripheriques::{self, Peripherique};
 use crate::win32::capteurs_cpu;
 use crate::win32::moniteur_gpu;
+use crate::win32::moniteur_gourmands;
 use crate::win32::moniteur_taches;
 use crate::win32::sysinfo::CpuSampler;
 
@@ -894,6 +895,10 @@ fn fil_de_mesure(nouvelles: Sender<Nouvelle>) {
         return;
     }
     let mut capteurs = Capteurs::new();
+    // Les programmes gourmands : un instantané de référence maintenant, puis un par minute.
+    moniteur_gourmands::elaguer(maintenant_s());
+    let mut gourmands = moniteur_gourmands::Releveur::default();
+    gourmands.relever();
     let mut cumuls: HashMap<Source, Cumul> = HashMap::new();
     loop {
         let maintenant = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -909,6 +914,12 @@ fn fil_de_mesure(nouvelles: Sender<Nouvelle>) {
         for (source, s) in sources {
             if let Some(minute) = cumuls.entry(source.clone()).or_default().ajouter(s) {
                 ajouter_a_l_historique(source.as_deref(), &minute);
+                if source.is_none() {
+                    let programmes = gourmands.relever();
+                    if !programmes.is_empty() {
+                        moniteur_gourmands::ajouter(&moniteur_gourmands::Releve { instant_s: minute.instant_s, programmes });
+                    }
+                }
                 if nouvelles.send(Nouvelle::Minute(source, minute)).is_err() {
                     return;
                 }

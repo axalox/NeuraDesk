@@ -193,6 +193,7 @@ macro_rules! jeu_couleur {
         pub const RSS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/rss.png"));
         pub const TACHES: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/taches.png"));
         pub const EQUATIONS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/equations.png"));
+        pub const ETAGERE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/etagere.png"));
         }
     };
 }
@@ -393,10 +394,12 @@ const RSS: Icone = Icone { png: texture::RSS_ICON_PNG, fluent: '\u{E7BC}', fluen
 const TACHES: Icone = Icone { png: texture::TACHES_ICON_PNG, fluent: '\u{E9D2}', fluent_couleur: fluent_couleur::TACHES, fluent_3d: fluent_3d::TACHES, energy: energy::TACHES };
 /// **L'APPLET « ÉQUATIONS »** (voir `win32::cef_equations`). Glyphe Segoe Fluent `E94E` (le signe égal des opérateurs).
 const EQUATIONS: Icone = Icone { png: texture::EQUATIONS_ICON_PNG, fluent: '\u{E94E}', fluent_couleur: fluent_couleur::EQUATIONS, fluent_3d: fluent_3d::EQUATIONS, energy: energy::EQUATIONS };
+/// **L'APPLET « ÉTAGÈRE DE FICHIERS »** (voir `win32::cef_etagere`). Glyphe Segoe Fluent `E8B7` (un dossier).
+const ETAGERE: Icone = Icone { png: texture::ETAGERE_ICON_PNG, fluent: '\u{E8B7}', fluent_couleur: fluent_couleur::ETAGERE, fluent_3d: fluent_3d::ETAGERE, energy: energy::ETAGERE };
 
-/// Les soixante-cinq icônes, pour les tests qui les parcourent toutes.
+/// Les soixante-six icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 65] = [
+const TOUTES: [Icone; 66] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -462,6 +465,7 @@ const TOUTES: [Icone; 65] = [
     RSS,
     TACHES,
     EQUATIONS,
+    ETAGERE,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -533,6 +537,7 @@ pub struct JeuIcones {
     pub rss: Texture,
     pub taches: Texture,
     pub equations: Texture,
+    pub etagere: Texture,
 }
 
 impl JeuIcones {
@@ -610,6 +615,7 @@ impl JeuIcones {
             rss: charger(RSS)?,
             taches: charger(TACHES)?,
             equations: charger(EQUATIONS)?,
+            etagere: charger(ETAGERE)?,
         })
     }
 }

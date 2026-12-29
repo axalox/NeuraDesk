@@ -23,9 +23,10 @@
 //! 1. **Vérification** (fil réseau) : une requête JSON, comparée à la version
 //!    locale. Si une version plus récente existe, elle est proposée.
 //! 2. **Téléchargement** (fil réseau) : l'archive de ~277 Mo est écrite dans
-//!    `%LOCALAPPDATA%\NeuraDesk\maj\`, avec progression. Si la release publie un
-//!    asset `.sha256` à côté de l'archive, l'empreinte est vérifiée pendant
-//!    l'écriture (l'archive n'est acceptée qu'une fois la comparaison faite).
+//!    `%LOCALAPPDATA%\NeuraDesk\maj\`, avec progression. D'ABORD le manifeste
+//!    et sa signature (voir `maj_signature`) : une release non signée, signée par
+//!    une autre clé ou plus ancienne est refusée avant de télécharger l'archive ;
+//!    sa taille et son SHA-256 sont comparés au manifeste avant l'extraction.
 //! 3. **Extraction** (fil réseau) : le zip est déplié dans un dossier FRÈRE du
 //!    dossier de l'application, `<dossier>/.<nom>.maj-<date>`. Cela se fait
 //!    pendant que l'application tourne — **aucun fichier en cours d'exécution
@@ -83,6 +84,7 @@ use windows::Win32::Networking::WinHttp::{
     WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
 };
 
+use crate::win32::maj_signature::{manifeste_verifie, Manifeste, ASSET_MANIFESTE, ASSET_SIGNATURE};
 use crate::win32::surveillance::{decouper_url, ouvrir};
 
 /// Le dépôt publié — la seule source de mise à jour.
@@ -117,6 +119,8 @@ const TAMPON_OCTETS: usize = 256 * 1024;
 /// Ne publier la progression que tous les… octets (le JSON n'a pas à changer
 /// soixante fois par seconde).
 const PAS_DE_PROGRESSION: u64 = 512 * 1024;
+/// Un corps lu en mémoire (JSON de l'API, manifeste, signature) ne dépasse pas cela.
+const CORPS_MAX: usize = 4 * 1024 * 1024;
 /// Le fichier d'état persisté.
 const FICHIER_ETAT: &str = "maj.toml";
 /// Combien de temps l'assistant attend la fin du processus parent.
@@ -161,8 +165,9 @@ enum Etat {
 struct Archive {
     url: String,
     taille: Option<u64>,
-    /// L'asset `.sha256`, quand la release en publie un.
-    somme_sha256: Option<String>,
+    /// Les URL du manifeste et de sa signature (voir `maj_signature`). `None` : la release n'est
+    /// pas signée. Elle reste PROPOSÉE — c'est l'installation automatique qui est refusée.
+    signature: Option<(String, String)>,
 }
 
 /// Ce que l'assistant doit échanger contre le dossier de l'application.
@@ -330,7 +335,7 @@ fn lire_reponse(valeur: &Value) -> Result<SortieGithub, String> {
     let assets = valeur.get("assets").and_then(Value::as_array).ok_or("la release n'a pas d'assets")?;
 
     let mut archive = None;
-    let mut somme = None;
+    let (mut manifeste, mut signature) = (None, None);
     for asset in assets {
         let Some(nom) = asset.get("name").and_then(Value::as_str) else { continue };
         let Some(url) = asset.get("browser_download_url").and_then(Value::as_str) else { continue };
@@ -341,16 +346,18 @@ fn lire_reponse(valeur: &Value) -> Result<SortieGithub, String> {
             archive = Some(Archive {
                 url: url.to_string(),
                 taille: asset.get("size").and_then(Value::as_u64),
-                somme_sha256: None,
+                signature: None,
             });
-        } else if nom.eq_ignore_ascii_case(&format!("{ASSET}.sha256")) || nom.eq_ignore_ascii_case("SHA256SUMS") {
-            if url.starts_with(&prefixe_archive) {
-                somme = Some(url.to_string());
+        } else if url.starts_with(&prefixe_archive) {
+            match nom {
+                ASSET_MANIFESTE => manifeste = Some(url.to_string()),
+                ASSET_SIGNATURE => signature = Some(url.to_string()),
+                _ => {}
             }
         }
     }
     let mut archive = archive.ok_or_else(|| format!("la release ne contient pas {ASSET}"))?;
-    archive.somme_sha256 = somme;
+    archive.signature = manifeste.zip(signature);
     Ok(SortieGithub { tag: tag.to_string(), page, archive })
 }
 
@@ -448,7 +455,7 @@ pub(crate) fn envoyer(session: &crate::win32::surveillance::Handle, url: &str, a
     }
 }
 
-/// Le corps d'une réponse, en entier (JSON ou fichier de somme : petits).
+/// Le corps d'une réponse, en entier (JSON, manifeste ou signature : petits, donc bornés).
 fn lire_corps(demande: &crate::win32::surveillance::Handle) -> Result<Vec<u8>, String> {
     let mut corps = Vec::new();
     unsafe {
@@ -459,6 +466,9 @@ fn lire_corps(demande: &crate::win32::surveillance::Handle) -> Result<Vec<u8>, S
                 break;
             }
             let debut = corps.len();
+            if debut + disponible as usize > CORPS_MAX {
+                return Err("réponse trop longue".to_string());
+            }
             corps.resize(debut + disponible as usize, 0);
             let mut lus = 0u32;
             WinHttpReadData(demande.0, corps[debut..].as_mut_ptr().cast(), disponible, &mut lus)
@@ -522,8 +532,9 @@ pub(crate) fn longueur_annoncee(demande: &crate::win32::surveillance::Handle) ->
 
 /// **L'ARCHIVE, EN FLUX.** Elle ne passe JAMAIS par la mémoire du processus
 /// (277 Mo) : le corps est écrit par blocs, l'empreinte est calculée au fil de
-/// l'eau, et la fonction rend `(octets écrits, sha256)`.
-fn telecharger(url: &str, fichier: &Path, version: &str) -> Result<(u64, String), String> {
+/// l'eau, et la fonction rend `(octets écrits, sha256)`. Au-delà de `taille_max` (celle du
+/// manifeste signé), on arrête : ce n'est pas notre archive.
+fn telecharger(url: &str, fichier: &Path, version: &str, taille_max: u64) -> Result<(u64, String), String> {
     let mut hash = Hash256::ouvrir()?;
     let mut sortie = std::io::BufWriter::new(
         std::fs::File::create(fichier).map_err(|e| format!("création de l'archive : {e}"))?,
@@ -578,6 +589,9 @@ fn telecharger(url: &str, fichier: &Path, version: &str) -> Result<(u64, String)
                 sortie.write_all(bloc).map_err(|e| format!("écriture de l'archive : {e}"))?;
                 hash.ajouter(bloc)?;
                 recu += lus as u64;
+                if recu > taille_max {
+                    return Err("l'archive est plus grosse que celle du manifeste signé".to_string());
+                }
                 if recu - publie >= PAS_DE_PROGRESSION {
                     publie = recu;
                     poser_etat(Etat::Telechargement { version: version.to_string(), recu, total });
@@ -659,17 +673,6 @@ impl Drop for Hash256 {
             }
         }
     }
-}
-
-/// Le premier jeton hexadécimal de 64 caractères d'un fichier `.sha256`.
-fn attendue_depuis_texte(texte: &str) -> Option<String> {
-    for jeton in texte.split_whitespace() {
-        let jeton = jeton.trim_start_matches('*');
-        if jeton.len() == 64 && jeton.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Some(jeton.to_ascii_lowercase());
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -901,6 +904,16 @@ pub fn verifier(force: bool) {
     });
 }
 
+/// Le manifeste de la release, signature vérifiée — ou la raison du refus.
+fn manifeste_de(archive: &Archive, version: &str) -> Result<Manifeste, String> {
+    let (manifeste, signature) = archive
+        .signature
+        .as_ref()
+        .ok_or("cette version n'est pas signée : installation automatique refusée")?;
+    let lire = |url: &str| get_octets(url, "application/octet-stream");
+    manifeste_verifie(&lire(manifeste)?, &lire(signature)?, version, ACTUELLE)
+}
+
 /// **TÉLÉCHARGE ET PRÉPARE.** Ne fait rien si ce n'est pas l'état `Disponible`.
 pub fn installer() {
     if desactive() {
@@ -934,18 +947,10 @@ pub fn installer() {
             let archive_locale = travaux.join(ASSET);
             let partiel = travaux.join(format!("{ASSET}.partiel"));
             let _ = std::fs::remove_file(&partiel);
-            let (_, somme) = telecharger(&archive.url, &partiel, &version)?;
-            if let Some(url) = &archive.somme_sha256 {
-                let texte = String::from_utf8_lossy(&get_octets(url, "text/plain")?).into_owned();
-                let attendue = attendue_depuis_texte(&texte).ok_or("le fichier de somme est illisible")?;
-                if attendue != somme {
-                    let _ = std::fs::remove_file(&partiel);
-                    return Err("l'archive ne correspond pas à l'empreinte publiée".to_string());
-                }
-                crate::diag!("[maj] empreinte SHA-256 vérifiée : {somme}");
-            } else {
-                crate::diag!("[maj] aucune empreinte publiée pour {ASSET} — archive acceptée telle quelle");
-            }
+            let manifeste = manifeste_de(&archive, &version)?;
+            let (octets, somme) = telecharger(&archive.url, &partiel, &version, manifeste.taille)?;
+            manifeste.controler(octets, &somme)?;
+            crate::diag!("[maj] archive conforme au manifeste signé : {somme}");
             std::fs::rename(&partiel, &archive_locale).map_err(|e| format!("archive : {e}"))?;
 
             let temporaire = dossier_de_preparation(&dossier)?;
@@ -953,12 +958,6 @@ pub fn installer() {
             extraire(&archive_locale, &temporaire, &version)?;
             let racine = racine_de_l_application(&temporaire)
                 .ok_or_else(|| format!("l'archive ne contient pas {EXECUTABLE}"))?;
-            if let Some(taille) = archive.taille {
-                let obtenue = std::fs::metadata(&archive_locale).map(|m| m.len()).unwrap_or(0);
-                if obtenue != taille {
-                    return Err(format!("archive incomplète : {obtenue} octets au lieu de {taille}"));
-                }
-            }
             let _ = std::fs::remove_file(&archive_locale);
             Ok(Preparation { version: version.clone(), racine, dossier: dossier.clone(), temporaire })
         })();
@@ -1117,7 +1116,7 @@ impl<'a> RelanceGarantie<'a> {
 impl Drop for RelanceGarantie<'_> {
     fn drop(&mut self) {
         if self.arme.get() && self.dossier.join(EXECUTABLE).is_file() {
-            journaliser("échec : relance de l'ancienne version");
+            journaliser("échec : relance de la version en place");
             let _ = relancer(self.dossier);
         }
     }
@@ -1174,12 +1173,15 @@ fn appliquer_avec(
     let placement = match renommer_avec_attente(dossier, &ancien, attente_renommage) {
         Ok(()) => {
             if let Err(erreur) = renommer_avec_attente(racine, dossier, attente_renommage) {
-                // Le dossier de l'application n'existe plus : on remet l'ancien en place.
-                let _ = std::fs::rename(&ancien, dossier);
-                if relancer(dossier).is_ok() {
+                // Le dossier de l'application n'existe plus : on remet l'ancien en place. S'il refuse de revenir,
+                // on relance là où il est (le nettoyage des résidus ne supprime jamais le dossier d'où l'on tourne).
+                let retour = remettre_l_ancien(&ancien, dossier, attente_renommage);
+                let depuis = if retour.is_ok() { dossier } else { ancien.as_path() };
+                if relancer(depuis).is_ok() {
                     garantie.desarmer();
                 }
-                return Err(format!("mise en place impossible : {erreur}"));
+                let suite = retour.err().map(|e| format!(" ; {e}")).unwrap_or_default();
+                return Err(format!("mise en place impossible : {erreur}{suite}"));
             }
             journal("nouveau dossier en place, lancement de l'application");
             Placement::ParRenommage
@@ -1201,13 +1203,13 @@ fn appliquer_avec(
         }
     };
 
-    let mut enfant = match relancer(dossier) {
+    let mut enfant = match relancer_a_l_essai(dossier) {
         Ok(enfant) => {
             garantie.desarmer();
             enfant
         }
         Err(erreur) => {
-            revenir(dossier, &placement, &ancien, &rate, &garantie)?;
+            revenir(dossier, &placement, &ancien, &rate, &garantie, attente_renommage)?;
             return Err(format!("la nouvelle version ne démarre pas : {erreur}"));
         }
     };
@@ -1217,7 +1219,7 @@ fn appliquer_avec(
     // remet l'ancienne en place.
     std::thread::sleep(ESSAI_DE_VIE);
     if let Ok(Some(_)) = enfant.try_wait() {
-        revenir(dossier, &placement, &ancien, &rate, &garantie)?;
+        revenir(dossier, &placement, &ancien, &rate, &garantie, attente_renommage)?;
         return Err("la nouvelle version s'est arrêtée au démarrage".to_string());
     }
     journal("la nouvelle version est vivante, nettoyage");
@@ -1242,9 +1244,10 @@ fn revenir(
     ancien: &Path,
     rate: &Path,
     garantie: &RelanceGarantie,
+    attente: Duration,
 ) -> Result<(), String> {
     match placement {
-        Placement::ParRenommage => revenir_en_arriere(dossier, ancien, rate, garantie),
+        Placement::ParRenommage => revenir_en_arriere(dossier, ancien, rate, garantie, attente),
         Placement::SurPlace { secours } => revenir_sur_place(dossier, secours, garantie),
     }
 }
@@ -1324,11 +1327,23 @@ fn revenir_en_arriere(
     ancien: &Path,
     rate: &Path,
     garantie: &RelanceGarantie,
+    attente: Duration,
 ) -> Result<(), String> {
     journaliser("retour en arrière");
+    // Armée D'ABORD : après un lancement réussi elle ne l'est plus, et chaque sortie en erreur doit
+    // rendre une application à l'utilisateur.
     garantie.armer();
-    let _ = std::fs::rename(dossier, rate);
-    std::fs::rename(ancien, dossier).map_err(|e| format!("retour en arrière impossible : {e}"))?;
+    // Rien à remettre : déplacer `dossier` laisserait l'utilisateur sans application.
+    if !ancien.join(EXECUTABLE).is_file() {
+        return Err(format!("retour en arrière impossible : {EXECUTABLE} absent de {ancien:?}"));
+    }
+    renommer_avec_attente(dossier, rate, attente).map_err(|e| format!("retour en arrière impossible : {e}"))?;
+    if let Err(erreur) = renommer_avec_attente(ancien, dossier, attente) {
+        return Err(match renommer_avec_attente(rate, dossier, attente) {
+            Ok(()) => format!("retour en arrière impossible : {erreur}"),
+            Err(seconde) => format!("retour en arrière impossible : {erreur} ; puis {seconde}"),
+        });
+    }
     relancer(dossier).map_err(|e| format!("l'ancienne version n'a pas pu être relancée : {e}"))?;
     garantie.desarmer();
     let _ = std::fs::remove_dir_all(rate);
@@ -1336,11 +1351,25 @@ fn revenir_en_arriere(
 }
 
 fn relancer(dossier: &Path) -> Result<std::process::Child, String> {
-    let exe = dossier.join(EXECUTABLE);
-    Command::new(&exe)
-        .current_dir(dossier)
-        .spawn()
-        .map_err(|e| format!("lancement de {exe:?} : {e}"))
+    lancer(commande_de_l_application(dossier))
+}
+
+/// Lance la NOUVELLE version, à l'essai : elle ne doit pas se relever seule (voir `plantages`), sinon sa
+/// relève tient le dossier et le retour en arrière échoue.
+fn relancer_a_l_essai(dossier: &Path) -> Result<std::process::Child, String> {
+    let mut commande = commande_de_l_application(dossier);
+    commande.env(crate::plantages::ESSAI_DE_MAJ, "1");
+    lancer(commande)
+}
+
+fn commande_de_l_application(dossier: &Path) -> Command {
+    let mut commande = Command::new(dossier.join(EXECUTABLE));
+    commande.current_dir(dossier);
+    commande
+}
+
+fn lancer(mut commande: Command) -> Result<std::process::Child, String> {
+    commande.spawn().map_err(|e| format!("lancement de {:?} : {e}", commande.get_program()))
 }
 
 /// **RENOMME EN RÉESSAYANT** — un fichier encore tenu par un sous-processus CEF
@@ -1359,6 +1388,12 @@ fn renommer_avec_attente(de: &Path, vers: &Path, attente: Duration) -> Result<()
             }
         }
     }
+}
+
+/// Remet le dossier mis de côté à sa place ; l'échec dit où l'application est restée.
+fn remettre_l_ancien(ancien: &Path, dossier: &Path, attente: Duration) -> Result<(), String> {
+    renommer_avec_attente(ancien, dossier, attente)
+        .map_err(|e| format!("l'ancienne version est restée dans {ancien:?} : {e}"))
 }
 
 /// **ATTEND LA MORT DU PROCESSUS PARENT** — par son handle, jamais par son PID
@@ -1403,7 +1438,6 @@ pub fn avancer() {
     if desactive() {
         return;
     }
-    nettoyer_les_residus_une_fois();
     livrer_la_notification();
 
     let demarre = {
@@ -1413,7 +1447,7 @@ pub fn avancer() {
         };
         *garde.get_or_insert_with(Instant::now)
     };
-    if demarre.elapsed() < DELAI_PREMIERE_VERIFICATION {
+    if !apres_le_delai(demarre.elapsed(), nettoyer_les_residus_une_fois) {
         return;
     }
     // La prochaine échéance part de la date PERSISTÉE : un lancement qui suit
@@ -1444,6 +1478,17 @@ pub fn avancer() {
     }
 }
 
+/// ⛔ **AUCUN NETTOYAGE AVANT LE DÉLAI DE DÉMARRAGE** : à sa première image, la nouvelle version est
+/// encore dans l'essai de l'assistant ([`ESSAI_DE_VIE`]), qui a besoin de `<nom>.ancien-*` pour revenir
+/// en arrière. Rend `true` une fois le délai écoulé, après avoir nettoyé.
+fn apres_le_delai(ecoule: Duration, nettoyer: impl FnOnce()) -> bool {
+    if ecoule < DELAI_PREMIERE_VERIFICATION {
+        return false;
+    }
+    nettoyer();
+    true
+}
+
 /// Le toast est déposé ICI, sur le fil principal : WinRT demande un appartement
 /// COM, que seul ce fil a initialisé (voir `main`, `CoInitializeEx`).
 fn livrer_la_notification() {
@@ -1461,28 +1506,27 @@ fn livrer_la_notification() {
     ecrire_persiste(derniere.max(maintenant_unix()), Some(&version));
 }
 
+/// ⛔ Une mise à jour qui se prépare vit dans `.<nom>.maj-*` : ce n'est pas un résidu. L'effacer après
+/// le délai de démarrage laisserait l'assistant sans rien à installer, l'application déjà fermée.
+fn preparation_en_jeu(etat: &Etat, prete: bool) -> bool {
+    prete || matches!(etat, Etat::Telechargement { .. } | Etat::Extraction { .. } | Etat::Pret { .. })
+}
+
 /// **LES RÉSIDUS D'UNE INSTALLATION INTERROMPUE** — uniquement des dossiers
 /// FRÈRES de l'application (`.<nom>.maj-*`, `<nom>.ancien-*`, `<nom>.rate-*`) et
 /// d'anciennes copies de l'assistant. Best-effort : un dossier encore tenu est
 /// simplement laissé pour la prochaine fois.
 fn nettoyer_les_residus_une_fois() {
+    // AVANT de marquer le nettoyage fait : il sera retenté à une image suivante.
+    let prete = PRET.lock().map(|pret| pret.is_some()).unwrap_or(true);
+    if preparation_en_jeu(&etat_courant(), prete) {
+        return;
+    }
     if NETTOYAGE_FAIT.swap(true, Ordering::SeqCst) {
         return;
     }
     let Some(dossier) = dossier_de_l_application() else { return };
-    let (Some(nom), Some(parent)) = (dossier.file_name().and_then(OsStr::to_str), dossier.parent()) else { return };
-    let Ok(entrees) = std::fs::read_dir(parent) else { return };
-    for entree in entrees.flatten() {
-        let Some(nom_entree) = entree.file_name().to_str().map(str::to_string) else { continue };
-        let residu = nom_entree.starts_with(&format!(".{nom}.maj-"))
-            || nom_entree.starts_with(&format!("{nom}.ancien-"))
-            || nom_entree.starts_with(&format!("{nom}.rate-"));
-        if residu {
-            if let Err(erreur) = std::fs::remove_dir_all(entree.path()) {
-                crate::diag!("[maj] résidu non supprimé {:?} : {erreur}", entree.path());
-            }
-        }
-    }
+    nettoyer_les_residus_freres(&dossier);
     if let Some(travaux) = dossier_des_travaux() {
         if let Ok(entrees) = std::fs::read_dir(&travaux) {
             for entree in entrees.flatten() {
@@ -1491,6 +1535,28 @@ fn nettoyer_les_residus_une_fois() {
                 if nom_fichier.starts_with("neuradesk-maj-") && nom_fichier.ends_with(".exe") {
                     let _ = std::fs::remove_file(entree.path());
                 }
+            }
+        }
+    }
+}
+
+/// Un préfixe de l'assistant suivi d'un horodatage ENTIÈREMENT numérique : un dossier que l'utilisateur
+/// aurait nommé `<nom>.ancien-sauvegarde` n'est pas à nous.
+fn est_un_residu(nom_entree: &str, nom: &str) -> bool {
+    [format!(".{nom}.maj-"), format!("{nom}.ancien-"), format!("{nom}.rate-")]
+        .iter()
+        .filter_map(|prefixe| nom_entree.strip_prefix(prefixe.as_str()))
+        .any(|suffixe| !suffixe.is_empty() && suffixe.bytes().all(|octet| octet.is_ascii_digit()))
+}
+
+fn nettoyer_les_residus_freres(dossier: &Path) {
+    let (Some(nom), Some(parent)) = (dossier.file_name().and_then(OsStr::to_str), dossier.parent()) else { return };
+    let Ok(entrees) = std::fs::read_dir(parent) else { return };
+    for entree in entrees.flatten() {
+        let Some(nom_entree) = entree.file_name().to_str().map(str::to_string) else { continue };
+        if est_un_residu(&nom_entree, nom) {
+            if let Err(erreur) = std::fs::remove_dir_all(entree.path()) {
+                crate::diag!("[maj] résidu non supprimé {:?} : {erreur}", entree.path());
             }
         }
     }
@@ -1544,6 +1610,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn un_retour_impossible_dit_ou_est_restee_l_application() {
+        let terrain = std::env::temp_dir().join(format!("neuradesk-maj-retour-{}", std::process::id()));
+        let (ancien, dossier) = (terrain.join("app.ancien-1"), terrain.join("app"));
+        std::fs::create_dir_all(&ancien).expect("ancien");
+        std::fs::create_dir_all(dossier.join("occupe")).expect("obstacle");
+        let echec = remettre_l_ancien(&ancien, &dossier, Duration::ZERO);
+        let _ = std::fs::remove_dir_all(&terrain);
+        assert!(echec.is_err_and(|e| e.contains("app.ancien-1")));
+    }
+
+    #[test]
     fn les_tags_portable_se_comparent_par_date_puis_par_suffixe() {
         assert!(est_plus_recente("portable-2026-11-10", "portable-2026-11-09b"));
         assert!(est_plus_recente("portable-2026-11-09b", "portable-2026-11-09"));
@@ -1590,7 +1667,11 @@ mod tests {
                 {"name": "NeuraDesk-portable.zip", "size": 276959808,
                  "browser_download_url": "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10/NeuraDesk-portable.zip"},
                 {"name": "NeuraDesk-portable.zip.sha256", "size": 80,
-                 "browser_download_url": "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10/NeuraDesk-portable.zip.sha256"}
+                 "browser_download_url": "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10/NeuraDesk-portable.zip.sha256"},
+                {"name": "NeuraDesk-portable.manifeste", "size": 200,
+                 "browser_download_url": "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10/NeuraDesk-portable.manifeste"},
+                {"name": "NeuraDesk-portable.manifeste.sig", "size": 129,
+                 "browser_download_url": "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10/NeuraDesk-portable.manifeste.sig"}
               ]
             }"#,
         )
@@ -1598,7 +1679,8 @@ mod tests {
         let sortie = lire_reponse(&valeur).expect("réponse complète");
         assert_eq!(sortie.tag, "portable-2026-11-10");
         assert_eq!(sortie.archive.taille, Some(276959808));
-        assert!(sortie.archive.somme_sha256.is_some());
+        let (manifeste, signature) = sortie.archive.signature.expect("release signée");
+        assert!(manifeste.ends_with(".manifeste") && signature.ends_with(".manifeste.sig"));
 
         let detournee: Value = serde_json::from_str(
             r#"{"tag_name":"portable-2026-11-10","assets":[{"name":"NeuraDesk-portable.zip","size":1,
@@ -1617,12 +1699,21 @@ mod tests {
         assert!(lire_reponse(&valeur).is_err());
     }
 
+    /// ⛔ Un `.sha256` ne vaut pas une signature : la release est proposée (l'application sait dire
+    /// « à jour » devant une ancienne release non signée), mais l'installation est refusée.
     #[test]
-    fn l_empreinte_publiee_se_lit_dans_les_deux_formats() {
-        let hash = "a".repeat(64);
-        assert_eq!(attendue_depuis_texte(&format!("{hash}  NeuraDesk-portable.zip")), Some(hash.clone()));
-        assert_eq!(attendue_depuis_texte(&format!("{hash}\n")), Some(hash));
-        assert_eq!(attendue_depuis_texte("pas de somme ici"), None);
+    fn une_release_non_signee_ne_s_installe_pas() {
+        let prefixe = "https://github.com/axalox/NeuraDesk/releases/download/portable-2026-11-10";
+        let asset = |nom: &str, base: &str| json!({"name": nom, "size": 1, "browser_download_url": format!("{base}/{nom}")});
+        let lue = |assets: Vec<Value>| lire_reponse(&json!({"tag_name": "portable-2026-11-10", "assets": assets})).unwrap().archive;
+
+        let sans = lue(vec![asset(ASSET, prefixe), asset("NeuraDesk-portable.zip.sha256", prefixe)]);
+        assert!(manifeste_de(&sans, "portable-2026-11-10").unwrap_err().contains("pas signée"));
+        let moitie = lue(vec![asset(ASSET, prefixe), asset(ASSET_MANIFESTE, prefixe)]);
+        assert_eq!(moitie.signature, None);
+        let ailleurs = "https://exemple.invalide";
+        let detournee = lue(vec![asset(ASSET, prefixe), asset(ASSET_MANIFESTE, ailleurs), asset(ASSET_SIGNATURE, ailleurs)]);
+        assert_eq!(detournee.signature, None);
     }
 
     #[test]
@@ -1758,6 +1849,101 @@ mod tests {
         let _ = std::fs::remove_dir_all(&terrain);
     }
 
+    /// Une application, son ancienne version et l'emplacement du raté, avec de faux exécutables.
+    fn trio(nom: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let terrain = terrain(nom);
+        let (app, ancien, rate) = (terrain.join("app"), terrain.join("app.ancien-1"), terrain.join("app.rate-1"));
+        for (dossier, marqueur) in [(&app, "nouveau.txt"), (&ancien, "ancien.txt")] {
+            std::fs::create_dir_all(dossier).unwrap();
+            std::fs::write(dossier.join("neuradesk.exe"), b"pas un executable").unwrap();
+            std::fs::write(dossier.join(marqueur), b"1").unwrap();
+        }
+        (terrain, app, ancien, rate)
+    }
+
+    /// Un fichier tenu SANS PARTAGE : son dossier ne peut plus être renommé.
+    fn verrouiller(fichier: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(fichier).expect("verrou")
+    }
+
+    #[test]
+    fn rien_n_est_nettoye_avant_le_delai_de_demarrage() {
+        let (terrain, app, ancien, _) = trio("delai");
+        assert!(!apres_le_delai(ESSAI_DE_VIE, || nettoyer_les_residus_freres(&app)));
+        assert!(ancien.is_dir(), "l'assistant est encore dans son essai : l'ancienne version doit rester");
+        assert!(apres_le_delai(DELAI_PREMIERE_VERIFICATION, || nettoyer_les_residus_freres(&app)));
+        assert!(!ancien.exists());
+        assert!(DELAI_PREMIERE_VERIFICATION > ESSAI_DE_VIE);
+        let _ = std::fs::remove_dir_all(&terrain);
+    }
+
+    #[test]
+    fn une_preparation_en_cours_ou_prete_suspend_le_nettoyage() {
+        let version = || "portable-2026-12-28".to_string();
+        assert!(preparation_en_jeu(&Etat::Telechargement { version: version(), recu: 0, total: None }, false));
+        assert!(preparation_en_jeu(&Etat::Extraction { version: version(), faits: 0, total: 1 }, false));
+        assert!(preparation_en_jeu(&Etat::Pret { version: version() }, false));
+        // La préparation reste due même si une nouvelle vérification a changé l'état.
+        assert!(preparation_en_jeu(&Etat::Verification, true));
+        assert!(!preparation_en_jeu(&Etat::Inconnu, false));
+        assert!(!preparation_en_jeu(&Etat::AJour { version: version() }, false));
+    }
+
+    #[test]
+    fn seuls_les_suffixes_numeriques_sont_des_residus() {
+        for residu in [".app.maj-1798000000", "app.ancien-1798000000", "app.rate-7"] {
+            assert!(est_un_residu(residu, "app"), "{residu}");
+        }
+        for garde in [
+            "app.ancien-", "app.ancien-sauvegarde", "app.ancien-2026-11-10", "app.ancien-12b",
+            "app.rate-12 - Copie", ".app.maj-", "app.maj-12", "app",
+        ] {
+            assert!(!est_un_residu(garde, "app"), "{garde}");
+        }
+    }
+
+    #[test]
+    fn sans_ancien_executable_le_dossier_n_est_pas_deplace() {
+        let (terrain, app, ancien, rate) = trio("sans-ancien");
+        std::fs::remove_file(ancien.join("neuradesk.exe")).unwrap();
+        let garantie = RelanceGarantie::new(&app);
+        assert!(revenir_en_arriere(&app, &ancien, &rate, &garantie, Duration::ZERO).is_err());
+        assert!(app.join("nouveau.txt").is_file(), "le dossier doit rester en place");
+        assert!(!rate.exists());
+        assert!(garantie.arme.get(), "l'application doit être relancée par la garantie");
+        garantie.desarmer();
+        let _ = std::fs::remove_dir_all(&terrain);
+    }
+
+    #[test]
+    fn si_l_ancien_ne_revient_pas_le_rate_est_remis_en_place() {
+        let (terrain, app, ancien, rate) = trio("ancien-tenu");
+        let verrou = verrouiller(&ancien.join("ancien.txt"));
+        let garantie = RelanceGarantie::new(&app);
+        assert!(revenir_en_arriere(&app, &ancien, &rate, &garantie, Duration::ZERO).is_err());
+        assert!(app.join("nouveau.txt").is_file(), "l'application ne doit pas disparaître");
+        assert!(!rate.exists());
+        assert!(ancien.join("neuradesk.exe").is_file());
+        garantie.desarmer();
+        drop(verrou);
+        let _ = std::fs::remove_dir_all(&terrain);
+    }
+
+    #[test]
+    fn un_dossier_tenu_au_retour_laisse_l_ancienne_version_intacte() {
+        let (terrain, app, ancien, rate) = trio("app-tenue");
+        let verrou = verrouiller(&app.join("nouveau.txt"));
+        let garantie = RelanceGarantie::new(&app);
+        let resultat = revenir_en_arriere(&app, &ancien, &rate, &garantie, Duration::ZERO);
+        assert!(resultat.unwrap_err().contains("renommage"), "l'échec du premier renommage doit être dit");
+        assert!(ancien.join("neuradesk.exe").is_file());
+        assert!(!rate.exists());
+        garantie.desarmer();
+        drop(verrou);
+        let _ = std::fs::remove_dir_all(&terrain);
+    }
+
     #[test]
     fn une_archive_sans_executable_est_refusee() {
         let terrain = terrain("sans-exe");
@@ -1776,7 +1962,7 @@ mod tests {
     #[ignore]
     fn telecharge_un_petit_corps_a_travers_une_redirection() {
         let chemin = std::env::temp_dir().join(format!("nd-maj-redirection-{}.bin", std::process::id()));
-        let (octets, somme) = telecharger(PAGE_RELEASES, &chemin, "essai").expect("téléchargement");
+        let (octets, somme) = telecharger(PAGE_RELEASES, &chemin, "essai", u64::MAX).expect("téléchargement");
         assert!(octets > 1_000, "corps trop court : {octets} octets");
         assert_eq!(somme.len(), 64);
         let debut = std::fs::read(&chemin).expect("relecture");

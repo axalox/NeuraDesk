@@ -1229,7 +1229,8 @@ mod tests {
         // `[168, 67, 148, 147, 146, 66]`.
         // ⚠️ **ET UNE VINGT-CINQUIÈME le 2026-12-19** (l'applet ASCII art, 62ᵉ) : les remplisseurs sont **69, 67 et 68**.
         // ⚠️ **2026-12-25** (applet Équations, 65ᵉ) : 69 est redevenu une APPLET, les remplisseurs sont **72, 70 et 71**.
-        let haut_droite = vec![9, 11, 10, 72, 2, 70, 12, 1, 8, 148, 147, 146, 71];
+        // ⚠️ **2026-12-29** (applet Étagère de fichiers, 66ᵉ) : 70 est redevenu une APPLET, les remplisseurs sont **72, 73 et 71**.
+        let haut_droite = vec![9, 11, 10, 72, 2, 73, 12, 1, 8, 148, 147, 146, 71];
         (gauche, droite, haut_gauche, haut_droite)
     }
 

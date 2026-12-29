@@ -2968,7 +2968,8 @@ pub(crate) fn un_voisin_visible_devant(hwnd: HWND) -> bool {
 /// Une fenêtre qui FLOTTE au-dessus de la bande et ne justifie jamais de la
 /// remonter : les coins noirs des écrans (posés sur les angles des barres, et
 /// tous possédés par le dock du haut — un dock SECONDAIRE les compte donc
-/// « étrangers »), les infobulles (elles se réaffirment elles-mêmes — voir
+/// « étrangers »), les aperçus (fenêtres et bureaux, qui passent devant toute
+/// l'application : remonter le dock à cause d'eux les faisait CLIGNOTER), les infobulles (elles se réaffirment elles-mêmes — voir
 /// `TooltipWindow::show`), notre horloge plein écran (une instance par écran,
 /// qui se pose elle-même), la fenêtre **IME** du fil, que Windows garde au
 /// sommet de son propre chef, le **`ThumbnailDeviceHelperWnd`** de
@@ -2997,7 +2998,7 @@ pub(crate) fn flotte_au_dessus_hors_coins(hwnd: HWND) -> bool {
 fn classe_flottante(classe: &str, coins_compris: bool) -> bool {
     match classe {
         "NdCoinEcran" => coins_compris,
-        "NeuraDeskTooltipWindow" | "NeuraDeskFullscreenClockWindow" | "IME" | "MSCTFIME UI" | "ThumbnailDeviceHelperWnd" | "ForegroundStaging" => true,
+        "NeuraDeskTooltipWindow" | "NeuraDeskFullscreenClockWindow" | "NeuraDeskPreviewWindow" | "NeuraDeskDesktopPreview" | "IME" | "MSCTFIME UI" | "ThumbnailDeviceHelperWnd" | "ForegroundStaging" => true,
         _ => false,
     }
 }

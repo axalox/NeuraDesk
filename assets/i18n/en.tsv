@@ -1905,7 +1905,7 @@ Ouvrir les réglages de l'écran	Open display settings
 Rechercher des fichiers (Everything)	Search files (Everything)
 Réseau — WiFi et Bluetooth (clic gauche), paramètres réseau de Windows (clic droit)	Network — Wi-Fi and Bluetooth (left-click), Windows network settings (right-click)
 Scanner un document (NAPS2)	Scan a document (NAPS2)
-Son — volume et périphériques (clic gauche), paramètres de son de Windows (clic droit)	Sound — volume and devices (left-click), Windows sound settings (right-click)
+Son — volume (molette), périphériques (clic gauche), paramètres de son de Windows (clic droit)	Sound — volume (wheel), devices (left-click), Windows sound settings (right-click)
 Symboles phonétiques (français, anglais)	Phonetic symbols (French, English)
 Sélecteur de couleurs — pipette, historique et palettes	Color picker — eyedropper, history and palettes
 Écrite à la main dans config.toml — l'application ne réécrit jamais ce fichier.	Hand-written in config.toml — the app never rewrites this file.
@@ -2222,7 +2222,6 @@ tangente non définie	undefined tangent
 # == src/win32/capteurs_cpu.rs
 invite administrateur refusée	administrator prompt declined
 # == src/win32/capture_ecran.rs
-Glisser : une zone · Clic : la fenêtre · Maj+clic : l'écran · Entrée : la dernière zone · Échap : annuler	Drag: an area · Click: the window · Shift+click: the screen · Enter: the last area · Esc: cancel
 NeuraDesk — Capture d'écran	NeuraDesk — Screenshot
 # == src/win32/capture_probe.rs
 1. à l'écran, peint en ROUGE	1. on screen, painted RED
@@ -5189,3 +5188,198 @@ Nouveau bureau	New desktop
 Afficher cette fenêtre sur tous les bureaux	Show this window on all desktops
 Bureau {}	Desktop {}
 NeuraDesk — Bureaux	NeuraDesk — Desktops
+Volume : {} %	Volume: {}%
+Qui utilise ce fichier ?	What is using this file?
+Recherche des programmes qui utilisent « {} »…	Looking for programs using “{}”…
+Aucun programme trouvé qui utilise « {} »	No program found using “{}”
+« {} » est utilisé par : {}	“{}” is used by: {}
+Laisser passer les clics ({} pour revenir)	Let clicks pass through ({} to undo)
+Clics traversants indisponibles (raccourci déjà pris)	Click-through unavailable (shortcut already taken)
+Fermer l’épingle	Close pin
+Windows n'a pas su dire qui utilise le fichier ({}, code {})	Windows could not tell what is using the file ({}, code {})
+la liste des programmes n'arrête pas de changer : réessayez	the list of programs keeps changing: try again
+La recherche n'a pas pu démarrer : {}	The search could not start: {}
+# Média, gestionnaire de tâches (arbre, priorité, ports), programmes gourmands du moniteur.
+Processus suspendu.	Process suspended.
+Processus repris.	Process resumed.
+Priorité changée.	Priority changed.
+{} processus terminés.	{} processes ended.
+Ce processus n'est plus dans la liste.	This process is no longer in the list.
+Ce processus n'existe plus.	This process no longer exists.
+Ce numéro désigne maintenant un autre processus : rien n'a été fait.	This number now belongs to another process: nothing was done.
+Priorité inconnue.	Unknown priority.
+Windows refuse de changer la priorité : {}	Windows refuses to change the priority: {}
+Windows n'a pas appliqué la priorité demandée.	Windows did not apply the requested priority.
+Ce processus est déjà suspendu.	This process is already suspended.
+Aucun fil à suspendre : ce processus n'existe plus.	No thread to suspend: this process no longer exists.
+« {} » ne se suspend pas : le bureau se figerait.	“{}” cannot be suspended: the desktop would freeze.
+Windows refuse d'ouvrir un fil de ce processus : {}	Windows refuses to open a thread of this process: {}
+Windows refuse de suspendre ou de reprendre un fil.	Windows refuses to suspend or resume a thread.
+Ce fil n'appartient plus à ce processus.	This thread no longer belongs to this process.
+{} processus terminés, {} que Windows refuse de terminer.	{} processes ended, {} that Windows refuses to end.
+Terminer {} processus : {} ? Les données non enregistrées de ces programmes seront perdues.	End {} processes: {}? Unsaved data in these programs will be lost.
+Processus	Processes
+Ports	Ports
+Ports et connexions par processus (lecture seule)	Ports and connections per process (read-only)
+Type	Type
+Adresse locale	Local address
+Adresse distante	Remote address
+État	State
+Programme (PID)	Program (PID)
+Aucune connexion ne correspond.	No matching connection.
+Lecture des connexions…	Reading connections…
+{} connexions et ports	{} connections and ports
+suspendu	suspended
+Terminer l'arborescence	End process tree
+Priorité : {}	Priority: {}
+Supérieure à la normale	Above normal
+Inférieure à la normale	Below normal
+Inactive	Idle
+Voir ses ports	Show its ports
+Fermée	Closed
+En écoute	Listening
+SYN envoyé	SYN sent
+SYN reçu	SYN received
+Établie	Established
+Suppression	Deleting
+Inconnu	Unknown
+Cliquer : les programmes les plus gourmands à cet instant	Click: the busiest programs at that moment
+Les plus gourmands — {}	Busiest programs — {}
+Fermer la liste	Close the list
+Aucun programme n'a pesé à cet instant.	No program weighed in at that moment.
+Rien d'enregistré à cet instant (la minute en cours ne l'est pas encore).	Nothing recorded for that moment (the current minute is not yet).
+Lecture en cours	Now playing
+Niveau de sortie	Output level
+# == partage, accroche de capture, doublons
+Glisser : zone · Clic : élément · Molette : élargir · Ctrl+clic : fenêtre · Maj+clic : écran · Entrée : reprendre · Échap : annuler	Drag: area · Click: element · Wheel: widen · Ctrl+click: window · Shift+click: screen · Enter: last area · Esc: cancel
+Partager…	Share…
+Partager… ({} éléments)	Share… ({} items)
+Partager avec Windows	Share with Windows
+Rien à partager	Nothing to share
+Trop de fichiers à partager ({} au maximum)	Too many files to share ({} at most)
+Le partage Windows ne prend que des fichiers, pas des dossiers	Windows sharing only takes files, not folders
+Partage impossible : {}	Sharing failed: {}
+Windows n'a pas pu ouvrir « {} » pour le partage : {}	Windows could not open “{}” for sharing: {}
+Windows n'a pas ouvert le partage (NeuraDesk lancé en administrateur ?) : {}	Windows did not open sharing (is NeuraDesk running as administrator?): {}
+Windows n'a pas laissé NeuraDesk passer au premier plan : recliquez sur « Partager »	Windows did not let NeuraDesk come to the foreground: click “Share” again
+{} fichiers	{} files
+Chercher les doublons…	Find duplicates…
+Recherche de doublons	Duplicate finder
+Chercher les doublons dans…	Find duplicates in…
+Relancer	Search again
+Cocher les copies	Select the copies
+Mettre à la corbeille	Move to Recycle Bin
+Confirmer : {} fichiers à la corbeille	Confirm: {} files to the Recycle Bin
+{} exemplaires de {}	{} copies of {}
+{} groupes : seuls les plus lourds sont affichés	{} groups: only the largest are shown
+{} groupes · {} à récupérer	{} groups · {} to reclaim
+{} groupes · {} à récupérer · {}	{} groups · {} to reclaim · {}
+Vérification puis envoi à la corbeille : {} sur {}	Checking, then recycling: {} of {}
+Lecture du dossier : {} fichiers	Reading the folder: {} files
+Comparaison rapide : {} sur {}	Quick comparison: {} of {}
+Comparaison complète : {} sur {}	Full comparison: {} of {}
+Recherche annulée	Search cancelled
+Aucun doublon trouvé	No duplicates found
+Dossier trop grand : recherche partielle	Folder too large: partial search
+{} fichiers en ligne seulement ignorés	{} online-only files skipped
+{} liens ignorés	{} links skipped
+{} éléments illisibles ignorés	{} unreadable items skipped
+{} fichiers envoyés à la corbeille	{} files moved to the Recycle Bin
+{} fichiers envoyés à la corbeille · {} laissés en place — {}	{} files moved to the Recycle Bin · {} left in place — {}
+ce disque n'a pas de corbeille	this drive has no Recycle Bin
+le fichier a changé depuis la recherche	the file changed since the search
+aucun exemplaire conservé n'est encore identique	no kept copy is identical any more
+La liste a changé : relancez la recherche	The list changed: search again
+Rien n'est coché	Nothing is selected
+Gardez au moins un exemplaire de chaque fichier	Keep at least one copy of each file
+Ce dossier appartient à Windows ou à vos programmes : leurs doublons sont voulus	This folder belongs to Windows or your programs: their duplicates are intentional
+L'Explorateur ne s'est pas ouvert : {}	File Explorer did not open: {}
+la corbeille n'a pas pris ce fichier : il est resté en place	the Recycle Bin did not take this file: it was left in place
+Windows a refusé la mise à la corbeille : {}	Windows refused to move it to the Recycle Bin: {}
+arrêté à votre demande	stopped at your request
+la corbeille de ce disque est désactivée	the Recycle Bin of this drive is turned off
+ce fichier dépasse la taille de la corbeille	this file is larger than the Recycle Bin
+Ce dossier est introuvable ou inaccessible : il n'est pas analysé	This folder is missing or unreachable: it is not scanned
+suppression arrêtée par prudence	deletion stopped as a precaution
+{} fichiers envoyés à la corbeille · 1 disparu sans confirmation de la corbeille : « {} »	{} files moved to the Recycle Bin · 1 gone without Recycle Bin confirmation: “{}”
+{} fichiers envoyés à la corbeille · 1 disparu sans confirmation de la corbeille : « {} » · {} laissés en place — {}	{} files moved to the Recycle Bin · 1 gone without Recycle Bin confirmation: “{}” · {} left in place — {}
+Lire le QR code	Read QR code
+Chercher les QR codes de la capture	Look for QR codes in the capture
+Lecture du QR code…	Reading the QR code…
+Aucun QR code trouvé dans cette capture	No QR code found in this capture
+Un QR code lu	One QR code read
+{} QR codes lus	{} QR codes read
+QR code	QR code
+Copié dans le presse-papiers	Copied to the clipboard
+Impossible de copier	Could not copy
+Impossible d'ouvrir cette adresse	Could not open this address
+Exporter en PDF…	Export to PDF…
+Enregistrer la capture en PDF	Save the capture as PDF
+Exporter la capture en PDF	Export the capture to PDF
+Document PDF	PDF document
+Export en PDF…	Exporting to PDF…
+PDF enregistré	PDF saved
+Impossible d'exporter en PDF	Could not export to PDF
+Créer un PDF des images	Create a PDF from images
+Créer un PDF des images ({} éléments)	Create a PDF from images ({} items)
+Création du PDF…	Creating the PDF…
+Un PDF est déjà en cours	A PDF is already being created
+Aucune image à mettre dans un PDF	No image to put in a PDF
+PDF créé : {}	PDF created: {}
+PDF créé : {} (fichiers laissés de côté : {})	PDF created: {} (files left out: {})
+PDF impossible : {}	Could not create the PDF: {}
+GIF animé	Animated GIF
+Conversion en GIF… {} %	Converting to GIF… {} %
+Durée maximale	Maximum length
+Convertir en GIF	Convert to GIF
+GIF créé : {}	GIF created: {}
+La vidéo est plus longue : seul le début est dans le GIF.	The video is longer: only the beginning is in the GIF.
+Montrer le GIF	Show the GIF
+Démarrage	Startup
+Programmes lancés à l'ouverture de session	Programs started at sign-in
+État illisible	Unreadable status
+Droits d'administrateur requis	Administrator rights required
+administrateur	administrator
+Lecture des programmes au démarrage…	Reading startup programs…
+Aucun programme ne correspond.	No matching program.
+Lecture impossible :	Could not read:
+{} programmes au démarrage	{} startup programs
+Filtrer par nom ou par commande	Filter by name or command
+Non listés ici : tâches planifiées, services, applications du Store, clés « RunOnce » et programmes imposés par une stratégie de groupe. Désactiver ne supprime rien ; les entrées de tous les utilisateurs exigent les droits d'administrateur.	Not listed here: scheduled tasks, services, Store apps, “RunOnce” keys and programs enforced by group policy. Disabling deletes nothing; entries for all users require administrator rights.
+Utilisateur	User
+Utilisateur (32 bits)	User (32-bit)
+Tous les utilisateurs	All users
+Tous les utilisateurs (32 bits)	All users (32-bit)
+Dossier Démarrage	Startup folder
+Dossier Démarrage commun	Common Startup folder
+Programme activé au démarrage.	Program enabled at startup.
+Programme désactivé au démarrage.	Program disabled at startup.
+Demande illisible : rien n'a été changé.	Unreadable request: nothing was changed.
+Cette entrée a changé ou disparu. La liste a été actualisée.	This entry changed or disappeared. The list was refreshed.
+La valeur que Windows garde pour cette entrée est illisible : rien n'a été changé.	The value Windows keeps for this entry is unreadable: nothing was changed.
+Droits d'administrateur requis : cette entrée vaut pour tous les utilisateurs. Rien n'a été changé.	Administrator rights required: this entry applies to all users. Nothing was changed.
+Windows a refusé l'écriture (erreur {}). Rien n'a été changé.	Windows refused the write (error {}). Nothing was changed.
+L'écriture a été faite, mais la relecture ne la confirme pas : vérifiez dans le Gestionnaire de tâches de Windows.	The change was written, but reading it back does not confirm it: check in Windows Task Manager.
+# == étagère de fichiers
+Étagère de fichiers	File shelf
+NeuraDesk — Étagère de fichiers	NeuraDesk — File shelf
+NeuraDesk est lancé en administrateur : Windows bloque les dépôts depuis l'Explorateur. Relancez-le normalement.	NeuraDesk is running as administrator: Windows blocks drops from File Explorer. Restart it normally.
+Déposez ici des fichiers ou des dossiers, puis glissez-les où vous voulez. Ils restent à leur place : l'étagère ne retient que leur emplacement.	Drop files or folders here, then drag them wherever you want. They stay where they are: the shelf only remembers their location.
+Tout glisser	Drag all
+Glissez ce bouton vers un dossier ou une application	Drag this button to a folder or an app
+Vide la liste, sans toucher aux fichiers	Clears the list without touching the files
+Afficher dans l'Explorateur	Show in File Explorer
+Retirer de l'étagère (le fichier reste à sa place)	Remove from the shelf (the file stays where it is)
+En ligne seulement (OneDrive)	Online only (OneDrive)
+Introuvable : déplacé, renommé ou supprimé	Not found: moved, renamed or deleted
+Emplacement injoignable	Location unreachable
+Déjà sur l'étagère	Already on the shelf
+1 élément ajouté	1 item added
+{} éléments ajoutés	{} items added
+{} ajoutés, {} refusés : étagère pleine ou chemin inutilisable	{} added, {} refused: shelf full or unusable path
+Étagère vidée : vos fichiers n'ont pas bougé	Shelf cleared: your files have not moved
+Rien à glisser : les fichiers sont introuvables	Nothing to drag: the files cannot be found
+Les fichiers introuvables ont été laissés de côté	Missing files were left out
+Le glisser a échoué : un des fichiers est introuvable ou inaccessible	The drag failed: one of the files is missing or inaccessible
+L'étagère enregistrée est illisible : les changements ne seront pas gardés	The saved shelf cannot be read: changes will not be kept
+L'étagère n'a pas pu être enregistrée : elle sera perdue à la fermeture de NeuraDesk	The shelf could not be saved: it will be lost when NeuraDesk closes

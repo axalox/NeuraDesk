@@ -266,6 +266,9 @@ pub(crate) const TACHES_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/tach
 /// L'applet « Équations » : un sigma (`TopbarIcons/equations.png`, SVG Keyline `sigma`, voir `TopbarIcons/SOURCE.md`).
 pub(crate) const EQUATIONS_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/equations.png");
 
+/// L'applet « Étagère de fichiers » (`TopbarIcons/etagere.png`, dessinée ici, voir `TopbarIcons/SOURCE.md`).
+pub(crate) const ETAGERE_ICON_PNG: &[u8] = include_bytes!("../../TopbarIcons/etagere.png");
+
 #[derive(Clone)]
 pub struct Texture {
     pub srv: ID3D11ShaderResourceView,

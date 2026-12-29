@@ -536,11 +536,19 @@ pub enum Demande {
     CopierChemin(Cote, PathBuf),
     /// Ouvrir la feuille de propriétés de Windows.
     Proprietes(Cote, PathBuf),
+    /// Dire quels programmes tiennent le fichier ouvert (`win32::qui_utilise`).
+    QuiUtilise(Cote, PathBuf),
     /// Mettre les fichiers dans le presse-papiers de FICHIERS (`CF_HDROP`) —
     /// PLUSIEURS depuis la sélection multiple (DEMANDE EXPLICITE, 2026-10-11) :
     /// la page les envoie dans UN segment, séparés par des sauts de ligne
     /// (aucun chemin Windows ne peut en contenir).
     CopierFichier(Cote, Vec<PathBuf>),
+    /// La feuille « Partager » de Windows (voir `win32::partage`). Des FICHIERS seulement.
+    Partager(Cote, Vec<PathBuf>),
+    /// Un PDF des images choisies, ou — liste vide — de celles du dossier montré (voir `win32::pdf_images`).
+    Pdf(Cote, Vec<PathBuf>),
+    /// Le détecteur de doublons (voir `win32::cef_doublons`) : `None` = le dossier montré par la moitié.
+    Doublons(Cote, Option<PathBuf>),
     /// Comme ci-dessus, mais le destinataire DÉPLACERA au lieu de recopier.
     CouperFichier(Cote, Vec<PathBuf>),
     /// Renommer — **deux arguments** : le fichier et le nouveau nom.
@@ -606,7 +614,7 @@ pub const SIGNAL_ZOOM: &str = "zoom";
 /// `cef_surveillance::la_page_et_le_dispatch_acceptent_les_memes_verbes`) :
 /// `les_verbes_de_la_page_sont_exactement_ceux_du_dispatch` exige que celui-ci
 /// les décode TOUS, et que la page les emploie TOUS.
-pub const VERBES: [&str; 20] = [
+pub const VERBES: [&str; 24] = [
     "entrer",
     "ouvrir",
     "remonter",
@@ -621,6 +629,10 @@ pub const VERBES: [&str; 20] = [
     "ouvrir-avec",
     "copier-chemin",
     "proprietes",
+    "qui-utilise",
+    "partager",
+    "pdf",
+    "doublons",
     "copier",
     "couper",
     "renommer",
@@ -1614,6 +1626,21 @@ pub fn collages_termines() -> Vec<(Cote, String)> {
     COLLAGES_TERMINES.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default()
 }
 
+/// Les réponses de « Qui utilise ce fichier ? », cherchées hors du fil d'interface. File à part des collages : rien n'a
+/// changé sur le disque, il n'y a rien à relire. Et `signaler` ne peut pas être appelé depuis l'autre fil (le message
+/// est `thread_local`).
+static USAGES_TROUVES: std::sync::Mutex<Vec<(Cote, String)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn usage_trouve(cote: Cote, message: String) {
+    if let Ok(mut l) = USAGES_TROUVES.lock() {
+        l.push((cote, message));
+    }
+}
+
+pub fn usages_trouves() -> Vec<(Cote, String)> {
+    USAGES_TROUVES.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default()
+}
+
 /// Le panneau est-il affiché ? — `app::run` s'en sert pour ne repousser l'état
 /// que quand il y a une page à qui parler.
 pub fn is_visible() -> bool {
@@ -1729,6 +1756,10 @@ pub fn demande_depuis_action(action: &str) -> Option<Demande> {
         ("ouvrir-avec", Some(chemin)) => Some(Demande::OuvrirAvec(cote, PathBuf::from(chemin))),
         ("copier-chemin", Some(chemin)) => Some(Demande::CopierChemin(cote, PathBuf::from(chemin))),
         ("proprietes", Some(chemin)) => Some(Demande::Proprietes(cote, PathBuf::from(chemin))),
+        ("qui-utilise", Some(chemin)) => Some(Demande::QuiUtilise(cote, PathBuf::from(chemin))),
+        ("partager", Some(chemins)) => Some(Demande::Partager(cote, plusieurs_chemins(&chemins))),
+        ("pdf", chemins) => Some(Demande::Pdf(cote, chemins.map(|c| plusieurs_chemins(&c)).unwrap_or_default())),
+        ("doublons", dossier) => Some(Demande::Doublons(cote, dossier.map(PathBuf::from))),
         ("copier", Some(chemins)) => Some(Demande::CopierFichier(cote, plusieurs_chemins(&chemins))),
         ("couper", Some(chemins)) => Some(Demande::CouperFichier(cote, plusieurs_chemins(&chemins))),
         ("supprimer", Some(chemin)) => Some(Demande::Supprimer(cote, PathBuf::from(chemin))),
@@ -1863,6 +1894,9 @@ mod tests {
 
     #[test]
     fn une_selection_arrive_en_plusieurs_chemins() {
+        // Le PDF : la sélection, ou rien (= le dossier montré).
+        assert!(matches!(demande_depuis_action("sous-dock/g/pdf/C%3A%5Ca.png%0AC%3A%5Cb.png"), Some(Demande::Pdf(_, c)) if c.len() == 2));
+        assert!(matches!(demande_depuis_action("sous-dock/g/pdf"), Some(Demande::Pdf(_, c)) if c.is_empty()));
         assert_eq!(
             plusieurs_chemins("C:\\a b\\x.txt\nC:\\Dossier\n\n"),
             [PathBuf::from(r"C:\a b\x.txt"), PathBuf::from(r"C:\Dossier")]

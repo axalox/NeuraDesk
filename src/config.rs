@@ -12,6 +12,7 @@ use base64::Engine as _;
 
 use crate::ui::zones::SorteEspace;
 use crate::win32::clipboard::{self, ClipboardEntry};
+use crate::win32::presse_papiers_disque;
 use crate::win32::notes::{self, Note, NoteImage};
 
 /// Modèle de `config.toml` généré au tout premier lancement (voir
@@ -281,23 +282,106 @@ pub(crate) fn write_config_atomique(file_name: &str, content: String) -> bool {
 /// `palettes_dir`). Même raison et même forme que `config_path`, `pub(crate)`
 /// pour `win32::apps_cache` : ne pas dupliquer une écriture atomique.
 pub(crate) fn write_atomique(path: &std::path::Path, content: String) -> bool {
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_err() {
-            return false;
-        }
-    }
-    let extension = path.extension().and_then(|e| e.to_str()).map_or("tmp".to_string(), |e| format!("{e}.tmp"));
-    let mut temporaire = path.to_path_buf();
-    temporaire.set_extension(extension);
-    if fs::write(&temporaire, content).is_err() {
-        let _ = fs::remove_file(&temporaire);
+    write_octets_atomique(path, content.as_bytes())
+}
+
+/// Le suffixe des temporaires de `write_octets_atomique` — jamais exporté (voir
+/// `sauvegarde_config::est_exporte`), au cas où une coupure en laisserait un.
+pub(crate) const SUFFIXE_TEMPORAIRE: &str = ".tmp-nd";
+
+/// `write_atomique` sur des octets.
+///
+/// ⛔ **`sync_all` AVANT LE RENOMMAGE** : sans lui, une coupure de courant peut laisser le NOUVEAU
+/// nom sur un contenu jamais arrivé au disque, donc un fichier vide à la place de l'ancien. Son
+/// coût est dans le bruit (3,64 ms contre 3,58 en médiane, mesuré le 2026-12-28).
+///
+/// Le nom du temporaire est UNIQUE (processus et compteur) : deux écritures simultanées du même
+/// fichier ne se mélangent plus dans un temporaire commun.
+pub(crate) fn write_octets_atomique(path: &std::path::Path, octets: &[u8]) -> bool {
+    use std::io::Write;
+    static COMPTEUR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let Some(nom) = path.file_name() else { return false };
+    if path.parent().is_some_and(|parent| fs::create_dir_all(parent).is_err()) {
         return false;
     }
-    if fs::rename(&temporaire, path).is_err() {
+    let rang = COMPTEUR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut nom_temporaire = nom.to_owned();
+    nom_temporaire.push(format!(".{}-{rang}{SUFFIXE_TEMPORAIRE}", std::process::id()));
+    let temporaire = path.with_file_name(nom_temporaire);
+    let ecrire = || -> std::io::Result<()> {
+        let mut fichier = fs::File::create(&temporaire)?;
+        fichier.write_all(octets)?;
+        fichier.sync_all()?;
+        // Fermé AVANT le renommage : Windows refuse de renommer un fichier ouvert.
+        drop(fichier);
+        fs::rename(&temporaire, path)
+    };
+    let fait = ecrire().is_ok();
+    if !fait {
         let _ = fs::remove_file(&temporaire);
-        return false;
     }
-    true
+    fait
+}
+
+#[cfg(test)]
+mod tests_ecriture_atomique {
+    use super::*;
+
+    fn bac(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("neuradesk_atomique_{nom}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
+    fn noms(dossier: &Path) -> Vec<String> {
+        fs::read_dir(dossier).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn elle_cree_le_dossier_remplace_et_ne_laisse_pas_de_temporaire() {
+        let bac = bac("remplace");
+        let cible = bac.join("sous").join("a.toml");
+        assert!(write_atomique(&cible, "un".into()));
+        assert!(write_atomique(&cible, "deux".into()));
+        assert_eq!(fs::read_to_string(&cible).unwrap(), "deux");
+        assert_eq!(noms(cible.parent().unwrap()), ["a.toml"]);
+        let _ = fs::remove_dir_all(&bac);
+    }
+
+    #[test]
+    fn un_echec_se_dit_et_laisse_la_cible_intacte() {
+        let bac = bac("echec");
+        // La cible est un DOSSIER non vide : le renommage ne peut pas aboutir.
+        let cible = bac.join("a.toml");
+        fs::create_dir_all(cible.join("dedans")).unwrap();
+        assert!(!write_atomique(&cible, "x".into()));
+        assert!(cible.join("dedans").is_dir());
+        assert_eq!(noms(&bac), ["a.toml"], "le temporaire est effacé");
+        let _ = fs::remove_dir_all(&bac);
+    }
+
+    /// ⛔ Avec un temporaire au nom fixe, deux fils s'écrasaient l'un l'autre avant de renommer.
+    #[test]
+    fn deux_ecritures_simultanees_ne_se_melangent_pas() {
+        let bac = bac("simultanees");
+        let cible = bac.join("a.bin");
+        fs::create_dir_all(&bac).unwrap();
+        std::thread::scope(|s| {
+            for graine in 0..4u8 {
+                let cible = &cible;
+                s.spawn(move || {
+                    for _ in 0..25 {
+                        write_octets_atomique(cible, &vec![graine; 20_000]);
+                    }
+                });
+            }
+        });
+        let fin = fs::read(&cible).unwrap();
+        assert_eq!(fin.len(), 20_000);
+        assert!(fin.iter().all(|o| *o == fin[0]), "un seul écrivain par fichier");
+        assert_eq!(noms(&bac), ["a.bin"]);
+        let _ = fs::remove_dir_all(&bac);
+    }
 }
 
 // --- Les ZONES (`zones.toml`) ---------------------------------------------------------
@@ -765,6 +849,27 @@ pub fn save_arrangement(dock: &crate::ui::dock::Dock) {
     let (left, right, top_left, top_right) = dock.icon_order();
     save_icon_order(&left, &right, &top_left, &top_right);
     save_zones(&zones_a_ecrire(dock));
+}
+
+static ZONES_DIFFEREES: std::sync::Mutex<crate::regroupement::Regroupement> =
+    std::sync::Mutex::new(crate::regroupement::Regroupement::new());
+
+/// Un pas de curseur a changé une zone EN MÉMOIRE : `zones.toml` sera écrit quand il se taira
+/// (voir `regroupement`). Un geste unique garde `save_zones`, qui écrit tout de suite.
+pub fn differer_zones() {
+    if let Ok(mut attente) = ZONES_DIFFEREES.lock() {
+        attente.noter(std::time::Instant::now());
+    }
+}
+
+/// Écrit les zones différées si c'est l'heure — appelée à chaque tour par `app::run`, puis avec
+/// `forcer` en sortant.
+pub fn ecrire_les_zones_differees(dock: &crate::ui::dock::Dock, forcer: bool) {
+    let due = ZONES_DIFFEREES.lock().is_ok_and(|mut attente| attente.prendre(std::time::Instant::now(), forcer));
+    if due && !save_zones(&zones_a_ecrire(dock)) {
+        let encore = ZONES_DIFFEREES.lock().is_ok_and(|mut attente| attente.reporter(std::time::Instant::now()));
+        crate::diag!("[zones] écriture différée refusée : zones.toml NON écrit (nouvel essai : {encore})");
+    }
 }
 
 /// La clé de la zone de destination du Dash, telle que **`zones.toml`** la porte.
@@ -3816,6 +3921,9 @@ pub const TACHES_INTEGRES: &str = "taches_integres";
 /// **DRAPEAU DE MIGRATION DE L'APPLET « ÉQUATIONS »** (voir `win32::cef_equations`) : posé une fois dans la barre de
 /// DROITE, après le Gestionnaire de tâches. Le nom porte la ZONE.
 pub const EQUATIONS_INTEGRES: &str = "equations_integres";
+/// **DRAPEAU DE MIGRATION DE L'APPLET « ÉTAGÈRE DE FICHIERS »** (voir `win32::cef_etagere`) : posé une fois dans la barre
+/// de DROITE, après les Équations. Le nom porte la ZONE.
+pub const ETAGERE_INTEGRES: &str = "etagere_integres";
 
 /// **DRAPEAU DE LA VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** (voir `ui::zones_defaut`) :
 /// posé quand un lancement a constaté des zones, ou après avoir rétabli les quatre zones par
@@ -6098,46 +6206,30 @@ pub fn clear_category_override(app_name: &str) {
     write_categories_table(&table);
 }
 
-/// Historique du presse-papiers (voir `win32::clipboard`) — persisté dans
-/// `%APPDATA%\NeuraDesk\clipboard_history.toml` (les entrées, dans l'ordre,
-/// le plus récent en tête) + `%APPDATA%\NeuraDesk\clipboard_images\` (le
-/// contenu PNG de chaque entrée Image, à part : une capture d'écran peut
-/// peser plusieurs Mo, largement au-delà de ce qu'un fichier de
-/// configuration texte devrait raisonnablement contenir en base64).
-/// Rechargé au lancement (voir `app::run`), pour que l'historique survive
-/// entre deux sessions de NeuraDesk — jusque-là perdu à chaque fermeture.
-fn clipboard_history_path() -> Option<PathBuf> {
-    config_path("clipboard_history.toml")
-}
-
-/// Les images de l'historique — dans le dossier des CACHES depuis le 2026-10-29
-/// (voir `migrer_clipboard_images` : 1,1 Go dans le dossier itinérant).
+/// Les images EN CLAIR de l'historique d'avant le 2026-12-28 — dans le dossier des CACHES depuis
+/// le 2026-10-29 (voir `migrer_clipboard_images` : 1,1 Go dans le dossier itinérant).
 fn clipboard_images_dir() -> Option<PathBuf> {
-    let mut path = cache_dir()?;
-    path.push("clipboard_images");
-    Some(path)
+    cache_path("clipboard_images")
 }
 
-/// Nom de fichier déterministe pour l'image d'une entrée, dérivé de son
-/// contenu — deux copies identiques de la même image (fréquent : capturer
-/// deux fois le même écran, ou re-copier une image déjà dans l'historique)
-/// partagent ainsi le même fichier sur disque plutôt que d'en écrire un
-/// doublon à chaque sauvegarde. Un simple hash (pas cryptographique, aucun
-/// besoin de résistance aux collisions volontaires ici) suffit : au pire
-/// une collision fortuite réutiliserait par erreur le fichier d'une autre
-/// image, un défaut purement cosmétique (mauvaise miniature affichée) sans
-/// aucune conséquence de sécurité.
-fn clipboard_image_file_name(rgba: &[u8]) -> String {
-    hashed_png_name(rgba)
+/// Où vit l'historique du presse-papiers, chiffré, et où il vivait en clair (voir
+/// `win32::presse_papiers_disque`, doc de module).
+fn lieux_du_presse_papiers() -> Option<presse_papiers_disque::Emplacements> {
+    Some(presse_papiers_disque::Emplacements {
+        index: config_path(presse_papiers_disque::NOM_INDEX)?,
+        images: cache_path(presse_papiers_disque::NOM_IMAGES)?,
+        ancien_index: config_path("clipboard_history.toml")?,
+        anciennes_images: clipboard_images_dir()?,
+        images_itinerantes: clipboard_images_dir_appdata()?,
+    })
 }
 
-/// Nom de fichier `.png` déterministe dérivé du contenu — factorisé hors de
-/// `clipboard_image_file_name` (qui n'est plus qu'un alias conservé pour ne
-/// pas renommer tous ses appels) : `store_note_image` a besoin exactement de
-/// la même recette pour les images de notes, voir doc de fonction ci-dessus
-/// (pas de résistance aux collisions volontaires nécessaire, un hash simple
-/// suffit).
-fn hashed_png_name(rgba: &[u8]) -> String {
+/// Nom de fichier `.png` déterministe dérivé du contenu : deux copies de la même
+/// image partagent un fichier au lieu d'en écrire un doublon. Partagé par
+/// l'historique du presse-papiers (`win32::presse_papiers_disque`) et les images
+/// de notes (`store_note_image`). Un hash simple suffit, sans résistance aux
+/// collisions volontaires : au pire, une mauvaise miniature.
+pub(crate) fn hashed_png_name(rgba: &[u8]) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     rgba.hash(&mut hasher);
@@ -6671,154 +6763,46 @@ pub fn load_dossier_vignette(name: &str) -> Option<Vec<u8>> {
     fs::read(path).ok()
 }
 
-/// Relit l'historique du presse-papiers sauvegardé (voir
-/// `save_clipboard_history`), le plus récent en tête — comme la convention
-/// déjà suivie en mémoire (voir `app::run`). Une entrée dont l'image
-/// référencée est manquante ou corrompue est simplement omise plutôt que de
-/// faire échouer tout le rechargement (voir `ClipboardEntry::
-/// from_png_bytes`) ; `%APPDATA%` introuvable ou fichier absent/mal formé
-/// donnent un historique vide, comme un tout premier lancement.
+/// Ce que la lecture a appris : c'est lui qui interdit l'écriture ET la purge quand l'historique
+/// n'a pas pu être lu. Global, pour qu'aucun appelant ne puisse l'oublier.
+static ETAT_PRESSE_PAPIERS: std::sync::Mutex<presse_papiers_disque::Etat> =
+    std::sync::Mutex::new(presse_papiers_disque::Etat::new());
+
+/// Chiffre l'historique d'avant le 2026-12-28, puis supprime le clair. ⛔ À appeler APRÈS
+/// `cef_app::init`, qui fait sortir une seconde instance : elle déplacerait sinon les fichiers
+/// d'une application en marche.
+pub fn chiffrer_l_historique_du_presse_papiers() {
+    let Some(lieux) = lieux_du_presse_papiers() else { return };
+    match presse_papiers_disque::migrer(&lieux) {
+        Ok(presse_papiers_disque::Migration::Rien) => {}
+        Ok(presse_papiers_disque::Migration::Faite { restes }) => {
+            crate::diag!("[presse-papiers] historique chiffré ; fichiers en clair non supprimés : {restes}");
+        }
+        Err(motif) => crate::diag!("[presse-papiers] historique NON chiffré, l'ancien est intact : {motif}"),
+    }
+}
+
+/// Relit l'historique du presse-papiers, le plus récent en tête (voir
+/// `presse_papiers_disque::charger`).
 pub fn load_clipboard_history() -> Vec<ClipboardEntry> {
-    let Some(path) = clipboard_history_path() else { return Vec::new() };
-    let Ok(content) = fs::read_to_string(&path) else { return Vec::new() };
-    let table = match content.parse::<toml::Table>() {
-        Ok(table) => table,
-        Err(err) => {
-            eprintln!("[neuradesk] clipboard_history.toml invalide, ignoré : {err}");
-            return Vec::new();
-        }
-    };
-    let Some(entries) = table.get("entries").and_then(|v| v.as_array()) else { return Vec::new() };
-    let Some(images_dir) = clipboard_images_dir() else { return Vec::new() };
-
-    entries
-        .iter()
-        .filter_map(|entry| match entry.get("type").and_then(|v| v.as_str())? {
-            "text" => Some(ClipboardEntry::Text(entry.get("value")?.as_str()?.to_string())),
-            "image" => {
-                let file_name = entry.get("file")?.as_str()?;
-                // ⚠️ **LE CHEMIN COMPLET EST TRANSMIS, pas seulement le nom** :
-                // c'est lui que `ClipboardEntry` garde pour relire l'image à la
-                // demande, sans avoir à retrouver le dossier (voir sa doc).
-                let chemin = images_dir.join(file_name);
-                // ⭐ La miniature en cache d'abord : sans elle, chaque image est décodée en
-                // pleine résolution au lancement (718 Mo de blocs mesurés, 2026-12-11).
-                // (Dimensions absentes d'un vieux fichier : on retombe sur le décodage complet.)
-                let dimension = |cle: &str| entry.get(cle).and_then(|v| v.as_integer()).and_then(|v| u32::try_from(v).ok());
-                if let (Some(largeur), Some(hauteur)) = (dimension("width"), dimension("height")) {
-                    if let Some(entree) = ClipboardEntry::depuis_cache_vignette(&chemin, largeur, hauteur) {
-                        return Some(entree);
-                    }
-                }
-                let bytes = fs::read(&chemin).ok()?;
-                let entree = ClipboardEntry::from_png_bytes(&bytes, chemin)?;
-                entree.ecrire_cache_vignette();
-                Some(entree)
-            }
-            _ => None,
-        })
-        .collect()
+    let (Some(lieux), Ok(mut etat)) = (lieux_du_presse_papiers(), ETAT_PRESSE_PAPIERS.lock()) else { return Vec::new() };
+    presse_papiers_disque::charger(&lieux, &mut etat)
 }
 
-/// Sauvegarde l'historique du presse-papiers, rechargé au prochain
-/// lancement (voir `load_clipboard_history`). Réécrit la table entière à
-/// chaque appel (même discipline que `categories.toml`/`usage.toml`), mais
-/// SANS réencoder les images déjà présentes sur disque (identifiées par
-/// leur nom de fichier déterministe, voir `clipboard_image_file_name`) —
-/// seules les images réellement nouvelles sont encodées en PNG ; les
-/// fichiers qui ne correspondent plus à aucune entrée de `history` (évincés
-/// par la limite, voir `app::CLIPBOARD_HISTORY_LIMIT`) sont supprimés du
-/// dossier, pour ne pas accumuler indéfiniment des images qu'on ne
-/// reverra plus. Best-effort silencieux si `%APPDATA%` est inaccessible en
-/// écriture, comme le reste de ce module.
+/// Sauvegarde l'historique et purge les images qu'il ne cite plus. Sans effet sur l'index ni la
+/// purge si la lecture avait échoué : l'utilisateur en est prévenu, une fois.
 pub fn save_clipboard_history(history: &mut [ClipboardEntry]) {
-    let Some(images_dir) = clipboard_images_dir() else { return };
-    let _ = fs::create_dir_all(&images_dir);
-
-    let mut entries = Vec::new();
-    let mut kept_files = std::collections::HashSet::new();
-
-    for entry in history.iter_mut() {
-        // Le texte d'abord, et on repart : `if let` plutôt qu'un `match`,
-        // pour que l'emprunt sur `entry` soit terminé avant `persister_image`,
-        // qui a besoin de la variante MUTABLE.
-        if let ClipboardEntry::Text(text) = entry {
-            let mut row = toml::Table::new();
-            row.insert("type".to_string(), toml::Value::String("text".to_string()));
-            row.insert("value".to_string(), toml::Value::String(text.clone()));
-            entries.push(toml::Value::Table(row));
-            continue;
-        }
-
-        let Some((file_name, width, height)) = persister_image(entry, &images_dir) else { continue };
-        kept_files.insert(format!("{file_name}.vig"));
-        kept_files.insert(file_name.clone());
-
-        let mut row = toml::Table::new();
-        row.insert("type".to_string(), toml::Value::String("image".to_string()));
-        row.insert("file".to_string(), toml::Value::String(file_name));
-        row.insert("width".to_string(), toml::Value::Integer(width as i64));
-        row.insert("height".to_string(), toml::Value::Integer(height as i64));
-        entries.push(toml::Value::Table(row));
+    static PREVENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let (Some(lieux), Ok(etat)) = (lieux_du_presse_papiers(), ETAT_PRESSE_PAPIERS.lock()) else { return };
+    if presse_papiers_disque::sauver(&lieux, history, &etat) || etat.motif.is_empty() {
+        return;
     }
-
-    let mut table = toml::Table::new();
-    table.insert("entries".to_string(), toml::Value::Array(entries));
-    write_config("clipboard_history.toml", table.to_string());
-
-    if let Ok(read_dir) = fs::read_dir(&images_dir) {
-        for entry in read_dir.flatten() {
-            let name = entry.file_name();
-            if !kept_files.contains(name.to_string_lossy().as_ref()) {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
+    if !PREVENU.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        crate::win32::bandeau::montrer(
+            "Presse-papiers",
+            &format!("L'historique n'a pas pu être lu. Rien n'a été effacé, mais les nouvelles copies ne seront pas gardées après la fermeture. Pour repartir d'un historique vide, renommez ce fichier. {}", etat.motif),
+        );
     }
-}
-
-/// **PERSISTE UNE ENTRÉE IMAGE**, et rend `(nom de fichier, largeur, hauteur)`.
-///
-/// ⭐ **LE NOM SE DÉDUIT DU CONTENU — DONC ON NE LE CALCULE QU'UNE FOIS.** Une
-/// entrée déjà persistée porte son chemin (voir `ClipboardEntry::fichier`) : le
-/// recalculer exigerait le `rgba` pleine résolution, que le correctif du
-/// 2026-10-08 a justement libéré. C'est ce qui rend le rechargement d'un
-/// historique plein (244 images, ~2 Go) gratuit en mémoire.
-///
-/// ⚠️ **`None` POUR UNE ENTRÉE IMAGE SANS `rgba` NI FICHIER** — un état qui ne
-/// devrait pas exister, mais qui vaut mieux qu'un `unwrap` : l'entrée est
-/// simplement omise de la sauvegarde, comme une entrée dont le PNG est illisible
-/// l'est du rechargement.
-fn persister_image(
-    entry: &mut ClipboardEntry,
-    images_dir: &std::path::Path,
-) -> Option<(String, u32, u32)> {
-    let (width, height) = match entry {
-        ClipboardEntry::Text(_) => return None,
-        // Les dimensions sont COPIÉES : garder les références empêcherait
-        // l'emprunt mutable de `marquer_persistee` plus bas.
-        ClipboardEntry::Image { width, height, .. } => (*width, *height),
-    };
-
-    let connu = entry.fichier().map(|chemin| chemin.to_path_buf());
-    let chemin = match connu {
-        Some(chemin) => chemin,
-        None => {
-            let nom = clipboard_image_file_name(entry.rgba_en_memoire()?);
-            let chemin = images_dir.join(nom);
-            if !chemin.exists() {
-                if let Some(png) = entry.png_a_ecrire() {
-                    let _ = fs::write(&chemin, png);
-                }
-            }
-            // ⛔ **LA MÉMOIRE EST RENDUE ICI** — le `rgba` pleine résolution n'a
-            // plus aucune raison d'exister : le PNG le porte désormais.
-            entry.marquer_persistee(chemin.clone());
-            chemin
-        }
-    };
-
-    let nom = chemin.file_name()?.to_string_lossy().into_owned();
-    Some((nom, width, height))
 }
 
 /// Notes du dash "Notes" (voir `win32::notes`, `win32::cef_notes`) —

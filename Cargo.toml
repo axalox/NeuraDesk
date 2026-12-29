@@ -64,6 +64,9 @@ windows = { version = "0.101", features = [
     # seul moyen d'énumérer la zone de notification — l'arbre d'une interface
     # XAML est toujours exposé par UIA.
     "Win32_UI_Accessibility",
+    # Partage Windows (`win32::partage`).
+    "ApplicationModel_DataTransfer",
+    "Storage",
     "Win32_UI_Shell",
     # `Shell::Common::ITEMIDLIST` + `SHParseDisplayName` — résolution SYNCHRONE
     # d'un chemin « shell: » en PIDL, utilisée par `win32::taskbar_pins` pour
@@ -81,6 +84,8 @@ windows = { version = "0.101", features = [
     # pour la session Windows (voir `win32::ssh_serveurs`).
     "Win32_Security_Cryptography",
     "Win32_System_Threading",
+    # Restart Manager : « Qui utilise ce fichier ? » (`win32::qui_utilise`).
+    "Win32_System_RestartManager",
     # `GetProcessMemoryInfo` : la mémoire de chaque processus du gestionnaire de tâches (`win32::gestionnaire_taches`).
     "Win32_System_ProcessStatus",
     # `ProcessIdToSessionId` : Windows 10 range le bureau virtuel actif sous
@@ -307,6 +312,10 @@ whatlang = "0.18"
 mp3lame-encoder = "0.3"
 # Les QR codes du Presse-papiers (voir `win32::qr`) : la sortie SVG seule.
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+# Lire les QR codes d’une capture (voir `win32::lecture_qr`), en Rust pur.
+rqrr = { version = "0.11", default-features = false }
+# Convertir un enregistrement en GIF (voir `win32::export_gif`).
+gif = "0.14"
 # `appcache/appinfo.vdf` de Steam (voir `win32::steam_apps::clienticon_path`)
 # — un format BINAIRE réel (magie `0x07564429`, table de chaînes partagée,
 # vérifié en pratique), contrairement au VDF texte de `libraryfolders.vdf`/

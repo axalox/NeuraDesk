@@ -140,7 +140,7 @@ impl Sorte {
 }
 
 /// Les fichiers du dossier racine qui ne partent pas — voir la doc de module.
-const EXCLUS: &[&str] = &["clipboard_history.toml", "index_images.jsonl", "index_images.actif"];
+const EXCLUS: &[&str] = &["clipboard_history.toml", crate::win32::presse_papiers_disque::NOM_INDEX, crate::win32::presse_papiers_disque::NOM_MARQUE, "index_images.jsonl", "index_images.actif", "etagere.json"];
 
 /// Le fichier qui signe une archive de NeuraDesk. Un import sans lui est refusé :
 /// c'est ce qui empêche de vider la configuration en choisissant un autre .zip.
@@ -176,7 +176,7 @@ pub fn est_exporte(relatif: &str) -> bool {
         _ => return false,
     };
     // `.zip` : une archive enregistrée DANS le dossier ne se ré-exporte pas.
-    nom_valide(nom) && !est_une_copie_de_securite(nom) && !nom.ends_with(".zip") && !nom.ends_with(".partiel")
+    nom_valide(nom) && !est_une_copie_de_securite(nom) && !nom.ends_with(".zip") && !nom.ends_with(".partiel") && !nom.ends_with(crate::config::SUFFIXE_TEMPORAIRE)
 }
 
 /// Un nom de fichier simple : ni vide, ni `.`/`..`, ni séparateur, ni lecteur.
@@ -470,6 +470,11 @@ mod tests {
         }
         for non in [
             "clipboard_history.toml",
+            "presse_papiers.chiffre",
+            "presse_papiers.migre",
+            "presse_papiers_images/x.png",
+            "zones.toml.1234-7.tmp-nd",
+            "notes_images/a.png.1234-7.tmp-nd",
             "clipboard_images/x.png",
             "icon_order.txt.avant-reserve-epingles",
             "notes.toml.2",
@@ -497,6 +502,7 @@ mod tests {
         poser(&source, "zones.toml", "zones");
         poser(&source, "notes_images/a.png", "image");
         poser(&source, "clipboard_history.toml", "prive");
+        poser(&source, "presse_papiers.chiffre", "prive");
         poser(&source, "zones.toml.avant-x", "vieux");
         let archive = source.join("export.zip");
         assert_eq!(exporter(&source, &archive, "2026-10-10", Sorte::Complete).unwrap(), 2);
@@ -505,6 +511,7 @@ mod tests {
         poser(&cible, "zones.toml", "ancien");
         poser(&cible, "feature_clock.txt", "local");
         poser(&cible, "clipboard_history.toml", "presse-papiers local");
+        poser(&cible, "presse_papiers.chiffre", "chiffre local");
 
         let apercu = preparer_import(&archive, &cible).unwrap();
         assert_eq!(apercu, Apercu { fichiers: 2, date: "2026-10-10".to_string(), sorte: Sorte::Complete });
@@ -518,6 +525,8 @@ mod tests {
         assert_eq!(lire(&cible, "notes_images/a.png").as_deref(), Some("image"));
         assert_eq!(lire(&cible, "feature_clock.txt"), None, "la configuration importée est EXACTE, pas un mélange");
         assert_eq!(lire(&cible, "clipboard_history.toml").as_deref(), Some("presse-papiers local"));
+        // ⛔ Rangé dans `avant-import-*`, l'index manquerait : historique vide, puis images purgées.
+        assert_eq!(lire(&cible, "presse_papiers.chiffre").as_deref(), Some("chiffre local"));
         assert_eq!(lire(&cible, "avant-import-t/zones.toml").as_deref(), Some("ancien"), "l'ancienne est rangée");
         assert_eq!(lire(&cible, "avant-import-t/feature_clock.txt").as_deref(), Some("local"));
         assert!(!cible.join(EN_ATTENTE).exists());

@@ -24,6 +24,7 @@
 //! | `write_dword_value` | le thème clair/sombre |
 //! | `write_binary_value` | l'éclairage nocturne |
 //! | `write_string_value` | l'identité des notifications (`AppUserModelId`) |
+//! | `ecrire_binaire` | les programmes au démarrage (rend le code du refus) |
 //! | `delete_value` | **rend** l'état d'avant au lieu d'en poser un |
 //!
 //! ⚠️ **`delete_value` EXISTE POUR ÇA, ET PAS PAR SYMÉTRIE** : restaurer
@@ -31,9 +32,9 @@
 //! n'avait pas. Une suspension doit pouvoir se défaire **exactement**.
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, KEY_READ, KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_SZ, RRF_RT_REG_BINARY,
     RRF_RT_REG_QWORD,
@@ -363,6 +364,88 @@ pub fn write_binary_value(root: HKEY, subkey: &str, value_name: &str, data: &[u8
         let _ = RegCloseKey(hkey);
         written == ERROR_SUCCESS
     }
+}
+
+/// Une valeur brute : `(nom, type, octets)`.
+pub type ValeurBrute = (String, u32, Vec<u8>);
+
+/// Toutes les VALEURS de `root\subkey`. Une clé absente rend une liste vide ; toute autre
+/// panne rend le code Windows — une liste vide ne doit pas cacher un refus.
+pub fn lire_valeurs(root: HKEY, subkey: &str) -> Result<Vec<ValeurBrute>, u32> {
+    let subkey_wide = to_wide(subkey);
+    let mut hkey = HKEY::default();
+    // SAFETY : chaîne terminée par zéro, `hkey` reçoit la poignée.
+    let ouvert = unsafe { RegOpenKeyExW(root, PCWSTR(subkey_wide.as_ptr()), Some(0), KEY_READ, &mut hkey) };
+    if ouvert == ERROR_FILE_NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    if ouvert != ERROR_SUCCESS {
+        return Err(ouvert.0);
+    }
+    let mut valeurs = Vec::new();
+    // Longueur maximale d'un nom de valeur : 16 383 caractères, plus le zéro.
+    let mut nom = vec![0u16; 16_384];
+    let mut donnee = vec![0u8; 4_096];
+    let resultat = loop {
+        let (mut longueur_nom, mut taille, mut genre) = (nom.len() as u32, donnee.len() as u32, 0u32);
+        // SAFETY : les deux tampons sont annoncés avec leur longueur.
+        let statut = unsafe {
+            RegEnumValueW(
+                hkey,
+                valeurs.len() as u32,
+                Some(PWSTR(nom.as_mut_ptr())),
+                &mut longueur_nom,
+                None,
+                Some(&mut genre),
+                Some(donnee.as_mut_ptr()),
+                Some(&mut taille),
+            )
+        };
+        match statut {
+            ERROR_SUCCESS => valeurs.push((
+                String::from_utf16_lossy(&nom[..longueur_nom as usize]),
+                genre,
+                donnee[..taille as usize].to_vec(),
+            )),
+            ERROR_MORE_DATA => donnee.resize((taille as usize).max(donnee.len() * 2), 0),
+            ERROR_NO_MORE_ITEMS => break Ok(valeurs),
+            autre => break Err(autre.0),
+        }
+    };
+    // SAFETY : poignée ouverte ci-dessus.
+    let _ = unsafe { RegCloseKey(hkey) };
+    resultat
+}
+
+/// Comme [`write_binary_value`], mais rend le code Windows du refus : l'appelant doit pouvoir
+/// dire « droits d'administrateur requis » plutôt qu'un échec muet.
+pub fn ecrire_binaire(root: HKEY, subkey: &str, value_name: &str, data: &[u8]) -> Result<(), u32> {
+    let subkey_wide = to_wide(subkey);
+    let value_wide = to_wide(value_name);
+    let mut hkey = HKEY::default();
+    // SAFETY : chaînes terminées par zéro, tampon annoncé avec sa longueur.
+    unsafe {
+        let cree = RegCreateKeyExW(
+            root,
+            PCWSTR(subkey_wide.as_ptr()),
+            Some(0),
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        );
+        if cree != ERROR_SUCCESS {
+            return Err(cree.0);
+        }
+        let ecrit = RegSetValueExW(hkey, PCWSTR(value_wide.as_ptr()), Some(0), REG_BINARY, Some(data));
+        let _ = RegCloseKey(hkey);
+        if ecrit != ERROR_SUCCESS {
+            return Err(ecrit.0);
+        }
+    }
+    Ok(())
 }
 
 /// **Écrit une valeur `REG_SZ`** sous `root\subkey` — même contrat que

@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use crate::gfx::device::GfxDevice;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::moniteur_systeme::{self, Moniteur, Plage, Serie};
+use crate::win32::moniteur_gourmands;
 use crate::win32::moniteur_taches;
 
 thread_local! {
@@ -275,6 +276,20 @@ fn push_state() {
     cef_popup::execute_js(&SLOT, &format!("window.setState({payload})"));
 }
 
+/// Les programmes les plus gourmands de la portion de courbe cliquée (voir `moniteur_gourmands`) :
+/// lus au clic, seule la sélection part vers la page.
+fn montrer_les_gourmands(debut_s: u32, fin_s: u32) {
+    let resume = moniteur_gourmands::resumer(&moniteur_gourmands::relire(), debut_s, fin_s);
+    let charge = gourmands_json(debut_s, fin_s, &resume);
+    cef_popup::execute_js(&SLOT, &format!("window.processus && window.processus({charge})"));
+}
+
+fn gourmands_json(debut_s: u32, fin_s: u32, resume: &moniteur_gourmands::Resume) -> serde_json::Value {
+    let un = |v: f32| (f64::from(v) * 10.0).round() / 10.0;
+    let liste: Vec<_> = resume.programmes.iter().map(|(nom, moyenne, max)| json!([nom, un(*moyenne), un(*max)])).collect();
+    json!({ "debut": debut_s, "fin": fin_s, "minutes": resume.minutes, "liste": liste })
+}
+
 pub fn dispatch_actions() {
     for action in cef_popup::drain_actions(&SLOT) {
         let Some(reste) = action.strip_prefix("moniteur/") else {
@@ -299,6 +314,10 @@ pub fn dispatch_actions() {
                 }
             }
             ["aide-pawnio"] => crate::win32::cef_aide::demander("pawnio"),
+            ["processus", debut, fin] => match (debut.parse::<u32>(), fin.parse::<u32>()) {
+                (Ok(debut), Ok(fin)) => montrer_les_gourmands(debut, fin),
+                _ => crate::diag!("[moniteur] portion illisible : {action:?}"),
+            },
             _ => crate::diag!("[moniteur] action inconnue : {action:?}"),
         }
     }

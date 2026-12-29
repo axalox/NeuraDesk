@@ -735,7 +735,7 @@ pub(crate) fn window_owner(hwnd: HWND) -> (String, Option<bool>) {
 }
 
 /// `Some(true)` si le processus tourne élevé, `None` si son jeton est illisible.
-fn process_is_elevated(pid: u32) -> Option<bool> {
+pub(crate) fn process_is_elevated(pid: u32) -> Option<bool> {
     if pid == 0 {
         return None;
     }

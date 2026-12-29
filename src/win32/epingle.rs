@@ -6,6 +6,11 @@
 //! réduit, Ctrl+molette règle son opacité, un double-clic (ou Échap, ou le
 //! bouton du milieu) la ferme. Plusieurs épingles peuvent coexister.
 //!
+//! **TRAVERSABLE PAR LES CLICS** (clic droit sur l'épingle) : la souris passe au
+//! travers, donc plus rien de l'épingle ne répond. La sortie est un raccourci
+//! clavier GLOBAL (`win32::epingle_raccourci`), réservé AVANT de rendre l'épingle
+//! traversable : sans lui, on refuse.
+//!
 //! **PAS DE CEF ICI** : une fenêtre `WS_EX_LAYERED` peinte par
 //! `UpdateLayeredWindow` depuis un DIB 32 bits — l'alpha de l'image est donc
 //! respecté tel quel, et une épingle ne coûte ni navigateur ni swapchain.
@@ -24,6 +29,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect, LoadCursorW, RegisterClassExW,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowLongPtrW, PostMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, TrackPopupMenu, GWL_EXSTYLE, MF_GRAYED, MF_STRING, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, WM_APP, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WS_EX_TRANSPARENT,
     ShowWindow, UpdateLayeredWindow, HTCAPTION, IDC_SIZEALL, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_KEYDOWN, WM_MOUSEWHEEL,
     WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCMBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
@@ -55,6 +63,10 @@ const PAS_OPACITE: f32 = 0.1;
 const OPACITE_MIN: f32 = 0.1;
 /// `MK_CONTROL` dans le mot bas du `wparam` de `WM_MOUSEWHEEL`.
 const MK_CONTROL: usize = 0x0008;
+/// Posté par le fil du raccourci : l'épingle reprend les clics.
+const WM_REPRENDRE_LES_CLICS: u32 = WM_APP + 1;
+const CMD_TRAVERSER: usize = 1;
+const CMD_FERMER: usize = 2;
 
 /// Épingle l'image `rgba` (non prémultipliée, comme `clipboard::decode_png`)
 /// centrée sous le curseur.
@@ -289,6 +301,71 @@ fn changer_opacite(hwnd: HWND, delta: f32) {
     }
 }
 
+/// Le style étendu avec ou sans le passage des clics. `WS_EX_TRANSPARENT` sur une
+/// fenêtre en couches laisse la souris à ce qui est dessous, y compris une autre
+/// application (documentation « Window Features », fenêtres en couches).
+fn style_etendu(actuel: isize, traversable: bool) -> isize {
+    let bit = WS_EX_TRANSPARENT.0 as isize;
+    if traversable {
+        actuel | bit
+    } else {
+        actuel & !bit
+    }
+}
+
+fn rendre_traversable(hwnd: HWND, traversable: bool) {
+    unsafe {
+        let actuel = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style_etendu(actuel, traversable));
+    }
+}
+
+/// Rend les clics aux épingles désignées — appelé par le fil du raccourci.
+pub(crate) fn demander_la_reprise(fenetres: &[isize]) {
+    for &f in fenetres {
+        let hwnd = HWND(f as *mut c_void);
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_REPRENDRE_LES_CLICS, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Le menu du clic droit, au point ÉCRAN donné.
+///
+/// ⛔ Aucun emprunt d'`EPINGLES` pendant qu'il est ouvert : sa boucle modale rappelle
+/// le `wndproc`.
+fn menu_contextuel(hwnd: HWND, point: POINT) {
+    let raccourci = super::epingle_raccourci::reserver();
+    let large = |texte: &str| -> Vec<u16> {
+        crate::ui::langue::traduire(texte).encode_utf16().chain(std::iter::once(0)).collect()
+    };
+    let traverser = match raccourci {
+        Some(nom) => large(&format!("Laisser passer les clics ({nom} pour revenir)")),
+        None => large("Clics traversants indisponibles (raccourci déjà pris)"),
+    };
+    let fermer_txt = large("Fermer l’épingle");
+    let choix = unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let drapeaux = if raccourci.is_some() { MF_STRING } else { MF_STRING | MF_GRAYED };
+        let _ = AppendMenuW(menu, drapeaux, CMD_TRAVERSER, windows::core::PCWSTR(traverser.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_FERMER, windows::core::PCWSTR(fermer_txt.as_ptr()));
+        // Premier plan puis message nul : sans eux le menu ne se referme pas au clic ailleurs
+        // (documentation de `TrackPopupMenu`).
+        let _ = SetForegroundWindow(hwnd);
+        let choix = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, None, hwnd, None);
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        choix.0 as usize
+    };
+    match choix {
+        CMD_TRAVERSER if raccourci.is_some() => {
+            super::epingle_raccourci::retenir(hwnd.0 as isize);
+            rendre_traversable(hwnd, true);
+            crate::diag!("[epingle] {:#x} traversable par les clics", hwnd.0 as usize);
+        }
+        CMD_FERMER => fermer(hwnd),
+        _ => {}
+    }
+}
+
 fn fermer(hwnd: HWND) {
     let _ = unsafe { DestroyWindow(hwnd) };
 }
@@ -305,6 +382,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             } else {
                 changer_echelle(hwnd, if vers_le_haut { PAS_ECHELLE } else { 1.0 / PAS_ECHELLE });
             }
+            return LRESULT(0);
+        }
+        // L'appui est avalé : sinon `DefWindowProcW` suit lui-même la souris et garde le relâché.
+        WM_NCRBUTTONDOWN => return LRESULT(0),
+        WM_NCRBUTTONUP => {
+            // Coordonnées ÉCRAN, signées (écran à gauche du principal).
+            let point = POINT { x: (lparam.0 & 0xFFFF) as u16 as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32 };
+            menu_contextuel(hwnd, point);
+            return LRESULT(0);
+        }
+        WM_REPRENDRE_LES_CLICS => {
+            rendre_traversable(hwnd, false);
             return LRESULT(0);
         }
         WM_NCLBUTTONDBLCLK | WM_NCMBUTTONUP => {
@@ -331,6 +420,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_passage_des_clics_ne_touche_que_son_bit() {
+        let actuel = (WS_EX_LAYERED | WS_EX_TOPMOST).0 as isize;
+        let traverse = style_etendu(actuel, true);
+        assert_eq!(traverse, actuel | WS_EX_TRANSPARENT.0 as isize);
+        assert_eq!(style_etendu(traverse, false), actuel);
+    }
 
     #[test]
     fn le_bgra_est_premultiplie_et_permute() {

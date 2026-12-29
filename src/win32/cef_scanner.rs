@@ -1066,6 +1066,7 @@ pub fn dispatch_actions(gfx: &GfxDevice) {
                 }
                 PAYLOAD.with(|c| *c.borrow_mut() = None);
             }
+            ["partager"] => partager_le_dernier(),
             ["ouvrir-dossier"] => {
                 // ⚠️ **LE DOSSIER PEUT NE PAS EXISTER** (aucun scan encore) :
                 // `explorer.exe` sur un chemin absent ouvre « Ce PC », ce qui
@@ -1079,6 +1080,26 @@ pub fn dispatch_actions(gfx: &GfxDevice) {
             _ => crate::diag!("[scanner] action inconnue : {action:?}"),
         }
     }
+}
+
+/// Le document du dernier scan part par la feuille « Partager » de Windows.
+fn partager_le_dernier() {
+    let Some(fichier) = DERNIER.with(|d| d.borrow().as_ref().and_then(|v| v.fichier.clone())) else {
+        crate::diag!("[scanner] partager : aucun document");
+        return;
+    };
+    if let Err(raison) = crate::win32::partage::demander(crate::win32::partage::Origine::Scanner, vec![fichier]) {
+        partage_refuse(raison);
+    }
+}
+
+/// Un échec de partage se lit à la place du verdict, en gardant le document (on peut recommencer).
+pub fn partage_refuse(raison: String) {
+    DERNIER.with(|d| {
+        let fichier = d.borrow().as_ref().and_then(|v| v.fichier.clone());
+        *d.borrow_mut() = Some(Verdict { ok: false, message: raison, fichier });
+    });
+    PAYLOAD.with(|c| *c.borrow_mut() = None);
 }
 
 pub fn hide_if_focus_elsewhere() {

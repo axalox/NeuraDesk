@@ -49,6 +49,7 @@ window.DOCUMENTATION = [
 ["rss", "RSS feeds", "rss", `<p>Subscriptions, articles and reading in three columns (RSS, Atom, JSON Feed), folders, OPML, full text, quick or local-AI summaries, sync and reading on your phone. Keys: <code>j k o m s z t u r a /</code>.</p>`],
 ["calculatrice", "Calculator", "calculatrice", `<p>Calculation and curves.</p><ul><li><b>Calculation</b>: type at the keyboard, reuse history with a click, constants, functions and variables.</li><li>Degrees, radians, grads or turns; automatic, scientific or engineering notation; 6 to 100 significant digits.</li><li>Integer results in decimal, hexadecimal, octal or binary.</li><li><b>Curves</b>: plot functions, recentre, choose the background.</li></ul>`],
 ["equations", "Equations", "equations", `<p>Equation editor with a palette and LaTeX code. Copy or save as PNG, SVG, LaTeX or MathML (Word), and plot it when it is a function of x.</p>`],
+["etagere", "File shelf", null, `<p>Drop files or folders on the icon or in the window, then drag them to a folder or an app, one by one or all together. The shelf only remembers where they are: they are never moved or deleted.</p>`],
 ["couleurs", "Colour picker", "couleurs", `<p>Eyedropper and swatches, palettes to save, export and import (<code>%APPDATA%\\NeuraDesk\\palettes\\</code>).</p>`],
 ["caracteres", "Special characters", "caracteres", `<p>Pick a character: it is typed into the program you are working in.</p>`],
 ["kaomoji", "Kaomojis", "kaomoji", `<p>Kaomojis by category, plus your own.</p>`],

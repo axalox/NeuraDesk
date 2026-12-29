@@ -277,6 +277,8 @@
     padding: 10px 12px 12px 12px;
     border-top: 1px solid var(--trait);
   }
+  /* Le compte rendu sous « Fermer » : centré, et lisible en sombre. */
+  #pied .note { opacity: 1; text-align: center; }
   #lancer {
     all: unset;
     box-sizing: border-box;
@@ -331,9 +333,14 @@
     box-shadow: inset 0 0 0 1px rgba(var(--fg), 0.18);
     min-height: 80px;
   }
-  #apercu { display: block; max-width: 100%; max-height: 230px; border-radius: calc(var(--nd-rayon-controle) - 3px); }
-  .actions-colonne { display: flex; flex-direction: column; gap: 6px; }
-  .actions-colonne .action { width: 100%; box-sizing: border-box; justify-content: flex-start; }
+  #apercu { display: block; max-width: 100%; max-height: 180px; border-radius: calc(var(--nd-rayon-controle) - 3px); }
+  .actions-colonne { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .actions-colonne .action { min-width: 0; box-sizing: border-box; justify-content: flex-start; padding-left: 9px; padding-right: 9px; }
+  /* Un QR code lu : son contenu ENTIER, sans coupure — on doit pouvoir vérifier
+     une adresse avant de l'ouvrir. */
+  .qr-code + .qr-code { border-top: 1px solid var(--trait); margin-top: 8px; padding-top: 8px; }
+  .qr-texte { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+  .qr-boutons { display: flex; gap: 6px; margin-top: 6px; }
   /* Dans le résultat, « Actualiser les webcams » n'a plus d'objet. */
   body.resultat #actualiser { display: none; }
   #statut { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 0; margin: 0; font-size: 12px; text-align: center; }
@@ -569,9 +576,36 @@
   }
 
   // ── La capture PRISE : aperçu + actions (voir `ImageCapturee`) ────────
+  // Les QR codes lus. ⛔ Leur contenu est un texte d'inconnu : posé en
+  // `textContent`, jamais traduit, et la page ne renvoie que son NUMÉRO.
+  function carteCodes(codes) {
+    const s = carte("QR code");
+    codes.forEach(function (code, i) {
+      const bloc = el("div", "qr-code");
+      const texte = el("div", "qr-texte", code.texte);
+      texte.setAttribute("data-no-i18n", "");
+      bloc.appendChild(texte);
+      const boutons = el("div", "qr-boutons");
+      boutons.appendChild(action("copy", "Copier", function () { go("qr-copier", i); }));
+      if (code.ouvrable) {
+        boutons.appendChild(action("arrow-square-out", "Ouvrir", function () { go("qr-ouvrir", i); }, "Ouvrir dans le navigateur"));
+      }
+      bloc.appendChild(boutons);
+      s.appendChild(bloc);
+    });
+    return s;
+  }
+
+  // Les codes viennent d'arriver : on remonte une fois, sinon leur carte naît
+  // hors de vue sur un petit écran.
+  let codesVus = false;
+
   function afficherResultat(r, state) {
     const corps = document.getElementById("corps");
+    const defilement = corps.scrollTop;
     corps.replaceChildren();
+    // En tête : visibles sans défiler dès qu'ils sont lus.
+    if (state.codes && state.codes.length) corps.appendChild(carteCodes(state.codes));
 
     const apercu = carte("Capture");
     const cadre = el("div");
@@ -611,9 +645,12 @@
     const colonne = el("div", "actions-colonne");
     colonne.appendChild(action("copy", "Copier", function () { go("copier"); }, "Copier dans le presse-papiers"));
     colonne.appendChild(action("download-simple", "Enregistrer…", function () { go("enregistrer"); }, "Enregistrer en PNG"));
+    colonne.appendChild(action("upload-simple", "Partager…", function () { go("partager"); }, "Partager avec Windows"));
     colonne.appendChild(action("pencil-simple", "Annoter", function () { go("annoter"); }, "Ouvrir dans l'éditeur d'image"));
     colonne.appendChild(action("clipboard-text", "Reconnaître le texte", function () { go("texte"); }, "Passer la capture à la reconnaissance de caractères"));
     colonne.appendChild(action("push-pin", "Épingler à l'écran", function () { go("epingler-capture"); }, "Poser la capture par-dessus les fenêtres"));
+    colonne.appendChild(action("squares-four", "Lire le QR code", function () { go("qr"); }, "Chercher les QR codes de la capture"));
+    colonne.appendChild(action("file", "Exporter en PDF…", function () { go("pdf"); }, "Enregistrer la capture en PDF"));
     choix.appendChild(colonne);
     corps.appendChild(choix);
 
@@ -626,6 +663,8 @@
     b.onclick = function () { go("fermer"); };
     pied.appendChild(b);
     if (state.statut) pied.appendChild(el("p", "note", state.statut));
+    corps.scrollTop = state.codes && state.codes.length && !codesVus ? 0 : defilement;
+    codesVus = Boolean(state.codes);
   }
 
   // La réponse à `go("apercu")` : le `data:` URI de la réduction.

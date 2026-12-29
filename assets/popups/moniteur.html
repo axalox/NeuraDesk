@@ -438,6 +438,18 @@
       survol = { id: carte.id, fraction: (e.clientX - rect.left) / rect.width };
       afficher(survol.fraction);
     });
+    if (carte.coeurs) {
+      g.style.cursor = "pointer";
+      const titre = svg("title", {});
+      titre.textContent = "Cliquer : les programmes les plus gourmands à cet instant";
+      g.appendChild(titre);
+      g.addEventListener("click", (e) => {
+        const rect = g.getBoundingClientRect();
+        const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - rect.left) / rect.width * n)));
+        const debut = state.debutS + i * state.pasS;
+        go("processus", String(debut), String(debut + state.pasS));
+      });
+    }
     g.addEventListener("mouseleave", () => {
       survol = null;
       curseur.setAttribute("stroke-opacity", 0);
@@ -461,6 +473,26 @@
       .filter(Boolean)
       .join(" · ");
   }
+
+  // La portion de courbe cliquée : { debut, fin, minutes, liste: [[programme, moyenne, max], …] }.
+  let selection = null;
+
+  function gourmands(s) {
+    const titre = el("div", { class: "entete" }, [
+      el("span", { class: "detail" }, [`Les plus gourmands — ${instant(s.debut)}`]),
+      el("button", { class: "capteurs-cpu", title: "Fermer la liste", onclick: () => { selection = null; rendreCartes(); } }, ["×"]),
+    ]);
+    if (!s.liste.length) {
+      return el("div", { class: "gourmands" }, [titre, el("div", { class: "detail" }, [s.minutes ? "Aucun programme n'a pesé à cet instant." : "Rien d'enregistré à cet instant (la minute en cours ne l'est pas encore)."])]);
+    }
+    return el("div", { class: "gourmands" }, [titre, ...s.liste.map(([nom, moyenne, max]) =>
+      el("div", { class: "detail" }, [el("span", { "data-no-i18n": "1" }, [nom]), " — ", el("b", {}, [pourcent(moyenne)]), ...(s.minutes > 1 ? [` (max ${pourcent(max)})`] : [])]))]);
+  }
+
+  window.processus = function (r) {
+    selection = r;
+    rendreCartes();
+  };
 
   function rendreCartes() {
     const cartes = document.getElementById("cartes");
@@ -540,6 +572,7 @@
         if (capteurs) enfants.push(capteurs);
       }
       enfants.push(graphe(carte, lecture), lecture);
+      if (carte.coeurs && selection) enfants.push(gourmands(selection));
       if (carte.gpu) {
         const liste = tachesGpu(carte.gpu);
         if (liste) enfants.push(liste);

@@ -42,8 +42,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsWindow, LoadCursorW, RegisterClassExW,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE,
+    CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassExW,
+    SC_CLOSE, WM_SYSCOMMAND,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE,
     HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
     WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -147,6 +148,8 @@ const TITLE_GAP: f32 = 4.0;
 const GAP: f32 = 12.0;
 /// Opacité de la surbrillance de la cellule survolée.
 const HOVER_ALPHA: f32 = 0.22;
+/// Le rouge du bouton « Fermer » de Windows.
+const CLOSE_COLOR: [f32; 4] = [0.77, 0.17, 0.11, 1.0];
 /// Couleur des titres et de la surbrillance. Suit le mode clair (voir `ui::color::menu_fg`) : le fond, teinté par
 /// l'accent des menus, y devient une surface claire.
 fn title_color() -> [f32; 3] {
@@ -183,6 +186,10 @@ pub fn take_hide_request() -> bool {
 
 thread_local! {
     static CLIC_DROIT: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) };
+    /// Les croix de fermeture AFFICHÉES, avec la fenêtre que chacune ferme.
+    static HIT_CROIX: RefCell<Vec<([f32; 4], HWND)>> = const { RefCell::new(Vec::new()) };
+    /// La fenêtre dont la croix a reçu l'appui du bouton, en attente du relâchement.
+    static APPUI_CROIX: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) };
 }
 
 /// La fenêtre dont l'aperçu vient de recevoir un clic droit, une seule fois.
@@ -241,6 +248,11 @@ pub struct PreviewPanel {
     /// Rectangle ÉCRAN de l'icône ancrée, conservé pour redessiner sans le
     /// recalculer (voir `refresh`).
     last_anchor: [f32; 4],
+    /// Espace ENTRE les barres, en pixels écran `[gauche, haut, droite, bas]` :
+    /// le panneau n'en sort jamais.
+    libre: [f32; 4],
+    /// La croix de fermeture, rendue une fois par taille de police.
+    croix: Option<(i32, Texture, f32, f32)>,
 }
 
 impl PreviewPanel {
@@ -312,6 +324,8 @@ impl PreviewPanel {
                 applied_fade: -1.0,
                 screen_rect: [0.0; 4],
                 last_anchor: [0.0; 4],
+                libre: [0.0; 4],
+                croix: None,
             })
         }
     }
@@ -323,6 +337,21 @@ impl PreviewPanel {
 
     pub fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    /// Repasse au PREMIER PLAN sans bouger ni prendre le focus. `refresh` ne
+    /// redessine — donc ne repositionne — que si quelque chose change : sans ce
+    /// rappel, le dock agrandi ou les ombres restent devant le panneau.
+    pub fn reassert_on_top(&self) {
+        // Pas pendant qu'il s'éteint : il repasserait devant le menu qui le remplace.
+        // Seulement si quelque chose est passé DEVANT : replacer à chaque image
+        // une fenêtre déjà en tête la dispute à l'infobulle, qui clignote.
+        if !self.visible || self.fade_target == 0.0 || !crate::win32::window::un_voisin_visible_devant(self.hwnd) {
+            return;
+        }
+        unsafe {
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
 
     /// Vrai si le point (coordonnées ÉCRAN) est sur le panneau — voir la doc du
@@ -350,12 +379,14 @@ impl PreviewPanel {
         icon_rect: [f32; 4],
         targets: &[(HWND, String)],
         placement: Placement,
+        libre: [f32; 4],
     ) -> Result<()> {
         if targets.is_empty() {
             self.hide();
             return Ok(());
         }
         self.placement = placement;
+        self.libre = libre;
         self.targets = targets.iter().take(MAX_CELLS).cloned().collect();
         // FONDU D'APPARITION (voir `fade`) : on part de transparent pour que le
         // fondu ait quelque chose à animer — mais SEULEMENT à la première
@@ -379,14 +410,19 @@ impl PreviewPanel {
         }
         // Une fenêtre fermée pendant l'aperçu : la retirer de la disposition, et
         // fermer sa session. S'il ne reste plus rien à montrer, plus de panneau.
-        self.targets.retain(|(hwnd, _)| unsafe { IsWindow(Some(*hwnd)).as_bool() });
+        // `IsWindowVisible` : beaucoup d'applications « fermées » se cachent dans
+        // la zone de notification sans détruire leur fenêtre.
+        let avant = self.targets.len();
+        self.targets.retain(|(hwnd, _)| unsafe { IsWindow(Some(*hwnd)).as_bool() && IsWindowVisible(*hwnd).as_bool() });
         self.sessions.retain(|(hwnd, _)| self.targets.iter().any(|(t, _)| t == hwnd));
         if self.targets.is_empty() {
             self.hide();
             return Ok(());
         }
 
-        let mut changed = false;
+        // Une cellule partie impose de redessiner : sa voisine prend sa place,
+        // et les rectangles cliquables d'avant viseraient la mauvaise fenêtre.
+        let mut changed = self.targets.len() != avant;
         for (_, session) in self.sessions.iter_mut() {
             changed |= session.poll(&gfx.device);
         }
@@ -429,6 +465,7 @@ impl PreviewPanel {
         self.targets.clear();
         self.titles.clear();
         HIT_CELLS.with(|cells| cells.borrow_mut().clear());
+        HIT_CROIX.with(|croix| croix.borrow_mut().clear());
     }
 
     /// Pose ou retire `WS_EX_TRANSPARENT` — voir `hide` pour le pourquoi.
@@ -531,51 +568,12 @@ impl PreviewPanel {
         let [ix, iy, iw, ih] = icon_rect;
         let (mx, my, mw, mh) = monitor_bounds((ix + iw * 0.5) as i32, (iy + ih * 0.5) as i32);
         let vertical = self.placement.is_vertical();
-        // Réduite si la rangée/colonne ne tient pas sur le moniteur — voir
-        // `fit_cell_width`.
-        let cell_w = fit_cell_width(self.thumb_width, count, vertical, mw as f32, mh as f32);
+        let ecran = [mx as f32, my as f32, (mx + mw) as f32, (my + mh) as f32];
+        let (cell_w, [box_x, box_y, box_w, box_h]) =
+            poser_panneau(self.placement, icon_rect, intersection(ecran, self.libre), count, self.thumb_width);
         let font_px = title_font_px(cell_w);
         let thumb_h = (cell_w * 9.0 / 16.0).round();
         let cell_h = cell_height_for(cell_w);
-        let (box_w, box_h) = panel_size_for(cell_w, count, vertical);
-
-        // Position : le panneau s'écarte TOUJOURS de la barre qui porte l'icône,
-        // jamais par-dessus (même principe que `tooltip::Anchor`). Rangée sous
-        // une icône de la barre du haut ; colonne à droite d'une icône de la
-        // barre de gauche, à gauche d'une icône de la barre de droite. Le long
-        // de la barre, le panneau est centré sur l'icône et ramené dans
-        // l'écran.
-        let clamp = |value: f32, min: f32, max: f32| value.clamp(min, max.max(min));
-        let (box_x, box_y) = match self.placement {
-            Placement::Below => {
-                let below = iy + ih + GAP;
-                let y = if below + box_h <= (my + mh) as f32 {
-                    below
-                } else {
-                    (iy - box_h - GAP).max(my as f32)
-                };
-                let x = ix + iw * 0.5 - box_w * 0.5;
-                (clamp(x, mx as f32, (mx + mw) as f32 - box_w), y)
-            }
-            Placement::Above => {
-                let above = iy - box_h - GAP;
-                let y = if above >= my as f32 {
-                    above
-                } else {
-                    (iy + ih + GAP).min((my + mh) as f32 - box_h)
-                };
-                let x = ix + iw * 0.5 - box_w * 0.5;
-                (clamp(x, mx as f32, (mx + mw) as f32 - box_w), y)
-            }
-            Placement::RightOf => (
-                clamp(ix + iw + GAP, mx as f32, (mx + mw) as f32 - box_w),
-                clamp(iy + ih * 0.5 - box_h * 0.5, my as f32, (my + mh) as f32 - box_h),
-            ),
-            Placement::LeftOf => (
-                clamp(ix - box_w - GAP, mx as f32, (mx + mw) as f32 - box_w),
-                clamp(iy + ih * 0.5 - box_h * 0.5, my as f32, (my + mh) as f32 - box_h),
-            ),
-        };
         let width = (box_w.round() as u32).max(1);
         let height = (box_h.round() as u32).max(1);
         self.screen_rect = [box_x, box_y, box_w, box_h];
@@ -584,6 +582,8 @@ impl PreviewPanel {
             // `HWND_TOPMOST` réaffirmé à chaque apparition — même remarque que
             // `tooltip::show` : entre fenêtres toutes topmost (dock, popups
             // CEF), l'ordre réel dépend de qui a été positionné en dernier.
+            // Déjà affiché, son rang ne bouge pas : une vignette vivante redessine
+            // trente fois par seconde (voir `reassert_on_top` pour le rang).
             SetWindowPos(
                 self.hwnd,
                 Some(HWND_TOPMOST),
@@ -591,7 +591,7 @@ impl PreviewPanel {
                 box_y.round() as i32,
                 width as i32,
                 height as i32,
-                SWP_NOACTIVATE,
+                if self.visible { SWP_NOACTIVATE | SWP_NOZORDER } else { SWP_NOACTIVATE },
             )?;
         }
 
@@ -729,6 +729,29 @@ impl PreviewPanel {
             batches.push(QuadBatch::new(Some(srv), std::slice::from_ref(instance)));
         }
 
+        // La CROIX de fermeture, sur la vignette survolée — APRÈS les vignettes,
+        // qui la recouvriraient.
+        let croix_visible: Option<([f32; 4], HWND)> = cells
+            .iter()
+            .find(|(cell, _)| self.hover == Some(*cell))
+            .map(|(cell, hwnd)| (close_rect(*cell), *hwnd));
+        let fond_croix;
+        let glyphe_croix;
+        if let Some((rect, _)) = croix_visible {
+            let px = (rect[2] * 0.6).round() as i32;
+            if self.croix.as_ref().map(|(taille, ..)| *taille) != Some(px) {
+                let (texture, w, h) = text::render_text(&gfx.device, "✕", px, &crate::ui::style::police(), false)?;
+                self.croix = Some((px, texture, w as f32, h as f32));
+            }
+            fond_croix = QuadInstance::new(rect, CLOSE_COLOR, thumb_radius(), 1.0);
+            batches.push(QuadBatch::new(None, std::slice::from_ref(&fond_croix)));
+            if let Some((_, texture, w, h)) = &self.croix {
+                let centre = [(rect[0] + (rect[2] - w) * 0.5).round(), (rect[1] + (rect[3] - h) * 0.5).round(), *w, *h];
+                glyphe_croix = QuadInstance::new_glyph(centre, [1.0, 1.0, 1.0]);
+                batches.push(QuadBatch::new(Some(&texture.srv), std::slice::from_ref(&glyphe_croix)));
+            }
+        }
+
         self.renderer.render_at(
             &gfx.context,
             swapchain.rtv().expect("rtv toujours présente après resize/new"),
@@ -740,6 +763,7 @@ impl PreviewPanel {
         swapchain.present()?;
 
         HIT_CELLS.with(|hit| *hit.borrow_mut() = cells);
+        HIT_CROIX.with(|hit| *hit.borrow_mut() = croix_visible.into_iter().collect());
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
         }
@@ -825,6 +849,60 @@ fn fit_cell_width(requested: f32, count: usize, vertical: bool, monitor_w: f32, 
     cell_w.max(MIN_FIT_CELL_WIDTH)
 }
 
+fn intersection(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+/// Largeur de cellule et rectangle `[x, y, l, h]` du panneau. ⛔ Il ne sort
+/// jamais de `libre` (`[gauche, haut, droite, bas]`, l'espace entre les barres) :
+/// quand il ne tient pas, ce sont les vignettes qui rétrécissent.
+fn poser_panneau(placement: Placement, icon: [f32; 4], libre: [f32; 4], count: usize, thumb_width: f32) -> (f32, [f32; 4]) {
+    let [ix, iy, iw, ih] = icon;
+    // Une marge sur les QUATRE côtés : collé à une barre, le cadre du panneau
+    // se confond avec elle et paraît caché dessous.
+    let [mut gauche, mut haut, mut droite, mut bas] = [libre[0] + GAP, libre[1] + GAP, libre[2] - GAP, libre[3] - GAP];
+    // Le côté de l'icône : le panneau s'en écarte.
+    match placement {
+        Placement::Below => haut = haut.max(iy + ih + GAP),
+        Placement::Above => bas = bas.min(iy - GAP),
+        Placement::RightOf => gauche = gauche.max(ix + iw + GAP),
+        Placement::LeftOf => droite = droite.min(ix - GAP),
+    }
+    let vertical = placement.is_vertical();
+    let cell_w = fit_cell_width(thumb_width, count, vertical, droite - gauche, bas - haut);
+    let (w, h) = panel_size_for(cell_w, count, vertical);
+    let centre_x = ix + iw * 0.5 - w * 0.5;
+    let centre_y = iy + ih * 0.5 - h * 0.5;
+    let (x, y) = match placement {
+        Placement::Below => (centre_x, haut),
+        Placement::Above => (centre_x, bas - h),
+        Placement::RightOf => (gauche, centre_y),
+        Placement::LeftOf => (droite - w, centre_y),
+    };
+    let borne = |v: f32, min: f32, max: f32| v.clamp(min, max.max(min));
+    (cell_w, [borne(x, gauche, droite - w), borne(y, haut, bas - h), w, h])
+}
+
+/// La croix de fermeture d'une cellule : son coin haut droit.
+fn close_rect(cell: [f32; 4]) -> [f32; 4] {
+    let cote = (cell[2] / 6.0).round().clamp(28.0, 56.0);
+    [cell[0] + cell[2] - cote - 4.0, cell[1] + 4.0, cote, cote]
+}
+
+/// La fenêtre dont la croix est sous ce point (coordonnées CLIENT).
+fn croix_sous(lparam: LPARAM) -> Option<HWND> {
+    HIT_CROIX.with(|croix| sous_le_point(&croix.borrow(), lparam))
+}
+
+/// Demande à la fenêtre de se fermer, comme la barre des tâches : elle peut
+/// encore proposer d'enregistrer. Posté, donc sans attendre sa réponse.
+fn fermer_fenetre(cible: HWND) {
+    if let Err(e) = unsafe { PostMessageW(Some(cible), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) } {
+        // Une fenêtre élevée refuse le message d'un programme qui ne l'est pas.
+        crate::diag!("[apercus] fermeture refusee : {e:?}");
+    }
+}
+
 /// `current` avec `WS_EX_TRANSPARENT` posé ou retiré, le reste intact — extrait
 /// de `PreviewPanel::set_click_through` pour être testable sans fenêtre.
 fn click_through_applied(current: isize, click_through: bool) -> isize {
@@ -838,15 +916,16 @@ fn click_through_applied(current: isize, click_through: bool) -> isize {
 
 /// La vignette sous ce point, en coordonnées CLIENT (le repère de `HIT_CELLS`).
 fn vignette_sous(lparam: LPARAM) -> Option<HWND> {
+    HIT_CELLS.with(|cells| sous_le_point(&cells.borrow(), lparam))
+}
+
+fn sous_le_point(rects: &[([f32; 4], HWND)], lparam: LPARAM) -> Option<HWND> {
     let x = (lparam.0 & 0xFFFF) as i16 as f32;
     let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-    HIT_CELLS.with(|cells| {
-        cells
-            .borrow()
-            .iter()
-            .find(|(rect, _)| x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3])
-            .map(|(_, target)| *target)
-    })
+    rects
+        .iter()
+        .find(|(rect, _)| x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3])
+        .map(|(_, target)| *target)
 }
 
 /// Chemin du wndproc du panneau : relais pour tout, sauf la souris — un clic
@@ -854,6 +933,12 @@ fn vignette_sous(lparam: LPARAM) -> Option<HWND> {
 unsafe extern "system" fn preview_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_LBUTTONDOWN => {
+            // La croix passe d'abord : l'appui n'y saisit pas la vignette.
+            let croix = croix_sous(lparam);
+            APPUI_CROIX.with(|c| c.set(croix));
+            if croix.is_some() {
+                return LRESULT(0);
+            }
             if let Some(cible) = vignette_sous(lparam) {
                 glisser_apercu::saisir(hwnd, cible);
             }
@@ -868,6 +953,13 @@ unsafe extern "system" fn preview_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
             LRESULT(0)
         }
         WM_LBUTTONUP => {
+            if let Some(cible) = APPUI_CROIX.with(std::cell::Cell::take) {
+                // Relâché ailleurs : on a renoncé.
+                if croix_sous(lparam) == Some(cible) {
+                    fermer_fenetre(cible);
+                }
+                return LRESULT(0);
+            }
             let clicked = match glisser_apercu::lacher(hwnd) {
                 glisser_apercu::Fin::Clic => vignette_sous(lparam),
                 glisser_apercu::Fin::Deplacee(cible) => Some(cible),
@@ -904,6 +996,36 @@ unsafe extern "system" fn preview_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⛔ Le panneau ne recouvre JAMAIS une barre, quel que soit son côté.
+    #[test]
+    fn le_panneau_reste_entre_les_barres() {
+        // Barres : 72 en haut (ou masquée), 140 à gauche et à droite, 80 en bas.
+        for haut in [72.0, 0.0] {
+            let libre = [140.0, haut, 1780.0, 1000.0];
+            for (placement, icon) in [
+                (Placement::Below, [900.0, 8.0, 56.0, 56.0]),
+                (Placement::Above, [900.0, 1012.0, 56.0, 56.0]),
+                (Placement::RightOf, [40.0, 90.0, 60.0, 60.0]),
+                (Placement::LeftOf, [1820.0, 920.0, 60.0, 60.0]),
+            ] {
+                for count in [1, MAX_CELLS] {
+                    let (_, [x, y, w, h]) = poser_panneau(placement, icon, libre, count, MAX_THUMB_WIDTH);
+                    assert!(x >= libre[0] + GAP && y >= libre[1] + GAP, "{count} {libre:?} : {x},{y}");
+                    assert!(x + w <= libre[2] - GAP && y + h <= libre[3] - GAP, "{count} {libre:?} : {x},{y} {w}x{h}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn la_croix_reste_dans_sa_cellule() {
+        for largeur in [MIN_FIT_CELL_WIDTH, DEFAULT_THUMB_WIDTH, MAX_THUMB_WIDTH] {
+            let cell = [10.0, 10.0, largeur, cell_height_for(largeur)];
+            let [x, y, w, h] = close_rect(cell);
+            assert!(x >= cell[0] && y >= cell[1] && x + w <= cell[0] + cell[2] && y + h <= cell[1] + cell[3]);
+        }
+    }
 
     /// Le panneau qui disparaît laisse passer les clics, et les reprend en
     /// réapparaissant — sans toucher aux autres styles (`NOACTIVATE` surtout).

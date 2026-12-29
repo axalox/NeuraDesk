@@ -137,6 +137,10 @@ const SPEC: PopupSpec = PopupSpec {
 /// La taille de la page, en unités CSS — le contenu défile au-delà.
 const LARGEUR_PAGE: i32 = 420;
 const HAUTEUR_PAGE: i32 = 470;
+/// La fenêtre APRÈS une capture : l'aperçu puis les huit actions, sur deux
+/// colonnes (quatre rangées), sans défilement : un écran 4K diminué d'une barre
+/// (2060 de haut) accorde 583 (`PART_ECRAN`, divisé par `PX_PAR_UNITE`).
+const HAUTEUR_RESULTAT: i32 = 570;
 /// Unités de page → pixels physiques : le zoom `CONTENT_ZOOM_FACTOR` (3×).
 const PX_PAR_UNITE: i32 = 3;
 /// Le fichier des choix (`clé=valeur`, une par ligne — même format que l'enregistreur).
@@ -362,9 +366,17 @@ pub fn recaler_si_il_ne_tient_plus() {
 
 /// La taille de la fenêtre, en pixels physiques, plafonnée à `PART_ECRAN`.
 fn taille(largeur_ecran: i32, hauteur_ecran: i32) -> [i32; 2] {
+    taille_bornee(largeur_ecran, hauteur_ecran, HAUTEUR_PAGE)
+}
+
+fn taille_du_resultat(largeur_ecran: i32, hauteur_ecran: i32) -> [i32; 2] {
+    taille_bornee(largeur_ecran, hauteur_ecran, HAUTEUR_RESULTAT)
+}
+
+fn taille_bornee(largeur_ecran: i32, hauteur_ecran: i32, hauteur_page: i32) -> [i32; 2] {
     let plafond_l = (largeur_ecran * PART_ECRAN / 100) / PX_PAR_UNITE;
     let plafond_h = (hauteur_ecran * PART_ECRAN / 100) / PX_PAR_UNITE;
-    [LARGEUR_PAGE.min(plafond_l) * PX_PAR_UNITE, HAUTEUR_PAGE.min(plafond_h) * PX_PAR_UNITE]
+    [LARGEUR_PAGE.min(plafond_l) * PX_PAR_UNITE, hauteur_page.min(plafond_h) * PX_PAR_UNITE]
 }
 
 /// **LE RECTANGLE D'OUVERTURE — AU CENTRE DE L'ÉCRAN PRIMAIRE**.
@@ -382,7 +394,7 @@ fn rect_pour_zone(zone: RECT) -> [i32; 4] {
     let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     let trouve = unsafe { GetMonitorInfoW(MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST), &mut info) };
     let travail = if trouve.as_bool() { info.rcWork } else { RECT { left: 0, top: 0, right: unsafe { GetSystemMetrics(SM_CXSCREEN) }, bottom: unsafe { GetSystemMetrics(SM_CYSCREEN) } } };
-    let [l, h] = cef_popup::taille_aux_textes(travail.right - travail.left, travail.bottom - travail.top, taille);
+    let [l, h] = cef_popup::taille_aux_textes(travail.right - travail.left, travail.bottom - travail.top, taille_du_resultat);
     let x = travail.left + ((travail.right - travail.left - l) / 2).max(0);
     let y = travail.top + ((travail.bottom - travail.top - h) / 2).max(0);
     [x, y, l, h]
@@ -420,6 +432,7 @@ pub fn montrer_le_resultat(png: Vec<u8>, zone: RECT, gfx: &GfxDevice) {
     };
     let apercu = data_uri_apercu(&rgba, largeur, hauteur);
     RESULTAT.with(|r| *r.borrow_mut() = Some(ImageCapturee { png, rgba, largeur, hauteur, apercu }));
+    crate::win32::capture_suites::oublier();
     STATUT.with(|s| *s.borrow_mut() = None);
     let rect = rect_pour_zone(zone);
     crate::diag!("[capture-applet] resultat {largeur}×{hauteur} montre a {rect:?}");
@@ -591,6 +604,7 @@ fn ouvrir(rect: [i32; 4], gfx: &GfxDevice) {
     // faire sous la main, et son PNG n'a pas à rester en mémoire.
     RESULTAT.with(|r| *r.borrow_mut() = None);
     STATUT.with(|s| *s.borrow_mut() = None);
+    crate::win32::capture_suites::oublier();
     releve();
     PAYLOAD.with(|p| *p.borrow_mut() = None);
     cef_popup::regler_zoom_textes(&SLOT, crate::win32::taille_panneaux::global(crate::win32::taille_panneaux::TEXTES), rect);
@@ -682,6 +696,7 @@ fn etat_json() -> String {
             "hauteur": i.hauteur,
         }))),
         "statut": STATUT.with(|s| s.borrow().clone()),
+        "codes": crate::win32::capture_suites::etat_json(),
     })
     .to_string()
 }
@@ -709,6 +724,9 @@ pub fn refresh_if_visible() {
         return;
     }
     appliquer_le_premier_plan();
+    if let Some(statut) = crate::win32::capture_suites::relever() {
+        STATUT.with(|s| *s.borrow_mut() = Some(statut));
+    }
     let restante = RAFALE.with(|r| r.get());
     if restante > 0 {
         RAFALE.with(|r| r.set(restante - 1));
@@ -776,6 +794,7 @@ pub fn dispatch_actions() {
             }
             "enregistrer" => enregistrer_le_resultat(),
             "glisser" => glisser_le_resultat(),
+            "partager" => partager_le_resultat(),
             // L'aperçu, à la demande de la page — voir `etat_json` (hors du JSON).
             "apercu" => {
                 if let Some(uri) = avec_image(|i| i.apercu.clone()).filter(|u| !u.is_empty()) {
@@ -805,6 +824,25 @@ pub fn dispatch_actions() {
                     hide_if_visible();
                 }
             }
+            "qr" => {
+                if let Some((rgba, l, h)) = avec_image(|i| (i.rgba.clone(), i.largeur, i.hauteur)) {
+                    poser_le_statut("Lecture du QR code…");
+                    crate::win32::capture_suites::lire_les_codes(rgba, l, h);
+                }
+            }
+            // ⛔ La page n'envoie qu'un NUMÉRO : le texte reste ici.
+            "qr-copier" => {
+                if let Some(texte) = crate::win32::capture_suites::code(morceaux.next().unwrap_or("")) {
+                    let copie = crate::win32::clipboard::write_text(&texte);
+                    poser_le_statut(if copie { "Copié dans le presse-papiers" } else { "Impossible de copier" });
+                }
+            }
+            "qr-ouvrir" => {
+                if !crate::win32::capture_suites::ouvrir(morceaux.next().unwrap_or("")) {
+                    poser_le_statut("Impossible d'ouvrir cette adresse");
+                }
+            }
+            "pdf" => exporter_le_resultat_en_pdf(),
             "ready" => push_state(),
             autre => crate::diag!("[capture-applet] verbe inconnu : {autre:?}"),
         }
@@ -877,6 +915,38 @@ fn glisser_le_resultat() {
 }
 
 /// Enregistre la capture en PNG, sous le nom proposé par l'éditeur de fichiers.
+/// La capture part par la feuille « Partager » de Windows, depuis une copie temporaire.
+fn partager_le_resultat() {
+    let Some(png) = avec_image(|i| i.png.clone()) else { return };
+    let demande = crate::win32::glisser_fichier::poser_un_fichier_temporaire(&png, &nom_de_capture())
+        .and_then(|chemin| crate::win32::partage::demander(crate::win32::partage::Origine::Capture, vec![chemin]));
+    if let Err(raison) = demande {
+        partage_refuse(&raison);
+    }
+}
+
+/// Un échec de partage se lit dans la fenêtre de la capture.
+pub fn partage_refuse(raison: &str) {
+    poser_le_statut(raison);
+}
+
+fn exporter_le_resultat_en_pdf() {
+    let Some(hwnd) = cef_popup::hwnd(&SLOT) else { return };
+    let propose = std::path::Path::new(&nom_de_capture()).with_extension("pdf");
+    let Some(chemin) = crate::win32::file_dialog::enregistrer_sous(
+        hwnd,
+        "Exporter la capture en PDF",
+        &propose.to_string_lossy(),
+        "pdf",
+        "Document PDF",
+    ) else {
+        return;
+    };
+    let Some(png) = avec_image(|i| i.png.clone()) else { return };
+    poser_le_statut("Export en PDF…");
+    crate::win32::capture_suites::exporter_pdf(png, chemin);
+}
+
 fn enregistrer_le_resultat() {
     let Some(hwnd) = cef_popup::hwnd(&SLOT) else { return };
     let Some(chemin) = crate::win32::file_dialog::enregistrer_sous(
@@ -1207,9 +1277,9 @@ mod tests {
     /// son bras, et chaque bras est appelé par la page.
     #[test]
     fn les_verbes_de_la_page_sont_exactement_ceux_du_dispatch() {
-        const VERBES: [&str; 14] = [
-            "deplacer", "fermer", "epingler", "choisir", "actualiser", "capturer", "copier", "enregistrer", "apercu", "glisser",
-            "annoter", "texte", "epingler-capture", "ready",
+        const VERBES: [&str; 19] = [
+            "qr", "qr-copier", "qr-ouvrir", "pdf", "deplacer", "fermer", "epingler", "choisir", "actualiser", "capturer", "copier", "enregistrer", "apercu", "glisser",
+            "annoter", "texte", "epingler-capture", "ready", "partager",
         ];
         let mut vus: Vec<String> = Vec::new();
         for morceau in PAGE.split("go(\"").skip(1) {
@@ -1393,6 +1463,29 @@ mod tests {
             let [l, h] = taille(l_ecran, h_ecran);
             assert!(l <= l_ecran * PART_ECRAN / 100 && h <= h_ecran * PART_ECRAN / 100);
         }
+    }
+
+    /// La fenêtre des actions tient sans être rognée sur un écran 4K, et reste
+    /// bornée sur les plus petits.
+    #[test]
+    fn la_fenetre_du_resultat_tient_sur_l_ecran() {
+        // La zone de TRAVAIL, barres déduites (voir `rect_pour_zone`).
+        assert_eq!(taille_du_resultat(3840, 2060), [LARGEUR_PAGE * PX_PAR_UNITE, HAUTEUR_RESULTAT * PX_PAR_UNITE]);
+        for (l_ecran, h_ecran) in [(3840, 2160), (1920, 1080), (1366, 768)] {
+            let [l, h] = taille_du_resultat(l_ecran, h_ecran);
+            assert!(l <= l_ecran * PART_ECRAN / 100 && h <= h_ecran * PART_ECRAN / 100);
+        }
+    }
+
+    /// **UN QR CODE NE S'OUVRE JAMAIS SEUL** — son texte est posé comme du texte,
+    /// hors traduction, et la page ne renvoie qu'un numéro.
+    #[test]
+    fn la_page_montre_les_codes_sans_les_interpreter() {
+        assert!(PAGE.contains("el(\"div\", \"qr-texte\", code.texte)"), "le code n'est pas posé en textContent");
+        assert!(PAGE.contains("data-no-i18n"), "le contenu du code serait traduit");
+        assert!(PAGE.contains("go(\"qr-ouvrir\", i)") && PAGE.contains("go(\"qr-copier\", i)"));
+        assert!(PAGE.contains("code.ouvrable"), "« Ouvrir » est offert à n'importe quel texte");
+        assert!(!PAGE.contains("innerHTML = code"));
     }
 
     /// Le drapeau du sous-processus photo : une seule image, PNG, et l'entrée

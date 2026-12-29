@@ -92,7 +92,7 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, RegisterClassExW,
     SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -433,7 +433,7 @@ impl DesktopPreviewWindow {
         desktop: usize,
         windows: &[DesktopWindow],
         dot_rect: [i32; 4],
-        libre: [i32; 2],
+        libre: [i32; 4],
     ) -> Result<()> {
         // LE BUREAU A-T-IL CHANGÉ ? Si oui, TOUTES les vignettes partent AVANT
         // que les nouvelles n'arrivent : elles montrent les fenêtres du bureau
@@ -461,22 +461,17 @@ impl DesktopPreviewWindow {
         self.screen_rect = miniature;
 
         unsafe {
-            // `HWND_TOPMOST` (et non `SWP_NOZORDER`) pour RÉAFFIRMER le rang
-            // topmost à chaque apparition — entre fenêtres qui l'ont toutes, la
-            // pile réelle dépend de qui a été positionné en dernier. **Mais
-            // jamais au-dessus d'un MENU ouvert** : on s'insère sous lui quand
-            // il y en a un, seul moyen d'exprimer « juste en dessous » (voir
-            // `win32::tooltip::TooltipWindow::show`, même règle, et
-            // `reassert_on_top`, sa jumelle).
-            let insert_after = crate::win32::cef_popup::visible_popup_hwnd().or(Some(HWND_TOPMOST));
+            // Les aperçus passent DEVANT toute l'application, menus compris.
             SetWindowPos(
                 self.hwnd,
-                insert_after,
+                Some(HWND_TOPMOST),
                 box_x as i32,
                 box_y as i32,
                 width as i32,
                 height as i32,
-                SWP_NOACTIVATE,
+                // Rappelé à chaque image : le rang n'est posé qu'à l'apparition
+                // (ensuite, voir `reassert_on_top`), sans quoi il clignote.
+                if self.is_visible() { SWP_NOACTIVATE | SWP_NOZORDER } else { SWP_NOACTIVATE },
             )?;
         }
 
@@ -586,9 +581,11 @@ impl DesktopPreviewWindow {
     /// `last_applied_overflow`). Sans ce rappel, la boîte agrandie de la
     /// pastille repasserait devant le haut de l'aperçu.
     pub fn reassert_on_top(&self) {
-        let insert_after = crate::win32::cef_popup::visible_popup_hwnd().or(Some(HWND_TOPMOST));
+        if !crate::win32::window::un_voisin_visible_devant(self.hwnd) {
+            return;
+        }
         unsafe {
-            let _ = SetWindowPos(self.hwnd, insert_after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
 
@@ -874,21 +871,25 @@ impl Drop for DesktopPreviewWindow {
 /// style du dépôt. `show` lui passe `preview_width()`.
 #[cfg(test)]
 fn preview_box(dot_rect: [i32; 4], monitor: [i32; 4], width: f32) -> (f32, [f32; 4]) {
-    preview_box_entre(dot_rect, monitor, width, [monitor[0], monitor[0] + monitor[2]])
+    preview_box_entre(dot_rect, monitor, width, [monitor[0], monitor[1], monitor[0] + monitor[2], monitor[1] + monitor[3]])
 }
 
-/// `preview_box`, ramenée ENTRE `libre` (`[gauche, droite]`, pixels écran) et
-/// non dans tout le moniteur — ⛔ DEMANDE EXPLICITE (2026-10-15) : l'aperçu ne
-/// recouvre JAMAIS une barre latérale. `show` y passe l'espace entre les barres
-/// de gauche et de droite du dock.
+/// `preview_box`, ramenée ENTRE `libre` (`[gauche, haut, droite, bas]`, pixels
+/// écran) et non dans tout le moniteur — ⛔ DEMANDE EXPLICITE : l'aperçu ne
+/// recouvre JAMAIS une barre. `show` y passe l'espace entre les barres du dock.
+/// La pastille est plus petite que sa barre : partir de son bas à elle posait
+/// l'aperçu SUR la barre du haut.
 ///
 /// Plus large que cet espace, il part du bord de la barre de GAUCHE et déborde
 /// à droite (même règle que `clamp_within` : la taille demandée, sans rognage).
-fn preview_box_entre(dot_rect: [i32; 4], monitor: [i32; 4], width: f32, libre: [i32; 2]) -> (f32, [f32; 4]) {
+fn preview_box_entre(dot_rect: [i32; 4], monitor: [i32; 4], width: f32, libre: [i32; 4]) -> (f32, [f32; 4]) {
     let [dx, dy, dw, dh] = dot_rect;
     let [mon_x, mon_y, mon_w, mon_h] = monitor;
     let gauche = libre[0].max(mon_x);
-    let droite = libre[1].min(mon_x + mon_w).max(gauche);
+    let droite = libre[2].min(mon_x + mon_w).max(gauche);
+    let haut = libre[1].max(mon_y);
+    let bas = libre[3].min(mon_y + mon_h).max(haut);
+    let dessous = (dy + dh).max(haut) as f32 + GAP;
     // `max(1)` : `monitor_bounds` a un repli qui ne devrait jamais rendre zéro,
     // mais une division par zéro donnerait une échelle infinie — donc une
     // fenêtre de taille absurde plutôt qu'un échec lisible.
@@ -896,7 +897,7 @@ fn preview_box_entre(dot_rect: [i32; 4], monitor: [i32; 4], width: f32, libre: [
     let box_w = (mon_w as f32 * scale).round().max(1.0);
     let box_h = (mon_h as f32 * scale).round().max(1.0);
     let box_x = clamp_within((dx + dw / 2) as f32 - box_w * 0.5, gauche as f32, (droite - gauche) as f32, box_w);
-    let box_y = clamp_within((dy + dh) as f32 + GAP, mon_y as f32, mon_h as f32, box_h);
+    let box_y = clamp_within(dessous, haut as f32, (bas - haut) as f32, box_h);
     (scale, [box_x, box_y, box_w, box_h])
 }
 
@@ -1111,7 +1112,7 @@ mod tests {
     #[test]
     fn l_apercu_reste_entre_les_barres_laterales() {
         // Barres de 140 px à gauche et à droite d'un écran 1920.
-        let libre = [140, 1920 - 140];
+        let libre = [140, 0, 1920 - 140, 1080];
         let (_, gauche) = preview_box_entre([200, 0, 20, 20], HD, DEFAULT_PREVIEW_WIDTH, libre);
         assert_eq!(gauche[0], 140.0, "contre la barre de gauche, pas dessus");
         let (_, droite) = preview_box_entre([1850, 0, 20, 20], HD, DEFAULT_PREVIEW_WIDTH, libre);
@@ -1124,8 +1125,20 @@ mod tests {
         let (_, large) = preview_box_entre([200, 0, 20, 20], HD, MAX_PREVIEW_WIDTH, libre);
         assert_eq!(large[0], 140.0);
         // Un écran SECONDAIRE à gauche : ses bornes sont les siennes.
-        let (_, secondaire) = preview_box_entre([-1900, 0, 20, 20], [-1920, 0, 1920, 1080], DEFAULT_PREVIEW_WIDTH, [-1920 + 100, -100]);
+        let (_, secondaire) = preview_box_entre([-1900, 0, 20, 20], [-1920, 0, 1920, 1080], DEFAULT_PREVIEW_WIDTH, [-1920 + 100, 0, -100, 1080]);
         assert_eq!(secondaire[0], -1820.0);
+    }
+
+    /// ⛔ Ni sur la barre du HAUT : la pastille, centrée dans une barre de 72 px,
+    /// s'arrête bien avant elle.
+    #[test]
+    fn l_apercu_reste_sous_la_barre_du_haut() {
+        let libre = [140, 72, 1780, 1000];
+        let (_, boite) = preview_box_entre([900, 26, 20, 20], HD, DEFAULT_PREVIEW_WIDTH, libre);
+        assert_eq!(boite[1], 72.0 + GAP);
+        // Trop haut pour l'espace : il part du bas de la barre, sans remonter dessus.
+        let (_, geant) = preview_box_entre([900, 26, 20, 20], HD, 2000.0, libre);
+        assert_eq!(geant[1], 72.0);
     }
 
     #[test]

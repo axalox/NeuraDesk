@@ -632,10 +632,17 @@
         { texte: "Copier" + combien, action: () => go(cote, "copier", groupe.join(SEPARATEUR)) },
         { texte: "Couper" + combien, action: () => go(cote, "couper", groupe.join(SEPARATEUR)) },
       );
+      // La feuille de partage de Windows ne prend que des fichiers : Rust refuse un groupe qui contient un dossier.
+      if (!estDossier) {
+        lignes.push({ texte: "Partager…" + combien, action: () => go(cote, "partager", groupe.join(SEPARATEUR)) });
+      }
+      // Le PDF des images : Rust filtre les formats et le dit s'il n'y en a aucune.
+      lignes.push({ texte: "Créer un PDF des images" + combien, action: () => go(cote, "pdf", groupe.join(SEPARATEUR)) });
       // Coller DANS un dossier : le presse-papiers est lu par Rust, qui dit s'il
       // ne porte rien (voir `Demande::Coller`).
       if (estDossier) {
         lignes.push({ texte: "Coller dans ce dossier", action: () => go(cote, "coller", chemin) });
+        lignes.push({ texte: "Chercher les doublons…", action: () => go(cote, "doublons", chemin) });
       }
       lignes.push(
         "-",
@@ -645,6 +652,10 @@
         { texte: "Copier le chemin", action: () => go(cote, "copier-chemin", chemin) },
         { texte: "Propriétés", action: () => go(cote, "proprietes", chemin) },
       );
+      // Un FICHIER seulement : Windows ne sait pas le dire d'un dossier.
+      if (!estDossier) {
+        lignes.push({ texte: "Qui utilise ce fichier ?", action: () => go(cote, "qui-utilise", chemin) });
+      }
       return lignes;
     }
 
@@ -658,6 +669,8 @@
         { texte: "Nouveau fichier", action: () => nommerUneNouvelleCase(vue, "Nouveau fichier.txt", (nom) => go(cote, "nouveau-fichier", nom)) },
         "-",
         { texte: "Coller", action: () => go(cote, "coller") },
+        { texte: "Créer un PDF des images", action: () => go(cote, "pdf") },
+        { texte: "Chercher les doublons…", action: () => go(cote, "doublons") },
         { texte: "Tout sélectionner", action: () => toutSelectionner(cote) },
       ];
     }

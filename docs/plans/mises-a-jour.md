@@ -17,9 +17,10 @@ de l'asset), sur le dépôt <https://github.com/axalox/NeuraDesk>.
    seule fois par version (le toast est déposé par le fil principal, WinRT
    exigeant l'appartement COM qui y est initialisé).
 3. **Téléchargement** — l'asset fixe `NeuraDesk-portable.zip` est écrit en flux
-   dans `%LOCALAPPDATA%\NeuraDesk\maj\`, avec progression. Si la release publie
-   aussi `NeuraDesk-portable.zip.sha256` (ou `SHA256SUMS`), l'empreinte est
-   calculée pendant l'écriture et l'archive est refusée en cas d'écart.
+   dans `%LOCALAPPDATA%\NeuraDesk\maj\`, avec progression. **Avant lui**, le
+   manifeste signé (voir « Signature ») : sans signature valide, rien n'est
+   téléchargé. La taille et le SHA-256 de l'archive sont comparés au manifeste
+   avant l'extraction.
 4. **Préparation** — l'archive est dépliée dans un dossier **frère** du dossier
    de l'application : `<dossier>/.<nom>.maj-<horodatage>`. Cela se fait pendant
    que l'application tourne : aucun fichier en cours d'exécution n'est touché, et
@@ -44,7 +45,36 @@ Deux tags de lignées différentes ne se comparent jamais : seuls les tags
 `portable-…` déclenchent quelque chose. `master-portable-…` et
 `neurodesk-portable-…` sont ignorés (ce sont d'autres applications).
 
-## Procédure de publication (inchangée, plus une étape facultative)
+## Signature (depuis le 2026-12-28)
+
+Chaque release publie deux assets de plus que l'archive :
+
+- `NeuraDesk-portable.manifeste` : version (le tag), taille et SHA-256 de l'archive ;
+- `NeuraDesk-portable.manifeste.sig` : ECDSA P-256 du manifeste, `r || s` en hexadécimal.
+
+`win32::maj_signature` refuse : une release sans ces deux fichiers, une signature
+d'une autre clé, un manifeste qui n'est pas celui du tag, une version qui n'est pas
+plus récente que la version installée, une archive d'une autre taille ou empreinte.
+
+**Les clés.** La clé publique est `CLE_PUBLIQUE_HEX`, dans
+`src/win32/maj_signature.rs`. La clé privée est un fichier `.pem` gardé hors du dépôt
+et hors de OneDrive (`C:/ndwork/cles/neuradesk-publication.pem`).
+
+- ⛔ **La perdre** : aucune version installée n'acceptera plus de mise à jour. Il
+  faudrait une nouvelle clé, et que chacun télécharge la version suivante à la main.
+  En garder une copie hors ligne.
+- ⛔ **La divulguer** : qui l'a ET peut écrire sur le compte GitHub peut faire
+  installer ce qu'il veut. Changer de clé, avec la même conséquence.
+- Changer de clé sans rien casser : publier d'abord une version signée par
+  l'ANCIENNE clé et qui embarque la NOUVELLE, puis signer les suivantes avec elle.
+  Les versions sautées par un utilisateur l'obligent à passer par le téléchargement
+  manuel.
+
+**La transition.** Les versions publiées jusqu'au 2026-12-28 ne connaissent pas les
+signatures : elles installeront la première version signée comme avant, sur la foi du
+`.sha256`. Continuer à le publier pour elles.
+
+## Procédure de publication
 
 1. Poser le tag `portable-AAAA-MM-JJ` (suffixe `b` si le jour est déjà publié —
    un tag publié ne se déplace pas, on force la référence seulement si l'asset
@@ -52,13 +82,24 @@ Deux tags de lignées différentes ne se comparent jamais : seuls les tags
 2. `touch build.rs`, construire le portable, assembler et zipper comme
    d'habitude.
 3. Créer la release GitHub avec l'asset **`NeuraDesk-portable.zip`**.
-4. **Facultatif mais recommandé** : publier en plus
-   `NeuraDesk-portable.zip.sha256` (le hash SHA-256 en hexadécimal, suivi du nom
-   du fichier). Sans cet asset, l'application accepte l'archive sur la seule foi
-   de HTTPS et de l'origine vérifiée.
+4. ⛔ **Obligatoire** : signer cette archive-là, et publier les deux fichiers
+   produits. Toute archive refaite doit être re-signée.
+
+   ```bash
+   py tools/signer_publication.py signer --cle C:/ndwork/cles/neuradesk-publication.pem \
+      --version portable-AAAA-MM-JJ --zip dist/NeuraDesk-portable.zip --sortie C:/ndwork
+   ```
+
+   Le script de publication (`C:/ndwork/publier_github_1228.py`, dont chaque
+   publication dérive le sien) le fait lui-même, avant de toucher à GitHub ;
+   `verif_1228.py` relit ensuite la signature publiée.
+5. Publier aussi `NeuraDesk-portable.zip.sha256`, pour les versions antérieures aux
+   signatures et pour une vérification à la main.
 
 ## Garanties de sécurité
 
+- Manifeste signé obligatoire : un compte GitHub compromis ne suffit pas à faire
+  installer une archive, ni à resservir une ancienne version.
 - HTTPS, et l'URL de l'archive doit commencer par
   `https://github.com/axalox/NeuraDesk/releases/download/` — une réponse
   détournée ne peut pas désigner un autre hôte.

@@ -25,9 +25,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::batterie_peripheriques::Niveau;
+use crate::regroupement::Regroupement;
 
 pub const SEUIL_DEFAUT: u8 = 20;
 pub const SEUIL_MAX: u8 = 50;
@@ -248,19 +249,41 @@ pub fn periode_courante() -> Duration {
     global().lock().map(|r| r.periode()).unwrap_or(Duration::from_secs(u64::from(PERIODE_DEFAUT_S)))
 }
 
-/// Modifie les réglages puis les enregistre (atomiquement).
-fn modifier(changement: impl FnOnce(&mut Reglages)) {
+/// Modifie les réglages puis les enregistre (atomiquement). Rend `false` si rien n'est écrit.
+fn modifier(changement: impl FnOnce(&mut Reglages)) -> bool {
+    let Ok(mut reglages) = global().lock() else { return false };
+    changement(&mut reglages);
+    crate::config::write_config_atomique(NOM_FICHIER, reglages.vers_toml())
+}
+
+static ATTENTE: Mutex<Regroupement> = Mutex::new(Regroupement::new());
+
+/// Comme `modifier`, pour un CURSEUR : la valeur s'applique tout de suite, le fichier est écrit
+/// quand il se tait (voir `regroupement` et `ecrire_si_du`).
+fn modifier_au_curseur(changement: impl FnOnce(&mut Reglages)) {
     let Ok(mut reglages) = global().lock() else { return };
     changement(&mut reglages);
-    let _ = crate::config::write_config_atomique(NOM_FICHIER, reglages.vers_toml());
+    if let Ok(mut attente) = ATTENTE.lock() {
+        attente.noter(Instant::now());
+    }
+}
+
+/// Appelée à chaque tour par `app::run`, puis avec `forcer` en sortant.
+pub fn ecrire_si_du(forcer: bool) {
+    let due = ATTENTE.lock().is_ok_and(|mut attente| attente.prendre(Instant::now(), forcer));
+    if due && !modifier(|_| {}) {
+        // Fichier verrouillé un instant : nouvel essai après le même délai.
+        let encore = ATTENTE.lock().is_ok_and(|mut attente| attente.reporter(Instant::now()));
+        crate::diag!("[batterie] réglages NON écrits (nouvel essai : {encore})");
+    }
 }
 
 pub fn set_seuil(seuil: i64) {
-    modifier(|r| r.seuil = borner_seuil(seuil));
+    modifier_au_curseur(|r| r.seuil = borner_seuil(seuil));
 }
 
 pub fn set_periode(secondes: i64) {
-    modifier(|r| r.periode_s = borner_periode(secondes));
+    modifier_au_curseur(|r| r.periode_s = borner_periode(secondes));
 }
 
 /// Le nom que les pilotes donnent à cet appareil À CET INSTANT (vide s'il est absent).
