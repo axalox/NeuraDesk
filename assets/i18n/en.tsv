@@ -5394,6 +5394,7 @@ Fichier créé : {}	File created: {}
 Une conversion est déjà en cours	A conversion is already running
 Conversion arrêtée	Conversion stopped
 Ce fichier n'a pas pu être converti	This file couldn't be converted
+Image illisible : fichier abîmé, ou extension Windows manquante (HEIF et HEVC, ou AV1)	Unreadable picture: damaged file, or missing Windows extension (HEIF and HEVC, or AV1)
 Ce format n'est pas proposé pour ce fichier	That format isn't offered for this file
 Impossible d'écrire dans ce dossier	That folder can't be written to
 Windows ne sait pas convertir ce format	Windows can't convert this format
@@ -5405,3 +5406,19 @@ Images et textes. Les flèches passent au fichier suivant ; Espace ou Échap ref
 Pas d'aperçu pour ce type de fichier	No preview for this kind of file
 Voicemeeter — gain (molette)	Voicemeeter — gain (wheel)
 Voicemeeter : {} dB	Voicemeeter: {} dB
+Ce PDF n'a pas pu être lu	This PDF couldn't be read
+PDF protégé par un mot de passe	Password-protected PDF
+PDF de plus de 500 pages : non converti	PDF over 500 pages: not converted
+FFmpeg n'a pas pu convertir ce fichier	FFmpeg couldn't convert this file
+FFmpeg n'a pas démarré	FFmpeg didn't start
+FFmpeg est introuvable	FFmpeg wasn't found
+Envoyer au téléphone	Send to phone
+QR code à scanner avec le téléphone	QR code to scan with your phone
+Scannez avec le téléphone, connecté à Tailscale.	Scan with your phone, connected to Tailscale.
+Arrêter le partage	Stop sharing
+Ouvert encore {} min	Open for {} more min
+Ouvert encore {} min · envoyé {} fois	Open for {} more min · sent {} times
+Tailscale n'est pas connecté : l'envoi au téléphone passe par lui	Tailscale isn't connected: sending to the phone goes through it
+Ce fichier ne peut pas être envoyé	This file can't be sent
+Ouvrir l'étagère en secouant un fichier glissé	Open the shelf by shaking a dragged file
+Envoi en cours…	Sending…

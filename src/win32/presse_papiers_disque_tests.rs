@@ -62,6 +62,7 @@ fn image(graine: u8) -> ClipboardEntry {
         height: 8,
         rgba: Some(pixels(graine)),
         fichier: None,
+        texte: None,
         thumb_width: 8,
         thumb_height: 8,
         thumb_rgba: pixels(graine),
@@ -323,4 +324,25 @@ fn une_entree_effacee_ne_revient_pas_d_un_index_indestructible() {
     assert_eq!(migrer(&bac.lieux), Ok(Migration::Faite { restes: 0 }));
     assert_eq!(bac.charger().0, historique);
     assert!(!bac.lieux.marque().exists());
+}
+
+#[test]
+fn le_texte_lu_dans_une_image_survit_au_rechargement() {
+    let bac = Bac::new("texte-lu");
+    let (_, etat) = bac.charger();
+    let mut historique = vec![image(3), image(5)];
+    historique[0].poser_texte(Some("Facture été".into()));
+    assert!(sauver(&bac.lieux, &mut historique, &etat));
+    assert!(!contient(&fs::read(&bac.lieux.index).unwrap(), b"Facture"));
+    // Par le cache de miniature s'il est là, puis par le décodage complet.
+    for tour in 0..2 {
+        let (relu, _) = bac.charger();
+        assert_eq!(relu[0].texte(), Some("Facture été"), "tour {tour}");
+        assert_eq!(relu[1].texte(), None, "pas encore lue");
+        for fichier in fichiers_de(&bac.lieux.images).unwrap() {
+            if fichier.to_string_lossy().ends_with(".vig") {
+                fs::remove_file(fichier).unwrap();
+            }
+        }
+    }
 }

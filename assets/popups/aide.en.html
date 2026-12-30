@@ -351,7 +351,7 @@
     <li><b>Duplicates</b> — right-click in a folder panel ▸ Find duplicates. Copies go to the Recycle Bin only, and one copy always stays.</li>
     <li><b>What is using this file?</b> — right-click the file in a folder panel. Useful when Windows refuses to move or delete it.</li>
     <li><b>GIF from a recording</b> — when a video ends, “Convert to GIF”: last recording only, without sound, 60 seconds at most.</li>
-    <li><b>Encrypted clipboard</b> — its history on disk can only be read by your Windows session on this PC.</li>
+    <li><b>Encrypted clipboard</b> — its history on disk can only be read by your Windows session on this PC. The search box also finds pictures by the text they contain: Windows reads it on this PC, and it is encrypted with the rest.</li>
     <li><b>Signed updates</b> — right-click the logo ▸ Check for updates. NeuraDesk refuses to install a version whose signature does not check out.</li>
   </ul>
 
@@ -594,7 +594,9 @@ Win+D</pre></li>
     <h2 id="etagere">File shelf</h2>
     <p>A place to put files and folders down while you go to where they are needed. Drag them from File Explorer onto the shelf icon, or into its window; then open the destination folder or app and drag them from the shelf, one by one or all together with “Drag all”.</p>
     <p>The shelf only remembers <b>where</b> the files are: nothing is copied or moved when you put them there. “Remove” and “Clear” only change the list. On the way out, the destination gets a copy or a shortcut, never a move: to move a file, “Show in File Explorer” takes you to it.</p>
-    <p>Under every file NeuraDesk can convert, “Convert” offers the possible formats: pictures (PNG, JPG, WebP, BMP, PDF), sound (MP3, M4A, WAV, FLAC), video (MP4, 720p, sound only), and documents, spreadsheets and presentations if LibreOffice is installed. The result is a <b>new file next to the original</b>, added to the shelf.</p>
+    <p>Under every file NeuraDesk can convert, “Convert” offers the possible formats: pictures (to PNG, JPG, WebP, BMP or PDF; TIFF, GIF, ICO, HEIC and AVIF are read too, first frame only), sound (MP3, M4A, WAV, FLAC), video (MP4, 720p, sound only), and documents, spreadsheets and presentations if LibreOffice is installed. The result is a <b>new file next to the original</b>, added to the shelf. A <b>PDF</b> converts to PNG or JPG pictures too: one page gives a file, several give a “name (pages)” folder (500 pages at most, no password). When <b>FFmpeg</b> is installed (on the <code>PATH</code> or next to NeuraDesk), you also get Opus and WebM, OGG and WebM inputs, and a fallback for files Windows can't read. NeuraDesk doesn't download it.</p>
+    <p><b>Shake to open</b>: while dragging a file, move quickly left and right a few times: the shelf opens, drop the file in it. The double-arrow button at the top of the shelf turns this off.</p>
+    <p><b>Send to phone</b>: the phone-shaped button shows a QR code; scan it to download the file. Phone and PC must both be connected to <b>Tailscale</b> (nothing goes over the internet or is visible on the local network). One file at a time, for 10 minutes, or until “Stop sharing”. A transfer already under way goes on past that (one hour at most). The first time, the Windows firewall may ask you to allow NeuraDesk.</p>
 <div class="note">A file that has since been moved, renamed or deleted is marked “Not found”. An online-only OneDrive file is not downloaded by the shelf, but it is by the app that receives it. When NeuraDesk runs as administrator, Windows blocks drops from File Explorer. The icon on other screens' bars does not accept drops: open the window.</div>
 
 <h2 id="apercu-espace">Preview with Space</h2>

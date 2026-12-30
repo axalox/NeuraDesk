@@ -425,11 +425,40 @@ pub(crate) fn moteur_windows() -> Result<windows::Media::Ocr::OcrEngine, String>
         })
 }
 
+/// Le texte d'une image donnée en octets — **sur un fil MTA**. Une image plus grande que ce que le moteur
+/// accepte (capture défilante) est lue par tranches.
+pub(crate) fn reconnaitre_octets(octets: &[u8]) -> Result<String, String> {
+    let max = windows::Media::Ocr::OcrEngine::MaxImageDimension().map_err(|e| format!("moteur indisponible : {e}"))?;
+    let (largeur, hauteur) = image::ImageReader::new(std::io::Cursor::new(octets))
+        .with_guessed_format()
+        .and_then(|lecteur| lecteur.into_dimensions().map_err(std::io::Error::other))
+        .map_err(|e| format!("image non décodable : {e}"))?;
+    if largeur <= max && hauteur <= max {
+        return reconnaitre_bitmap(octets);
+    }
+    let entiere = image::load_from_memory(octets).map_err(|e| format!("image non décodable : {e}"))?;
+    let mut textes = Vec::new();
+    for y in (0..hauteur).step_by(max as usize) {
+        for x in (0..largeur).step_by(max as usize) {
+            let tranche = entiere.crop_imm(x, y, max.min(largeur - x), max.min(hauteur - y));
+            let mut png = std::io::Cursor::new(Vec::new());
+            tranche.write_to(&mut png, image::ImageFormat::Png).map_err(|e| format!("tranche : {e}"))?;
+            textes.push(reconnaitre_bitmap(png.get_ref())?);
+        }
+    }
+    textes.retain(|t| !t.is_empty());
+    Ok(textes.join("\n"))
+}
+
 /// La chaîne WinRT complète. **Elle s'écrit comme du Rust synchrone parce qu'on
 /// est sur un fil MTA** — les `.join()` y sont légitimes (voir `lancer_windows`).
 fn reconnaitre_avec_windows(page: &Path) -> Result<String, String> {
     let octets = std::fs::read(page).map_err(|erreur| format!("{} est illisible : {erreur}", page.display()))?;
-    let bitmap = bitmap_depuis_octets(&octets)?;
+    reconnaitre_bitmap(&octets)
+}
+
+fn reconnaitre_bitmap(octets: &[u8]) -> Result<String, String> {
+    let bitmap = bitmap_depuis_octets(octets)?;
     let moteur = moteur_windows()?;
 
     let resultat = moteur

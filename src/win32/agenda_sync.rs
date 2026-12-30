@@ -227,11 +227,11 @@ fn depuis_json(v: &Value, dechiffrer: &dyn Fn(&str) -> Option<String>) -> Reglag
 /// L'adresse Tailscale de ce PC, trouvée en demandant à Windows par quelle adresse il joindrait
 /// `100.100.100.100` (aucun paquet n'est envoyé). Si Tailscale est éteint, la route passe par le
 /// réseau normal et l'adresse n'est PAS en `100.64/10` : on rend `None`.
-fn mon_ip() -> Option<Ipv4Addr> {
+pub(crate) fn mon_ip() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect(ADRESSE_SONDE).ok()?;
     match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) if est_tailscale(ip) => Some(ip),
+        IpAddr::V4(ip) if est_tailscale(ip) && crate::win32::carte_tailscale::porte(ip) => Some(ip),
         _ => None,
     }
 }

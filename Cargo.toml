@@ -119,6 +119,8 @@ windows = { version = "0.101", features = [
     "Media_Control",
     # Conversion de son et de vidéo depuis l'étagère (`win32::conversion_fichiers`).
     "Media_Transcoding",
+    # Les pages d'un PDF en images (`win32::pdf_pages`).
+    "Data_Pdf",
     "Media_MediaProperties",
     "Devices_Radios",
     # Les appareils Bluetooth associés, listés dans l'applet « Modifier réglages
@@ -253,7 +255,7 @@ windows = { version = "0.101", features = [
 # presse-papiers) : voir `win32::wallpaper_color` — le fond d'écran configuré
 # par l'utilisateur (`SPI_GETDESKWALLPAPER`) peut être dans n'importe lequel
 # de ces trois formats, pas seulement PNG.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "tiff", "gif", "ico"] }
 # Fichier de configuration utilisateur (voir `config::load_pinned_apps`) —
 # analysé via `toml::Table` à la main (pas de macro `Derive`/`serde_derive`
 # supplémentaire), pour rester cohérent avec le reste du projet qui évite

@@ -2,7 +2,7 @@
 //! à côté de l'original, qui n'est jamais modifié, et ⛔ **rien n'est jamais remplacé** : un nom pris est
 //! numéroté, et un échec ou un arrêt ne laisse aucun fichier à moitié écrit (voir `fichier_provisoire`).
 //!
-//! Images et PDF : la caisse `image` et `pdf_images`. Son et vidéo : le transcodeur de Windows.
+//! Images : la caisse `image` et `pdf_images` ; les pages d'un PDF : `pdf_pages`. Son et vidéo : le transcodeur de Windows.
 //! Documents : LibreOffice, s'il est installé. Une conversion à la fois, hors du fil d'interface.
 //!
 //! Le transcodage est porté de `src/tools/media.rs` de `Rover1218/PixelPerch` (MIT), voir
@@ -24,26 +24,32 @@ use windows::Media::MediaProperties::{AudioEncodingQuality, MediaEncodingProfile
 use windows::Media::Transcoding::MediaTranscoder;
 use windows::Storage::StorageFile;
 
-use crate::win32::{fichier_provisoire, pdf_images};
+use crate::win32::{conversion_ffmpeg, fichier_provisoire, pdf_images, pdf_pages};
 
-const IMAGES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp"];
 const SONS: &[&str] = &["mp3", "m4a", "wav", "flac", "wma", "aac"];
 const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "avi", "wmv", "m4v"];
 const DOCUMENTS: &[&str] = &["doc", "docx", "odt", "rtf", "txt"];
 const TABLEURS: &[&str] = &["xls", "xlsx", "ods", "csv"];
 const PRESENTATIONS: &[&str] = &["ppt", "pptx", "odp"];
+const PDF: &[&str] = &["pdf"];
+/// Ce que seul FFmpeg sait lire ou écrire.
+const SONS_FFMPEG: &[&str] = &["ogg", "opus"];
+const VIDEOS_FFMPEG: &[&str] = &["webm"];
 
 /// Le format « vidéo réduite » : un MP4 de 720 lignes.
 const MP4_REDUIT: &str = "720p";
 /// Au-delà, LibreOffice est tenu pour bloqué.
 const DELAI_DOCUMENT: Duration = Duration::from_secs(180);
 const SANS_FENETRE: u32 = 0x0800_0000;
-const ARRETEE: &str = "Conversion arrêtée";
+pub(super) const ARRETEE: &str = "Conversion arrêtée";
 const ILLISIBLE: &str = "Ce fichier n'a pas pu être converti";
+
+const CODEC_ABSENT: &str = "Image illisible : fichier abîmé, ou extension Windows manquante (HEIF et HEVC, ou AV1)";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Genre {
     Image,
+    Pdf,
     Son,
     Video,
     Document,
@@ -55,10 +61,17 @@ fn extension(chemin: &Path) -> String {
     chemin.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-fn genre(chemin: &Path) -> Option<Genre> {
+fn genre(chemin: &Path, ffmpeg: bool) -> Option<Genre> {
     let e = extension(chemin);
+    if ffmpeg && SONS_FFMPEG.contains(&e.as_str()) {
+        return Some(Genre::Son);
+    }
+    if ffmpeg && VIDEOS_FFMPEG.contains(&e.as_str()) {
+        return Some(Genre::Video);
+    }
     [
-        (IMAGES, Genre::Image),
+        (pdf_images::EXTENSIONS, Genre::Image),
+        (PDF, Genre::Pdf),
         (SONS, Genre::Son),
         (VIDEOS, Genre::Video),
         (DOCUMENTS, Genre::Document),
@@ -81,10 +94,17 @@ fn libreoffice() -> Option<PathBuf> {
 
 /// Ce qu'on propose pour ce fichier : jamais le format qu'il a déjà. Vide s'il n'est pas convertible.
 pub fn formats(chemin: &Path) -> Vec<&'static str> {
-    let Some(g) = genre(chemin) else { return Vec::new() };
+    formats_avec(chemin, conversion_ffmpeg::chemin().is_some())
+}
+
+fn formats_avec(chemin: &Path, ffmpeg: bool) -> Vec<&'static str> {
+    let Some(g) = genre(chemin, ffmpeg) else { return Vec::new() };
     let tous: &[&str] = match g {
         Genre::Image => &["png", "jpg", "webp", "bmp", "pdf"],
+        Genre::Pdf => &["png", "jpg"],
+        Genre::Son if ffmpeg => &["mp3", "m4a", "wav", "flac", "opus"],
         Genre::Son => &["mp3", "m4a", "wav", "flac"],
+        Genre::Video if ffmpeg => &["mp4", MP4_REDUIT, "webm", "mp3", "wav", "opus"],
         Genre::Video => &["mp4", MP4_REDUIT, "mp3", "wav"],
         _ if libreoffice().is_none() => &[],
         Genre::Document => &["pdf", "docx", "odt", "txt"],
@@ -107,9 +127,13 @@ fn convertir(source: &Path, format: &str, stop: &AtomicBool, avancer: &dyn Fn(f3
     if !formats(source).contains(&format) {
         return Err("Ce format n'est pas proposé pour ce fichier".to_string());
     }
-    let g = genre(source).ok_or(ILLISIBLE)?;
+    let g = genre(source, conversion_ffmpeg::chemin().is_some()).ok_or(ILLISIBLE)?;
     let dossier = source.parent().ok_or(ILLISIBLE)?;
     let tige = source.file_stem().ok_or(ILLISIBLE)?.to_string_lossy().into_owned();
+    // Les pages d'un PDF donnent un fichier ou un dossier : `pdf_pages` nomme et publie lui-même.
+    if g == Genre::Pdf {
+        return pdf_pages::exporter(source, dossier, &tige, format, stop, avancer);
+    }
     let (base, ext) = if format == MP4_REDUIT { (format!("{tige} {MP4_REDUIT}"), "mp4") } else { (tige, format) };
     let voulu = fichier_provisoire::nom_libre(dossier, &base, ext);
     // Le PDF d'images s'écrit et se publie lui-même.
@@ -138,7 +162,10 @@ fn image(source: &Path, vers: &Path, format: &str) -> Result<(), String> {
         crate::diag!("[conversion] {} : {e}", source.display());
         ILLISIBLE.to_string()
     };
-    let droite = pdf_images::ouvrir_droite(source).map_err(dire)?;
+    let droite = pdf_images::ouvrir_droite(source).map_err(|e| {
+        let illisible = dire(e);
+        if pdf_images::demande_un_codec(source) { CODEC_ABSENT.to_string() } else { illisible }
+    })?;
     let (l, h) = (droite.width(), droite.height());
     let (format, sans_transparence) = match format {
         "jpg" => (image::ImageFormat::Jpeg, true),
@@ -178,10 +205,20 @@ fn taille_reduite(l: u32, h: u32) -> (u32, u32) {
 }
 
 fn media(source: &Path, vers: &Path, format: &str, stop: &AtomicBool, avancer: &dyn Fn(f32)) -> Result<(), String> {
-    transcoder(source, vers, format, stop, avancer).unwrap_or_else(|e| {
+    let par_ffmpeg = || conversion_ffmpeg::convertir(source, vers, format, stop, avancer);
+    let e = extension(source);
+    if matches!(format, "opus" | "webm") || SONS_FFMPEG.contains(&e.as_str()) || VIDEOS_FFMPEG.contains(&e.as_str()) {
+        return par_ffmpeg();
+    }
+    // Windows d'abord (matériel, rien à installer) ; FFmpeg quand il n'y arrive pas.
+    let fait = transcoder(source, vers, format, stop, avancer).unwrap_or_else(|e| {
         crate::diag!("[conversion] {} : {e}", source.display());
         Err(ILLISIBLE.to_string())
-    })
+    });
+    match fait {
+        Err(raison) if raison != ARRETEE && conversion_ffmpeg::chemin().is_some() => par_ffmpeg(),
+        autre => autre,
+    }
 }
 
 fn transcoder(

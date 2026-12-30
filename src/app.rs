@@ -3979,6 +3979,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ne pas la réinsérer comme si l'utilisateur venait de copier quelque
     // chose de nouveau.
     let mut clipboard_history: Vec<clipboard::ClipboardEntry> = config::load_clipboard_history();
+    // Les images pas encore lues (historique d'avant cette version, ou arrêt en cours de lecture).
+    crate::win32::presse_papiers_ocr::demander(&clipboard_history);
     let mut last_clipboard_write: Option<clipboard::ClipboardEntry> = None;
 
     // Anniversaires de l'applet calendrier (voir `win32::fetes`) —
@@ -12039,6 +12041,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if last_clipboard_write.as_ref() == Some(&entry) {
                         last_clipboard_write = None;
                     } else if !entry.is_blank() {
+                        let mut entry = entry;
+                        // La même image recopiée garde le texte déjà lu.
+                        if let Some(lu) = clipboard_history.iter().find(|e| **e == entry).and_then(|e| e.texte()) {
+                            entry.poser_texte(Some(lu.to_string()));
+                        }
                         // ⚠️ **L'ÉGALITÉ SE JUGE SUR LA MINIATURE** depuis le
                         // 2026-10-08 (voir `ClipboardEntry::eq`) : l'entrée
                         // fraîche porte son `rgba`, les anciennes non, et une
@@ -12057,6 +12064,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         // LIBÈRE son `rgba` dans le même mouvement (voir
                         // `ClipboardEntry::marquer_persistee`).
                         config::save_clipboard_history(&mut clipboard_history);
+                        // APRÈS la sauvegarde : c'est elle qui crée le fichier à lire.
+                        crate::win32::presse_papiers_ocr::demander(&clipboard_history);
                         // Voir `win32::cef_clipboard::refresh_if_visible`,
                         // doc de fonction — sans ça, la visionneuse CEF
                         // resterait figée sur l'état lu à son ouverture si
@@ -14216,6 +14225,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 dark_mode,
             );
             crate::win32::cef_clipboard::dispatch_actions(&mut clipboard_history);
+            // Le texte des images, lu en arrière-plan.
+            let lues = crate::win32::presse_papiers_ocr::relever(&mut clipboard_history);
+            if !lues.is_empty() {
+                config::save_clipboard_history(&mut clipboard_history);
+                crate::win32::cef_clipboard::envoyer_textes(&clipboard_history, &lues);
+            }
             // Applet calendrier (voir `win32::cef_calendar_applet`, doc de
             // module) — même famille que la visionneuse ci-dessus, MÊME
             // ordre : redimensionner/peindre D'ABORD (le rectangle suit
@@ -14472,6 +14487,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::win32::cef_dns::refresh_if_visible();
             crate::win32::cef_dns::render_if_visible(dns_tint_rgba, dns_accent.effective_palette(), dark_mode);
             crate::win32::depot_fichiers::inscrire(window.hwnd, crate::win32::depot_fichiers::Zone::Icone);
+            if features.etagere {
+                crate::win32::secousse::demarrer();
+                if crate::win32::secousse::prendre() {
+                    crate::win32::cef_etagere::ouvrir(&gfx);
+                }
+            }
             crate::win32::cef_etagere::recevoir(&gfx);
             crate::win32::cef_etagere::dispatch_actions();
             crate::win32::cef_etagere::refresh_if_visible();

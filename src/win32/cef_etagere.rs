@@ -27,6 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::gfx::device::GfxDevice;
 use crate::win32::conversion_fichiers;
+use crate::win32::envoi_telephone;
+use crate::win32::secousse;
 use crate::win32::cef_popup::{self, PopupSlot, PopupSpec};
 use crate::win32::depot_fichiers::{self, Zone};
 use crate::win32::etagere::{self, Bilan, Etagere, Etat};
@@ -169,9 +171,22 @@ fn suivre_la_conversion() {
     }
 }
 
+/// La page doit montrer le partage qui commence, finit, compte un envoi ou perd une minute.
+fn suivre_le_partage() {
+    thread_local! {
+        static VU: std::cell::RefCell<Option<(String, u32, u64)>> = const { std::cell::RefCell::new(None) };
+    }
+    let maintenant = envoi_telephone::actif().map(|p| (p.url.clone(), p.envois(), p.minutes()));
+    if VU.with(|v| *v.borrow() != maintenant) {
+        VU.with(|v| *v.borrow_mut() = maintenant);
+        changer();
+    }
+}
+
 /// Range ce qui a été déposé. À CHAQUE tour de boucle, fenêtre cachée comprise : la barre reçoit aussi.
 pub fn recevoir(gfx: &GfxDevice) {
     suivre_la_conversion();
+    suivre_le_partage();
     for depot in depot_fichiers::prendre() {
         let (nouvelle, bilan) = lire().avec(&depot.chemins);
         crate::diag!("[etagere] dépôt {:?} : {bilan:?}", depot.zone);
@@ -249,9 +264,26 @@ fn rectangle() -> [i32; 4] {
 
 /// Ouvre ou referme la fenêtre.
 pub fn toggle(gfx: &GfxDevice) {
-    if cef_popup::basculer_ou_cacher_si_ouvert(&SLOT) {
-        return;
+    if !cef_popup::basculer_ou_cacher_si_ouvert(&SLOT) {
+        montrer(gfx);
     }
+}
+
+/// Pendant un glisser secoué : ouvre sans jamais refermer, ni prendre le focus, et passe devant la fenêtre
+/// d'où vient le fichier.
+pub fn ouvrir(gfx: &GfxDevice) {
+    if !cef_popup::is_visible(&SLOT) {
+        cef_popup::set_ouverture_sans_focus(true);
+        montrer(gfx);
+    }
+    if let Some(hwnd) = cef_popup::hwnd(&SLOT) {
+        // Sans épingle, `appliquer_le_premier_plan` retire ensuite « toujours devant » : elle reste au-dessus.
+        // SAFETY : fenêtre à nous, sur son fil.
+        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+}
+
+fn montrer(gfx: &GfxDevice) {
     let rect = rectangle();
     ADMINISTRATEUR.with(|a| a.set(crate::win32::app_identity::process_is_elevated(std::process::id())));
     cef_popup::regler_zoom_textes(&SLOT, crate::win32::taille_panneaux::global(crate::win32::taille_panneaux::TEXTES), rect);
@@ -308,7 +340,9 @@ fn etat_json(affiche: Affiche) -> String {
         "elements": elements,
         "message": MESSAGE.with(|m| m.borrow().clone()),
         "conversion": conversion_fichiers::en_cours().map(|c| serde_json::json!({ "nom": c.nom, "pourcent": c.pourcent })),
+        "partage": envoi_telephone::actif().map(|p| serde_json::json!({ "nom": p.nom, "url": p.url, "svg": p.svg, "envois": p.envois(), "minutes": p.minutes() })),
         "survol": affiche.survol,
+        "secouer": secousse::actif(),
         "epingle": affiche.epingle,
         "administrateur": ADMINISTRATEUR.with(Cell::get) == Some(true),
     })
@@ -385,6 +419,10 @@ pub fn dispatch_actions() {
                 }
             }
             ["epingler"] => basculer_le_premier_plan(),
+            ["secouer"] => {
+                secousse::basculer();
+                changer();
+            }
             ["glisser", id] => {
                 if let Some(chemin) = chemin_de(id) {
                     sortir(vec![chemin]);
@@ -398,6 +436,10 @@ pub fn dispatch_actions() {
             }
             ["retirer", id] => {
                 if let Ok(id) = id.parse() {
+                    // Retiré de l'étagère : il n'est plus proposé au téléphone non plus.
+                    if envoi_telephone::actif().is_some_and(|p| lire().chemin(id) == Some(p.chemin.as_path())) {
+                        envoi_telephone::arreter();
+                    }
                     if remplacer(lire().sans(id)) {
                         dire("");
                     }
@@ -414,8 +456,18 @@ pub fn dispatch_actions() {
             }
 
             ["annuler-conversion"] => conversion_fichiers::annuler(),
+            ["telephone", id] => {
+                if let Some(chemin) = chemin_de(id) {
+                    match envoi_telephone::demarrer(&chemin) {
+                        Ok(()) => dire(""),
+                        Err(raison) => dire(raison),
+                    }
+                }
+            }
+            ["arreter-partage"] => envoi_telephone::arreter(),
 
             ["vider"] => {
+                envoi_telephone::arreter();
                 if remplacer(lire().videe()) {
                     dire("Étagère vidée : vos fichiers n'ont pas bougé");
                 }

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageDecoder, RgbaImage};
 
+use crate::win32::wic_image;
+
 /// La largeur d'une page A4, en points : portrait, et paysage.
 const A4_LARGEUR: f32 = 595.0;
 const A4_HAUTEUR: f32 = 842.0;
@@ -31,7 +33,10 @@ const PAGES_MAX: usize = 2000;
 /// Le plus de mémoire que le décodage d'une image peut demander, copie comprise.
 const MEMOIRE_IMAGE_MAX: u64 = 1024 * 1024 * 1024;
 /// Ce qu'on sait mettre dans un PDF (les formats compilés dans `image`).
-const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "webp"];
+pub(crate) const EXTENSIONS: &[&str] =
+    &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "gif", "ico", "heic", "heif", "avif"];
+/// Ce que la caisse `image` ne lit pas : confié aux codecs de Windows.
+const EXTENSIONS_WINDOWS: &[&str] = &["heic", "heif", "avif"];
 
 /// Les tranches `(y, hauteur)` d'une image : une seule, ou des pages A4 qui
 /// couvrent chaque ligne une fois et une seule.
@@ -232,8 +237,17 @@ pub fn exporter_png(png: &[u8], destination: &Path) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// Vrai pour les images que seuls les codecs de Windows savent lire.
+pub(crate) fn demande_un_codec(chemin: &Path) -> bool {
+    chemin.extension().is_some_and(|e| EXTENSIONS_WINDOWS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 /// Lit une image en respectant l'orientation que la photo déclare.
 pub(crate) fn ouvrir_droite(chemin: &Path) -> Result<RgbaImage, image::ImageError> {
+    if demande_un_codec(chemin) {
+        return wic_image::lire(chemin, MEMOIRE_IMAGE_MAX)
+            .map_err(|e| image::ImageError::IoError(std::io::Error::other(e)));
+    }
     let mut decodeur = image::ImageReader::open(chemin)?.with_guessed_format()?.into_decoder()?;
     let orientation = decodeur.orientation()?;
     // ⛔ `into_decoder` puis `from_decoder` ne réserve rien : sans ceci un en-tête

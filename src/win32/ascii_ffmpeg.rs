@@ -52,7 +52,7 @@ fn commande(ffmpeg: &Path) -> Command {
 }
 
 /// « 00:01:02.50 » → millisecondes.
-fn duree_en_ms(texte: &str) -> Option<i64> {
+pub(crate) fn duree_en_ms(texte: &str) -> Option<i64> {
     let mut parties = texte.trim().split(':');
     let h: f64 = parties.next()?.parse().ok()?;
     let m: f64 = parties.next()?.parse().ok()?;

@@ -197,6 +197,11 @@ fn entree_de(ligne: &toml::Value, images: &Path) -> Result<Option<ClipboardEntry
     match champ("type") {
         Some("text") => champ("value").map(|texte| Some(ClipboardEntry::Text(texte.to_string()))).ok_or_else(|| "texte sans valeur".into()),
         Some("image") => {
+            let lu = champ("ocr").map(str::to_string);
+            let avec_texte = |mut entree: ClipboardEntry| {
+                entree.poser_texte(lu);
+                entree
+            };
             // ⚠️ **LE CHEMIN COMPLET EST TRANSMIS, pas seulement le nom** : c'est lui que
             // `ClipboardEntry` garde pour relire l'image à la demande (voir sa doc).
             let chemin = images.join(fichier_de(ligne).ok_or("nom de fichier refusé")?);
@@ -206,7 +211,7 @@ fn entree_de(ligne: &toml::Value, images: &Path) -> Result<Option<ClipboardEntry
             if let (Some(largeur), Some(hauteur)) = (dimension("width"), dimension("height")) {
                 if chemin.exists() {
                     if let Some(entree) = ClipboardEntry::depuis_cache_vignette(&chemin, largeur, hauteur) {
-                        return Ok(Some(entree));
+                        return Ok(Some(avec_texte(entree)));
                     }
                 }
             }
@@ -217,7 +222,7 @@ fn entree_de(ligne: &toml::Value, images: &Path) -> Result<Option<ClipboardEntry
             };
             let entree = ClipboardEntry::from_png_bytes(&octets, chemin.clone()).ok_or_else(|| format!("{} : image abîmée", chemin.display()))?;
             entree.ecrire_cache_vignette();
-            Ok(Some(entree))
+            Ok(Some(avec_texte(entree)))
         }
         _ => Err("sorte d'entrée inconnue".into()),
     }
@@ -268,6 +273,9 @@ fn ligne_de(entree: &mut ClipboardEntry, images: &Path) -> Option<toml::Value> {
         poser("file", fichier.into());
         poser("width", i64::from(largeur).into());
         poser("height", i64::from(hauteur).into());
+        if let Some(lu) = entree.texte() {
+            poser("ocr", lu.into());
+        }
     }
     Some(toml::Value::Table(ligne))
 }

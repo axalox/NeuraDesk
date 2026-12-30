@@ -19,10 +19,12 @@ pub fn a_cote_de(destination: &Path) -> PathBuf {
 
 /// `dossier/base.ext`, ou `base (2).ext`… : un export n'écrase jamais rien.
 pub fn nom_libre(dossier: &Path, base: &str, extension: &str) -> PathBuf {
-    let mut chemin = dossier.join(format!("{base}.{extension}"));
+    // Sans extension (un dossier), pas de point au bout du nom.
+    let point = if extension.is_empty() { "" } else { "." };
+    let mut chemin = dossier.join(format!("{base}{point}{extension}"));
     let mut n = 2;
     while chemin.exists() {
-        chemin = dossier.join(format!("{base} ({n}).{extension}"));
+        chemin = dossier.join(format!("{base} ({n}){point}{extension}"));
         n += 1;
     }
     chemin

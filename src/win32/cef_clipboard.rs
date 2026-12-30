@@ -201,15 +201,33 @@ pub fn refresh_if_visible(history: &[ClipboardEntry]) {
     }
 }
 
+/// Sur une seule ligne : une expression coupée par un retour à la ligne doit rester trouvable.
+fn sur_une_ligne(texte: &str) -> String {
+    texte.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Envoie à la page ouverte le texte des images qui vient d'être lu. ⛔ Pas de `setState` : il
+/// rechargerait l'aperçu pendant qu'on le regarde.
+pub fn envoyer_textes(history: &[ClipboardEntry], indices: &[usize]) {
+    if !cef_popup::is_visible(&SLOT) {
+        return;
+    }
+    for &index in indices {
+        if let Some(texte) = history.get(index).and_then(ClipboardEntry::texte) {
+            cef_popup::execute_js(&SLOT, &format!("window.setOcr({index}, {})", json!(sur_une_ligne(texte))));
+        }
+    }
+}
+
 fn push_state(history: &[ClipboardEntry]) {
     let entries: Vec<serde_json::Value> = history
         .iter()
         .enumerate()
         .map(|(index, entry)| match entry {
             ClipboardEntry::Text(text) => json!({ "index": index, "kind": "text", "text": text }),
-            ClipboardEntry::Image { width, height, .. } => {
+            ClipboardEntry::Image { width, height, texte, .. } => {
                 let thumb_data_uri = entry.thumb_png_bytes().map(|bytes| format!("data:image/png;base64,{}", BASE64.encode(bytes)));
-                json!({ "index": index, "kind": "image", "width": width, "height": height, "thumbDataUri": thumb_data_uri })
+                json!({ "index": index, "kind": "image", "width": width, "height": height, "thumbDataUri": thumb_data_uri, "ocr": texte.as_deref().map(sur_une_ligne) })
             }
         })
         .collect();
@@ -411,6 +429,8 @@ fn handle_pivoter(history: &mut [ClipboardEntry], index: &str, sens: &str) {
     };
     history[index] = tournee;
     config::save_clipboard_history(history);
+    // APRÈS la sauvegarde, qui crée le fichier : l'image tournée est relue.
+    crate::win32::presse_papiers_ocr::demander(history);
     push_state(history);
     handle_select(history, &index.to_string());
 }

@@ -140,6 +140,9 @@ pub mod agenda_echange;
 pub mod agenda_http;
 pub mod agenda_reglages;
 pub mod agenda_sync;
+pub mod carte_tailscale;
+pub mod envoi_telephone;
+pub mod secousse;
 pub mod ouvrir_agenda;
 pub mod polices_recommandees;
 /// Le REMAPPAGE DE TOUCHES : le moteur pur, les configurations, le crochet clavier/souris bas niveau et
@@ -382,6 +385,7 @@ pub mod night_light;
 
 /// L'historique du presse-papiers sur le disque, chiffré.
 pub mod presse_papiers_disque;
+pub mod presse_papiers_ocr;
 /// Le gestionnaire de FILE D'IMPRESSION de Windows — une seule commande, mais vérifiée
 /// dans la documentation plutôt que devinée (voir sa doc de module).
 pub mod printer;
@@ -405,6 +409,8 @@ pub mod meteo_horloge;
 pub mod horloges_monde;
 pub mod conversion;
 pub mod conversion_fichiers;
+pub mod conversion_ffmpeg;
+pub mod pdf_pages;
 pub mod qr;
 /// Lire les QR codes d’une capture.
 pub mod lecture_qr;
@@ -413,6 +419,7 @@ pub mod capture_suites;
 /// Les exports : PDF d’images, GIF d’un enregistrement.
 pub mod fichier_provisoire;
 pub mod pdf_images;
+pub(crate) mod wic_image;
 pub mod export_gif;
 pub mod export_gif_tache;
 pub mod lecture_video_mf;

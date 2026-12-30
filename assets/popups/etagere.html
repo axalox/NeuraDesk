@@ -60,6 +60,14 @@
   .formats[hidden], #conversion[hidden] { display: none; }
   #conversion { display: flex; gap: 8px; align-items: center; padding: 0 12px 6px; }
   #conversion span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Pendant le partage, le QR code prend la place de la liste : il doit être assez grand pour la caméra. */
+  #partage { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 0 12px 8px; font-size: 12px; text-align: center; }
+  #partage[hidden] { display: none; }
+  #qr { flex: 0 0 190px; width: 190px; background: #fff; border-radius: var(--nd-rayon-petit); overflow: hidden; }
+  #qr svg { display: block; width: 100%; height: 100%; }
+  #partage-textes { width: 100%; display: flex; flex-direction: column; gap: 2px; align-items: center; }
+  body.partage #corps, body.partage #pied { display: none; }
+  #partage-nom { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
   #pied { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px 12px; }
   #pied .espace { flex: 1; }
   #tout { cursor: grab; }
@@ -69,12 +77,22 @@
 <body>
   <div id="barre">
     <span id="titre">Étagère de fichiers</span>
+    <button id="secouer" class="carre" title="Ouvrir l'étagère en secouant un fichier glissé"><span class="ico ico-arrows-left-right"></span></button>
     <button id="epingle" class="carre" title="Rester au premier plan"><span class="ico ico-push-pin"></span></button>
     <button id="fermer" class="carre" title="Fermer"><span class="ico ico-x"></span></button>
   </div>
   <div id="admin" hidden>NeuraDesk est lancé en administrateur : Windows bloque les dépôts depuis l'Explorateur. Relancez-le normalement.</div>
   <div id="message" role="status"></div>
 <div id="conversion" hidden><span id="conversion-texte"></span><button id="arreter">Arrêter</button></div>
+  <div id="partage" hidden>
+    <div id="qr" role="img" aria-label="QR code à scanner avec le téléphone"></div>
+    <div id="partage-textes">
+      <span id="partage-nom" data-no-i18n></span>
+      <span>Scannez avec le téléphone, connecté à Tailscale.</span>
+      <span id="partage-etat"></span>
+      <button id="arreter-partage">Arrêter le partage</button>
+    </div>
+  </div>
   <div id="corps">
     <div id="vide">Déposez ici des fichiers ou des dossiers, puis glissez-les où vous voulez. Ils restent à leur place : l'étagère ne retient que leur emplacement.</div>
     <div id="liste"></div>
@@ -155,6 +173,7 @@
     if (!absent) {
       l.appendChild(bouton("ico-folder-open", "Afficher dans l'Explorateur", () => go("montrer", e.id)));
       rendreGlissable(l, () => go("glisser", e.id));
+      if (!e.dossier) l.insertBefore(bouton("ico-device-mobile", "Envoyer au téléphone", () => go("telephone", e.id)), l.lastChild);
     }
     l.appendChild(bouton("ico-x", "Retirer de l'étagère (le fichier reste à sa place)", () => go("retirer", e.id)));
     if (formats) l.appendChild(formats);
@@ -168,8 +187,18 @@
     const c = etat.conversion;
     par("conversion").hidden = !c;
     par("conversion-texte").textContent = c ? "Conversion : " + c.nom + (c.pourcent === null ? "…" : " (" + c.pourcent + " %)") : "";
+    const p = etat.partage;
+    par("partage").hidden = !p;
+    document.body.classList.toggle("partage", !!p);
+    if (p) {
+      // Le SVG vient du générateur de NeuraDesk (des carrés), jamais du nom du fichier.
+      if (par("qr").dataset.url !== p.url) { par("qr").innerHTML = p.svg; par("qr").dataset.url = p.url; }
+      par("partage-nom").textContent = p.nom;
+      par("partage-etat").textContent = !p.minutes ? "Envoi en cours…" : "Ouvert encore " + p.minutes + " min" + (p.envois ? " · envoyé " + p.envois + " fois" : "");
+    }
     par("epingle").setAttribute("aria-pressed", String(etat.epingle));
     document.body.classList.toggle("survol", etat.survol);
+    par("secouer").setAttribute("aria-pressed", String(etat.secouer));
     par("vide").hidden = etat.elements.length > 0;
     par("tout").disabled = par("vider").disabled = !etat.elements.length;
     // Reconstruire la liste sous un appui en cours couperait le glisser : seulement si elle a changé.
@@ -181,11 +210,13 @@
 
   par("barre").addEventListener("mousedown", (e) => { if (!e.target.closest("button")) go("deplacer"); });
   par("epingle").onclick = () => go("epingler");
+  par("secouer").onclick = () => go("secouer");
   par("fermer").onclick = () => go("fermer");
   par("vider").onclick = () => go("vider");
   rendreGlissable(par("tout"), () => go("glisser-tout"));
   go("ready");
   par("arreter").onclick = () => go("annuler-conversion");
+  par("arreter-partage").onclick = () => go("arreter-partage");
 </script>
 </body>
 </html>

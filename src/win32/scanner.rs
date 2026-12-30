@@ -542,8 +542,8 @@ pub struct Session {
 /// **LE FORMAT D'UNE PAGE DE SESSION — UNE IMAGE, TOUJOURS.**
 ///
 /// ⛔ **CE N'EST PAS UN RÉGLAGE, C'EST UNE NÉCESSITÉ MESURÉE** : le dépôt n'a
-/// **aucun rastériseur PDF** (ni pdfium, ni `Windows.Data.Pdf`, ni la feature
-/// `Data_Pdf`), donc une page PDF ne peut donner **ni vignette, ni aperçu, ni
+/// pas de rastériseur PDF **branché sur la session** (`win32::pdf_pages` ne sert
+/// qu'à la conversion depuis l'étagère), donc une page PDF ne peut donner **ni vignette, ni aperçu, ni
 /// image à un moteur d'OCR**. Une page doit être une image pour qu'on puisse la
 /// MONTRER.
 ///

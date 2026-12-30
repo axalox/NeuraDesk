@@ -67,6 +67,8 @@ pub enum ClipboardEntry {
         /// **LE PNG QUI PORTE CETTE IMAGE SUR LE DISQUE**, une fois persistée.
         /// C'est par lui qu'on la relit (voir `rgba`/`png`).
         fichier: Option<std::path::PathBuf>,
+        /// Le texte lu dans l'image (voir `presse_papiers_ocr`). Ni comparé ni affiché par `Debug`.
+        texte: Option<String>,
         thumb_width: u32,
         thumb_height: u32,
         thumb_rgba: Vec<u8>,
@@ -161,6 +163,7 @@ impl ClipboardEntry {
             height,
             rgba: None,
             fichier: Some(fichier),
+            texte: None,
             thumb_width,
             thumb_height,
             thumb_rgba,
@@ -182,10 +185,26 @@ impl ClipboardEntry {
             height,
             rgba: None,
             fichier: Some(chemin.to_path_buf()),
+            texte: None,
             thumb_width,
             thumb_height,
             thumb_rgba,
         })
+    }
+
+    /// Le texte lu dans une image, s'il a été lu.
+    pub fn texte(&self) -> Option<&str> {
+        match self {
+            ClipboardEntry::Image { texte, .. } => texte.as_deref(),
+            ClipboardEntry::Text(_) => None,
+        }
+    }
+
+    /// Sans effet sur une entrée texte.
+    pub fn poser_texte(&mut self, lu: Option<String>) {
+        if let ClipboardEntry::Image { texte, .. } = self {
+            *texte = lu;
+        }
     }
 
     /// Écrit le cache de miniature de cette entrée (sans effet pour du texte). Best-effort.
@@ -314,6 +333,7 @@ pub fn read() -> Option<ClipboardEntry> {
             height,
             rgba: Some(rgba),
             fichier: None,
+            texte: None,
             thumb_width,
             thumb_height,
             thumb_rgba,
@@ -864,7 +884,7 @@ impl ClipboardEntry {
         let rgba = self.rgba()?;
         let (width, height, rgba) = pivoter_rgba(width, height, &rgba, horaire)?;
         let (thumb_width, thumb_height, thumb_rgba) = make_thumbnail(width, height, &rgba, CLIPBOARD_THUMB_MAX_SIDE);
-        Some(ClipboardEntry::Image { width, height, rgba: Some(rgba), fichier: None, thumb_width, thumb_height, thumb_rgba })
+        Some(ClipboardEntry::Image { width, height, rgba: Some(rgba), fichier: None, texte: None, thumb_width, thumb_height, thumb_rgba })
     }
 }
 
@@ -926,6 +946,7 @@ mod tests_pivoter {
             height: 2,
             rgba: Some(numerotee()),
             fichier: None,
+            texte: None,
             thumb_width: 3,
             thumb_height: 2,
             thumb_rgba: numerotee(),
@@ -933,7 +954,7 @@ mod tests_pivoter {
         let tournee = entree.pivotee(true).expect("une image");
         assert_eq!(tournee.dimensions(), Some((2, 3)));
         assert_eq!(tournee.rgba().map(|r| numeros(&r)), Some(vec![3, 0, 4, 1, 5, 2]));
-        assert!(matches!(tournee, ClipboardEntry::Image { fichier: None, thumb_width: 2, thumb_height: 3, .. }));
+        assert!(matches!(tournee, ClipboardEntry::Image { fichier: None, texte: None, thumb_width: 2, thumb_height: 3, .. }));
         assert!(ClipboardEntry::Text("a".into()).pivotee(true).is_none());
     }
 }
@@ -999,6 +1020,7 @@ mod tests {
             height: hauteur,
             rgba: Some(rgba.clone()),
             fichier: None,
+            texte: None,
             thumb_width: tl,
             thumb_height: th,
             thumb_rgba: trgba,
