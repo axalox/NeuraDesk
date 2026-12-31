@@ -55,7 +55,9 @@
     border-radius: var(--nd-rayon-controle);
     box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .3);
   }
-  #liste { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+  /* Gouttière des deux côtés : la barre de défilement ne décale plus les cartes vers la gauche. */
+  #liste, #choix { scrollbar-gutter: stable both-edges; }
+  #liste { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; }
   h2 {
     font-size: 14px;
     margin: 6px 0 8px;
@@ -77,7 +79,7 @@
     padding: 4px 10px;
     background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(.35 * var(--popup-fond-alpha, 1)));
   }
-  #choix { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+  #choix { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; }
   #choix[hidden], #liste[hidden] { display: none; }
   #choix .temps button { display: block; padding: 4px 10px; font-size: 13px; }
   #choix button[aria-pressed="false"] { opacity: .55; }
