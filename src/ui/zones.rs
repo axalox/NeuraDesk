@@ -1230,7 +1230,8 @@ mod tests {
         // ⚠️ **ET UNE VINGT-CINQUIÈME le 2026-12-19** (l'applet ASCII art, 62ᵉ) : les remplisseurs sont **69, 67 et 68**.
         // ⚠️ **2026-12-25** (applet Équations, 65ᵉ) : 69 est redevenu une APPLET, les remplisseurs sont **72, 70 et 71**.
         // ⚠️ **2026-12-29** (applet Étagère de fichiers, 66ᵉ) : 70 est redevenu une APPLET, les remplisseurs sont **72, 73 et 71**.
-        let haut_droite = vec![9, 11, 10, 72, 2, 73, 12, 1, 8, 148, 147, 146, 71];
+        // ⚠️ **2026-12-31** (applet Conjugaison, 67ᵉ) : 71 est redevenu une APPLET, les remplisseurs sont **72, 73 et 74**.
+        let haut_droite = vec![9, 11, 10, 72, 2, 73, 12, 1, 8, 148, 147, 146, 74];
         (gauche, droite, haut_gauche, haut_droite)
     }
 
@@ -1683,7 +1684,7 @@ mod tests {
         // ⚠️ Puis **66** le 2026-12-10 (le client FTP), avec la fixture — la chaîne n'a plus été
         // tenue à jour depuis 59 : la valeur avait déjà atteint 65 au Remappage de touches.
         // ⚠️ **71** le 2026-12-25 (l'applet Équations), avec la fixture.
-        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(71));
+        assert_eq!(dock.spacer_index_at_rank(ordres, ZoneKey::new(BarLetter::Haut, 7).unwrap()), Some(74));
         // Au-dela du dernier rang, aucun espace.
         assert_eq!(dock.spacer_index_at_rank(ordres, cle(4)), None);
     }
@@ -1722,7 +1723,7 @@ mod tests {
         // ⚠️ Puis **67** le 2026-12-10 (le client FTP), même raison.
         // ⚠️ Puis **68** le 2026-12-13 (le lecteur de livres), même raison.
         // ⚠️ Puis **69** le 2026-12-19 (l'applet ASCII art), même raison.
-        assert!(dock.is_spacer(71), "premisse : un remplisseur est bien un espace");
+        assert!(dock.is_spacer(74), "premisse : un remplisseur est bien un espace");
         // ⚠️ Les remplisseurs SONT des espaces, mais seuls ceux qu'une liste cite prennent un
         // rang. La barre de gauche en cite 3 (116..118) et non les 77 remplisseurs ; celle du
         // haut en cite 3 d'entre eux (35, 33, 34) en plus de ses 4 espaces « vrais ».

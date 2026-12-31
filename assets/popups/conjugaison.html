@@ -1,0 +1,209 @@
+<!doctype html>
+<!--
+  win32::cef_conjugaison — la fenêtre « Conjugaison » : un champ, des suggestions, les tableaux.
+  La sœur de `maths.html` (bande qui déplace, punaise, croix). Les formes viennent de Rust et portent
+  `data-no-i18n` : « été » ou « Passé » ne doivent pas être traduits.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    display: flex;
+    flex-direction: column;
+    font-family: var(--nd-police);
+    color: rgba(var(--popup-fg-rgb, 255, 255, 255), min(1, var(--popup-alpha, 1)));
+    user-select: none;
+  }
+  #barre {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.12 * var(--popup-fond-alpha, 1)));
+    cursor: default;
+  }
+  #titre { flex: 1; font-size: 13px; font-weight: 600; }
+  button { all: unset; cursor: pointer; border-radius: var(--nd-rayon-petit); }
+  button:focus-visible, input:focus-visible { outline: 2px solid rgb(var(--popup-accent-rgb, 255, 255, 255)); }
+  .bouton { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  button:hover { background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.18 * var(--popup-fond-alpha, 1))); }
+  #saisie {
+    flex: 0 0 auto;
+    margin: 8px 8px 0;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 14px;
+    color: inherit;
+    background: rgba(var(--popup-fg-rgb, 255, 255, 255), calc(.08 * var(--popup-fond-alpha, 1)));
+    border: 1px solid rgba(var(--popup-fg-rgb, 255, 255, 255), var(--nd-bordure-alpha));
+    border-radius: var(--nd-rayon-controle);
+  }
+  #suggestions { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; font-size: 12px; }
+  #suggestions button { padding: 3px 8px; box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), var(--nd-bordure-alpha)); }
+  #resume { padding: 8px 10px 0; font-size: 12px; text-align: center; }
+  #verbe {
+    display: table;
+    margin: 0 auto 6px;
+    padding: 6px 24px;
+    font-size: 18px;
+    font-weight: 700;
+    background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(.35 * var(--popup-fond-alpha, 1)));
+    border-radius: var(--nd-rayon-controle);
+    box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .3);
+  }
+  #liste { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+  h2 {
+    font-size: 14px;
+    margin: 6px 0 8px;
+    padding: 0 0 4px 8px;
+    border-left: 4px solid rgb(var(--popup-accent-rgb, 255, 255, 255));
+  }
+  .temps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  /* Carte en creux et liseré écrit en clair : `--nd-bordure-alpha` vaut 0 dans les thèmes. */
+  .bloc {
+    overflow: hidden;
+    padding-bottom: 4px;
+    background: rgba(0, 0, 0, calc(.22 * var(--popup-fond-alpha, 1)));
+    border-radius: var(--nd-rayon-controle);
+    box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .3);
+  }
+  h3 {
+    font-size: 12px;
+    margin: 0 0 4px;
+    padding: 4px 10px;
+    background: rgba(var(--popup-accent-rgb, 255, 255, 255), calc(.35 * var(--popup-fond-alpha, 1)));
+  }
+  #choix { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+  #choix[hidden], #liste[hidden] { display: none; }
+  #choix .temps button { display: block; padding: 4px 10px; font-size: 13px; }
+  #choix button[aria-pressed="false"] { opacity: .55; }
+  #tout { display: inline-block; padding: 4px 10px; font-size: 12px; box-shadow: inset 0 0 0 1px rgba(var(--popup-fg-rgb, 255, 255, 255), .3); }
+  .forme { display: block; font-size: 13px; line-height: 19px; padding: 0 10px; }
+</style>
+</head>
+<body>
+  <div id="barre">
+    <span id="titre">Conjugaison</span>
+    <button id="temps" class="bouton" title="Choisir les temps affichés"><span class="ico ico-gear"></span></button>
+    <button id="epingle" class="bouton" title="Rester au premier plan"><span class="ico ico-push-pin"></span></button>
+    <button id="fermer" class="bouton" title="Fermer"><span class="ico ico-x"></span></button>
+  </div>
+  <input id="saisie" type="text" autocomplete="off" spellcheck="false" placeholder="Un verbe à l'infinitif" aria-label="Un verbe à l'infinitif">
+  <div id="suggestions" data-no-i18n></div>
+  <div id="resume"></div>
+  <div id="choix" hidden></div>
+  <div id="liste"></div>
+<script>
+  function go(action) {
+    location.href = "neuradesk://conjugaison/" + action;
+  }
+  const par = (id) => document.getElementById(id);
+  const el = (balise, classe, texte) => {
+    const e = document.createElement(balise);
+    if (classe) e.className = classe;
+    if (texte !== undefined) e.textContent = texte;
+    return e;
+  };
+  const brut = (e) => { e.setAttribute("data-no-i18n", ""); return e; };
+
+  par("barre").addEventListener("mousedown", (e) => { if (!e.target.closest("button")) go("deplacer"); });
+  par("epingle").onclick = () => go("epingler");
+  par("fermer").onclick = () => go("fermer");
+  par("temps").onclick = () => go("temps");
+  // Le clic droit ouvre ou referme le choix des temps (le champ garde son menu).
+  document.addEventListener("contextmenu", (e) => {
+    if (e.target.closest("input")) return;
+    e.preventDefault();
+    go("temps");
+  });
+
+  function dessinerLeChoix(modes) {
+    par("temps").setAttribute("aria-pressed", String(!!modes));
+    par("choix").hidden = !modes;
+    par("liste").hidden = !!modes;
+    if (!modes) { par("choix").replaceChildren(); return; }
+    const tout = el("button", null, "Tout afficher");
+    tout.id = "tout";
+    tout.onclick = () => go("tout");
+    const contenu = [tout];
+    for (const mode of modes) {
+      contenu.push(el("h2", null, mode.nom));
+      const grille = el("div", "temps");
+      for (const temps of mode.temps) {
+        const b = el("button", "bloc");
+        b.setAttribute("aria-pressed", String(temps.visible));
+        b.append(brut(el("span", null, temps.visible ? "☑ " : "☐ ")), el("span", null, temps.nom));
+        b.onclick = () => go("montrer/" + temps.rang);
+        grille.appendChild(b);
+      }
+      contenu.push(grille);
+    }
+    par("choix").replaceChildren(...contenu);
+  }
+
+  function choisir(verbe) {
+    par("saisie").value = verbe;
+    go("conjuguer/" + encodeURIComponent(verbe));
+  }
+  par("saisie").addEventListener("input", () => go("chercher/" + encodeURIComponent(par("saisie").value)));
+  par("saisie").addEventListener("keydown", (e) => { if (e.key === "Enter") choisir(par("saisie").value); });
+
+  let affiche = null;
+  window.setState = function (etat) {
+    par("epingle").setAttribute("aria-pressed", String(!!etat.epingle));
+    par("epingle").innerHTML = etat.epingle ? '<span class="ico ico-push-pin-fill"></span>' : '<span class="ico ico-push-pin"></span>';
+    par("suggestions").replaceChildren(...etat.suggestions.map((v) => {
+      const b = el("button", null, v);
+      b.onclick = () => choisir(v);
+      return b;
+    }));
+
+    dessinerLeChoix(etat.choix);
+
+    // Les tableaux ne sont reconstruits que s'ils changent : le défilement reste en place.
+    const cle = JSON.stringify([etat.inconnu, etat.resultat]);
+    if (cle === affiche) return;
+    affiche = cle;
+    const resume = par("resume");
+    const liste = par("liste");
+    resume.replaceChildren();
+    liste.replaceChildren();
+    liste.scrollTop = 0;
+    if (etat.inconnu) {
+      resume.appendChild(el("span", null, "Verbe inconnu"));
+      return;
+    }
+    const r = etat.resultat;
+    if (!r) return;
+    const verbe = brut(el("button", null, r.infinitif));
+    verbe.id = "verbe";
+    verbe.title = "Copier";
+    verbe.onclick = () => go("copier/" + encodeURIComponent(r.infinitif));
+    resume.append(verbe, el("span", null, "Auxiliaire :"), " ", brut(el("span", null, r.auxiliaire)));
+    if (r.auxiliaire !== "avoir") resume.append(" · ", el("span", null, "participe montré au masculin"));
+    if (r.auxiliaire === "avoir ou être") resume.append(" · ", el("span", null, "temps composés donnés avec être"));
+    for (const mode of r.modes) {
+      liste.appendChild(el("h2", null, mode.nom));
+      const grille = el("div", "temps");
+      for (const temps of mode.temps) {
+        const bloc = el("div", "bloc");
+        bloc.appendChild(el("h3", null, temps.nom));
+        for (const forme of temps.lignes) {
+          const b = brut(el("button", "forme", forme));
+          b.title = "Copier";
+          b.onclick = () => go("copier/" + encodeURIComponent(forme));
+          bloc.appendChild(b);
+        }
+        grille.appendChild(bloc);
+      }
+      liste.appendChild(grille);
+    }
+  };
+  go("ready");
+</script>
+</body>
+</html>

@@ -55,6 +55,12 @@ pub struct Outil {
 /// polices de Réglages (`win32::polices`) : Chromium trouve ce que GDI nomme.
 pub const OUTILS: &[Outil] = &[
     Outil {
+        applet: "Étagère de fichiers",
+        logiciel: "FFmpeg",
+        url: "https://ffmpeg.org/",
+        installe: || crate::win32::conversion_ffmpeg::chemin().is_some(),
+    },
+    Outil {
         applet: "Recherche",
         logiciel: "Everything",
         url: "https://www.voidtools.com/",

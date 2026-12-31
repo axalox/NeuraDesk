@@ -194,6 +194,7 @@ macro_rules! jeu_couleur {
         pub const TACHES: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/taches.png"));
         pub const EQUATIONS: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/equations.png"));
         pub const ETAGERE: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/etagere.png"));
+        pub const CONJUGAISON: &[u8] = include_bytes!(concat!("../../TopbarIcons/", $dossier, "/conjugaison.png"));
         }
     };
 }
@@ -397,9 +398,12 @@ const EQUATIONS: Icone = Icone { png: texture::EQUATIONS_ICON_PNG, fluent: '\u{E
 /// **L'APPLET « ÉTAGÈRE DE FICHIERS »** (voir `win32::cef_etagere`). Glyphe Segoe Fluent `E8B7` (un dossier).
 const ETAGERE: Icone = Icone { png: texture::ETAGERE_ICON_PNG, fluent: '\u{E8B7}', fluent_couleur: fluent_couleur::ETAGERE, fluent_3d: fluent_3d::ETAGERE, energy: energy::ETAGERE };
 
+/// L'applet « Conjugaison » (voir `win32::cef_conjugaison`). Glyphe Segoe Fluent `E82D` (un dictionnaire).
+const CONJUGAISON: Icone = Icone { png: texture::CONJUGAISON_ICON_PNG, fluent: '\u{E82D}', fluent_couleur: fluent_couleur::CONJUGAISON, fluent_3d: fluent_3d::CONJUGAISON, energy: energy::CONJUGAISON };
+
 /// Les soixante-six icônes, pour les tests qui les parcourent toutes.
 #[cfg(test)]
-const TOUTES: [Icone; 66] = [
+const TOUTES: [Icone; 67] = [
     REGLAGES,
     PRESSE_PAPIERS,
     SON,
@@ -466,6 +470,7 @@ const TOUTES: [Icone; 66] = [
     TACHES,
     EQUATIONS,
     ETAGERE,
+    CONJUGAISON,
 ];
 
 /// Les textures des applets dans le thème actif — refaites par `app::run`
@@ -538,6 +543,7 @@ pub struct JeuIcones {
     pub taches: Texture,
     pub equations: Texture,
     pub etagere: Texture,
+    pub conjugaison: Texture,
 }
 
 impl JeuIcones {
@@ -616,6 +622,7 @@ impl JeuIcones {
             taches: charger(TACHES)?,
             equations: charger(EQUATIONS)?,
             etagere: charger(ETAGERE)?,
+            conjugaison: charger(CONJUGAISON)?,
         })
     }
 }

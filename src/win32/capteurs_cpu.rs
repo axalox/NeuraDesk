@@ -371,14 +371,20 @@ pub const ARGUMENTS_WINGET: &str = "install --id namazso.PawnIO --exact";
 /// lecture suivante le voit et pose l'invite de `neuradesk-capteurs.exe`.
 /// `Err` : winget est absent — le panneau ouvre alors l'aide.
 pub fn installer_pawnio() -> Result<(), String> {
+    lancer_winget(ARGUMENTS_WINGET)?;
+    INSTALLATION_LANCEE.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// winget dans une fenêtre visible, avec ces arguments (des constantes à nous). `Err` : winget est absent.
+pub(crate) fn lancer_winget(arguments: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let parametres = HSTRING::from(ARGUMENTS_WINGET);
+    let parametres = HSTRING::from(arguments);
     // SAFETY : chaînes vivantes pendant l'appel.
     let r = unsafe { ShellExecuteW(None, w!("open"), w!("winget.exe"), &parametres, PCWSTR::null(), SW_SHOWNORMAL) };
     // `ShellExecuteW` rend une valeur > 32 en cas de succès.
     if r.0 as usize > 32 {
-        INSTALLATION_LANCEE.store(true, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     } else {
         Err(format!("winget introuvable ({})", r.0 as usize))

@@ -489,6 +489,7 @@ pub(crate) struct Features {
     /// symboles phonétiques, posée juste après eux (voir `MATHS_INTEGRES`), index EN
     /// FIN DE CHAÎNE.
     pub maths: bool,
+    pub conjugaison: bool,
     /// **L'ÉDITEUR DES LUEURS** (voir `win32::cef_lueurs`, `gfx::lueur`) — DEMANDE
     /// EXPLICITE (2026-10-14) : « dans un dash ouvrable depuis une applet dans la zone
     /// intégrée ou depuis le dash réglages ». Un DASH, posé dans Intégrés après les
@@ -620,6 +621,7 @@ impl Features {
         shaders: config::load_feature_enabled("shaders"),
         phonetique: config::load_feature_enabled("phonetique"),
         maths: config::load_feature_enabled("maths"),
+        conjugaison: config::load_feature_enabled("conjugaison"),
         lueurs: config::load_feature_enabled("lueurs"),
         textures: config::load_feature_enabled("textures"),
         narrateur: config::load_feature_enabled("narrateur"),
@@ -746,6 +748,7 @@ pub(crate) fn set_feature_by_name(features: &mut Features, name: &str, enabled: 
         "shaders" => &mut features.shaders,
         "phonetique" => &mut features.phonetique,
         "maths" => &mut features.maths,
+        "conjugaison" => &mut features.conjugaison,
         "lueurs" => &mut features.lueurs,
         "textures" => &mut features.textures,
         "narrateur" => &mut features.narrateur,
@@ -833,6 +836,7 @@ fn get_feature_by_name(features: &Features, name: &str) -> Option<bool> {
         "shaders" => features.shaders,
         "phonetique" => features.phonetique,
         "maths" => features.maths,
+        "conjugaison" => features.conjugaison,
         "lueurs" => features.lueurs,
         "textures" => features.textures,
         "narrateur" => features.narrateur,
@@ -984,6 +988,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     let taches_icon_index = rss_icon_index + 1;
     let equations_icon_index = taches_icon_index + 1;
     let etagere_icon_index = equations_icon_index + 1;
+    let conjugaison_icon_index = etagere_icon_index + 1;
     // ⭐ LA TABLE DES NOMS DU NOYAU (2026-10-29, étape 1 du plan
     // `docs/plans/disposition-barres-zones-icones.md`) : chaque applet reçoit SON
     // nom au moment où son index est calculé — la connaissance reste ici, le dock
@@ -1054,6 +1059,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
         (taches_icon_index, "taches"),
         (equations_icon_index, "equations"),
         (etagere_icon_index, "etagere"),
+        (conjugaison_icon_index, "conjugaison"),
     ]);
     // ⛔ **UNE SEULE LIGNE PAR CHANGEMENT, PAS UNE PAR FRAME.** `apply_topbar_features`
     // tourne à CHAQUE tour de boucle : ce `diag!` écrivait donc 50 lignes par seconde
@@ -1152,6 +1158,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
     set_icon_feature_enabled(dock, taches_icon_index, features.taches);
     set_icon_feature_enabled(dock, equations_icon_index, features.equations);
     set_icon_feature_enabled(dock, etagere_icon_index, features.etagere);
+    set_icon_feature_enabled(dock, conjugaison_icon_index, features.conjugaison);
     if features.recherche {
         // Alt + Espace ouvre la recherche (idempotent, voir `win32::raccourci_recherche`).
         crate::win32::raccourci_recherche::demarrer();
@@ -1197,7 +1204,7 @@ pub(crate) fn apply_topbar_features(dock: &mut Dock, pinned_apps_count: usize, f
 /// chose sans mentir. Même traitement que `terminal` : la case disparaît aussi des
 /// Réglages (voir `assets/popups/settings.html`, `SECONDARY_TOPBAR_FEATURES`).
 const SECONDARY_DEFAULT_DISABLED_FEATURES: &[&str] =
-    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss", "taches", "equations", "etagere"];
+    &["terminal", "network", "clipboard_viewer", "notes", "dash", "theme_toggle", "night_light", "printer", "calendar", "image_editor", "screen_capture", "minuteur", "surveillance", "windows_update", "device_manager", "observateur_evenements", "display_settings", "calculatrice", "ssh", "couleurs", "optional_features", "notifications", "recherche", "automatisations", "meteo", "verrouillage", "caracteres", "kaomoji", "aide", "proprietes_systeme", "scanner", "shaders", "phonetique", "maths", "conjugaison", "lueurs", "textures", "narrateur", "loupe", "moniteur", "enregistrer", "clavier", "jeu2048", "cinq_ou_plus", "quadrapassel", "lightsoff", "reversi", "bovo", "patience", "mascotte", "dns", "agenda", "batterie", "lecture_voix", "remappage_touches", "ftp", "lecteur", "ascii", "rss", "taches", "equations", "etagere"];
 
 /// `Features` effectif pour l'écran secondaire `device_name` : `Features`
 /// PRIMAIRE, moins `SECONDARY_DEFAULT_DISABLED_FEATURES` ci-dessus, PUIS
@@ -2535,6 +2542,7 @@ fn tooltip_label_for_icon(
     taches_icon_index: usize,
     equations_icon_index: usize,
     etagere_icon_index: usize,
+    conjugaison_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> Option<String> {
     Some(match index {
@@ -2572,6 +2580,7 @@ fn tooltip_label_for_icon(
         i if i == taches_icon_index => "Gestionnaire de tâches".to_string(),
         i if i == equations_icon_index => "Équations".to_string(),
         i if i == etagere_icon_index => "Étagère de fichiers".to_string(),
+        i if i == conjugaison_icon_index => "Conjugaison".to_string(),
         i if i == rss_icon_index => match crate::win32::cef_rss::non_lus() {
             0 => "Flux RSS".to_string(),
             n => format!("Flux RSS ({n} non lus)"),
@@ -2712,6 +2721,7 @@ fn zone_row_for_icon(
     taches_icon_index: usize,
     equations_icon_index: usize,
     etagere_icon_index: usize,
+    conjugaison_icon_index: usize,
     pinned_apps: &[config::PinnedApp],
 ) -> crate::win32::cef_settings::ZoneRow {
     let label = tooltip_label_for_icon(
@@ -2778,6 +2788,7 @@ fn zone_row_for_icon(
         taches_icon_index,
         equations_icon_index,
         etagere_icon_index,
+        conjugaison_icon_index,
         pinned_apps,
     )
     .unwrap_or_else(|| format!("Icône {index}"));
@@ -2811,6 +2822,7 @@ fn zone_row_for_icon(
         i if i == taches_icon_index => Some("taches"),
         i if i == equations_icon_index => Some("equations"),
         i if i == etagere_icon_index => Some("etagere"),
+        i if i == conjugaison_icon_index => Some("conjugaison"),
         i if i == couleurs_icon_index => Some("couleurs"),
         i if i == optional_features_icon_index => Some("optional_features"),
         i if i == notifications_icon_index => Some("notifications"),
@@ -4096,6 +4108,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut kaomoji_accent = accent_du_dash("kaomoji");
     let mut phonetique_accent = accent_du_dash("phonetique");
     let mut maths_accent = accent_du_dash("maths");
+    let mut conjugaison_accent = accent_du_dash("conjugaison");
     let mut enregistrer_accent = accent_du_dash("enregistrer");
     let mut jeu2048_accent = accent_du_dash("jeu2048");
     let mut cinq_ou_plus_accent = accent_du_dash("cinq_ou_plus");
@@ -4411,6 +4424,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let taches_icon_index = rss_icon_index + 1;
     let equations_icon_index = taches_icon_index + 1;
     let etagere_icon_index = equations_icon_index + 1;
+    let conjugaison_icon_index = etagere_icon_index + 1;
     // **LES SEPT APPLETS, EN CLAIR DANS LE JOURNAL — C'EST LA TABLE DE RÉSOLUTION
     // DE LA SONDE.** `Dock::external_glyph_instance` signale un glyphe dessiné
     // dans la case d'un ESPACE en donnant un INDEX (défaut non élucidé du
@@ -5728,6 +5742,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 shaders_icon_index,
                 phonetique_icon_index,
                 maths_icon_index,
+                conjugaison_icon_index,
                 lueurs_icon_index,
                 textures_icon_index,
                 narrateur_icon_index,
@@ -6150,6 +6165,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::save_icon_order(&left, &right, &top_left, &top_right);
                 config::save_bool_setting(config::ETAGERE_INTEGRES, true);
             }
+            if !config::load_bool_setting(config::CONJUGAISON_INTEGRES) {
+                ceder_la_place([&mut left, &mut right, &mut top_left, &mut top_right], conjugaison_icon_index, &est_espace, &nouvelles);
+                let place = match right.iter().position(|&index| index == maths_icon_index) {
+                    Some(position) => position + 1,
+                    None => separateur(&right, 1),
+                };
+                right.insert(place, conjugaison_icon_index);
+                config::save_icon_order(&left, &right, &top_left, &top_right);
+                config::save_bool_setting(config::CONJUGAISON_INTEGRES, true);
+            }
             // VERROUILLER LA SESSION, dans la zone « Réglages » — DEMANDE EXPLICITE
             // (2026-10-05) : « une applet dans Réglages pour verrouiller la
             // session ». Même migration à drapeau, même place rendue.
@@ -6363,6 +6388,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 config::SHADERS_INTEGRES,
                 config::PHONETIQUE_INTEGRES,
                 config::MATHS_INTEGRES,
+                config::CONJUGAISON_INTEGRES,
                 config::LUEURS_INTEGRES,
                 config::TEXTURES_INTEGRES,
                 config::NARRATEUR_REGLAGES,
@@ -6472,7 +6498,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // ⛔ **LA PLACE SE DONNE PAR IDENTITÉ** : `icon_order.txt` range des index, qui peuvent
     // désigner une autre icône d'une version à l'autre (mesuré sur la même VM). Une applet
     // nouvelle qui a une place voulue s'ajoute ICI, à côté de sa pose par défaut.
-    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii"), ("noyau:taches", "noyau:rss"), ("noyau:equations", "noyau:taches"), ("noyau:etagere", "noyau:equations")];
+    const PLACES_DES_APPLETS: &[(&str, &str)] = &[("noyau:observateur_evenements", "noyau:reglages_affichage"), ("noyau:enregistrer", "noyau:capture_ecran"), ("noyau:lightsoff", "noyau:quadrapassel"), ("noyau:reversi", "noyau:lightsoff"), ("noyau:bovo", "noyau:reversi"), ("noyau:patience", "noyau:bovo"), ("noyau:mascotte", "noyau:patience"), ("noyau:dns", "noyau:mascotte"), ("noyau:agenda", "noyau:dns"), ("noyau:batterie", "noyau:agenda"), ("noyau:lecture_voix", "noyau:batterie"), ("noyau:remappage_touches", "noyau:lecture_voix"), ("noyau:ascii", "noyau:lecteur"), ("noyau:rss", "noyau:ascii"), ("noyau:taches", "noyau:rss"), ("noyau:equations", "noyau:taches"), ("noyau:etagere", "noyau:equations"), ("noyau:conjugaison", "noyau:etagere")];
     let applets_ajoutees = dock.ajouter_les_applets_absentes(&mut zones, PLACES_DES_APPLETS);
     if !applets_ajoutees.is_empty() {
         let ecrit = ecriture_permise && config::save_zones(&zones);
@@ -8433,6 +8459,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     crate::win32::cef_maths::rect_pour_ecran_primaire(),
                     &gfx,
                 ),
+                Some("conjugaison") => crate::win32::cef_conjugaison::toggle(
+                    crate::win32::cef_conjugaison::rect_pour_ecran_primaire(),
+                    &gfx,
+                ),
                 Some("enregistrer") => crate::win32::cef_enregistrer::toggle(
                     crate::win32::cef_enregistrer::rect_pour_ecran_primaire(),
                     &gfx,
@@ -10278,6 +10308,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 let rect = crate::win32::cef_maths::rect_pour_ecran_primaire();
                                 crate::win32::cef_maths::toggle(rect, &gfx);
                             }
+                            _ if index == conjugaison_icon_index => {
+                                let rect = crate::win32::cef_conjugaison::rect_pour_ecran_primaire();
+                                crate::win32::cef_conjugaison::toggle(rect, &gfx);
+                            }
                             _ if index == shaders_icon_index => {
                                 // L'ÉDITEUR DE SHADERS (DEMANDE EXPLICITE, 2026-10-10 :
                                 // « je voudrais que l'éditeur de shaders soit dans un
@@ -11502,7 +11536,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     active_layout,
                                 )
                             };
-                            if index == APP_ICON_INDEX {
+                            if index == conjugaison_icon_index {
+                                // Clic droit : le choix des temps affichés.
+                                let rect = crate::win32::cef_conjugaison::rect_pour_ecran_primaire();
+                                crate::win32::cef_conjugaison::ouvrir_les_temps(rect, &gfx);
+                            } else if index == APP_ICON_INDEX {
                                 // "Fermer NeuraDesk" + la liste des
                                 // fréquences de rafraîchissement (voir
                                 // `win32::cef_context`, doc de module —
@@ -12449,6 +12487,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 crate::win32::cef_kaomoji::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_phonetique::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_maths::recaler_si_il_ne_tient_plus();
+                crate::win32::cef_conjugaison::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_enregistrer::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_jeu2048::recaler_si_il_ne_tient_plus();
                 crate::win32::cef_cinq_ou_plus::recaler_si_il_ne_tient_plus();
@@ -12861,6 +12900,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let kaomoji_tint_rgba = teinte_du_panneau(&kaomoji_accent);
             let phonetique_tint_rgba = teinte_du_panneau(&phonetique_accent);
             let maths_tint_rgba = teinte_du_panneau(&maths_accent);
+            let conjugaison_tint_rgba = teinte_du_panneau(&conjugaison_accent);
             let enregistrer_tint_rgba = teinte_du_panneau(&enregistrer_accent);
             let jeu2048_tint_rgba = teinte_du_panneau(&jeu2048_accent);
             let cinq_ou_plus_tint_rgba = teinte_du_panneau(&cinq_ou_plus_accent);
@@ -12985,6 +13025,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     taches_icon_index,
                     equations_icon_index,
                     etagere_icon_index,
+                    conjugaison_icon_index,
                     &pinned_apps,
                 )
             };
@@ -13025,6 +13066,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 kaomoji_accent: &mut kaomoji_accent,
                 phonetique_accent: &mut phonetique_accent,
                 maths_accent: &mut maths_accent,
+                conjugaison_accent: &mut conjugaison_accent,
                 enregistrer_accent: &mut enregistrer_accent,
                 jeu2048_accent: &mut jeu2048_accent,
                 cinq_ou_plus_accent: &mut cinq_ou_plus_accent,
@@ -14423,8 +14465,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::win32::cef_phonetique::render_if_visible(phonetique_tint_rgba, phonetique_accent.effective_palette(), dark_mode);
             // LES SYMBOLES MATHÉMATIQUES — le même trio, la même raison.
             crate::win32::cef_maths::dispatch_actions();
+            crate::win32::cef_conjugaison::dispatch_actions();
             crate::win32::cef_maths::refresh_if_visible();
+            crate::win32::cef_conjugaison::refresh_if_visible();
             crate::win32::cef_maths::render_if_visible(maths_tint_rgba, maths_accent.effective_palette(), dark_mode);
+            crate::win32::cef_conjugaison::render_if_visible(conjugaison_tint_rgba, conjugaison_accent.effective_palette(), dark_mode);
             // ENREGISTRER — le même trio, plus le pilote : `avancer` tourne MÊME
             // FENÊTRE FERMÉE, c'est lui qui voit l'enregistreur finir.
             // ⭐ L'AVIS DE FIN : un toast Windows quand le panneau est FERMÉ (le
@@ -15905,6 +15950,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             taches_icon_index,
                             equations_icon_index,
                             etagere_icon_index,
+                            conjugaison_icon_index,
                             &pinned_apps,
                         )
                     })
@@ -17900,6 +17946,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let shaders_instance = dock.external_glyph_instance(shaders_icon_index, &layout, effective_topbar_text_color);
             let phonetique_instance = dock.external_glyph_instance(phonetique_icon_index, &layout, effective_topbar_text_color);
             let maths_instance = dock.external_glyph_instance(maths_icon_index, &layout, effective_topbar_text_color);
+            let conjugaison_instance = dock.external_glyph_instance(conjugaison_icon_index, &layout, effective_topbar_text_color);
             let lueurs_instance = dock.external_glyph_instance(lueurs_icon_index, &layout, effective_topbar_text_color);
             let textures_instance = dock.external_glyph_instance(textures_icon_index, &layout, effective_topbar_text_color);
             let narrateur_instance = dock.external_glyph_instance(narrateur_icon_index, &layout, effective_topbar_text_color);
@@ -18586,6 +18633,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             if let Some(instance) = &maths_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, maths_icon_index, &icones.maths, instance, clipped_for(maths_icon_index));
+            }
+            if let Some(instance) = &conjugaison_instance {
+                push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, conjugaison_icon_index, &icones.conjugaison, instance, clipped_for(conjugaison_icon_index));
             }
             if let Some(instance) = &lueurs_instance {
                 push_dock_icon(&mut batches, &mut differes, &mut hover_icon, premier_plan, lueurs_icon_index, &icones.lueurs, instance, clipped_for(lueurs_icon_index));
@@ -19878,6 +19928,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     shaders: icones.shaders.clone(),
                     phonetique: icones.phonetique.clone(),
                     maths: icones.maths.clone(),
+                    conjugaison: icones.conjugaison.clone(),
                     lueurs: icones.lueurs.clone(),
                     textures: icones.textures.clone(),
                     narrateur: icones.narrateur.clone(),
@@ -20014,6 +20065,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Some("shaders") => Some(crate::win32::cef_shaders::debug_dump_backbuffer),
                 Some("phonetique") => Some(crate::win32::cef_phonetique::debug_dump_backbuffer),
                 Some("maths") => Some(crate::win32::cef_maths::debug_dump_backbuffer),
+                Some("conjugaison") => Some(crate::win32::cef_conjugaison::debug_dump_backbuffer),
                 Some("enregistrer") => Some(crate::win32::cef_enregistrer::debug_dump_backbuffer),
                 Some("jeu2048") => Some(crate::win32::cef_jeu2048::debug_dump_backbuffer),
                 Some("cinq_ou_plus") => Some(crate::win32::cef_cinq_ou_plus::debug_dump_backbuffer),
@@ -20483,6 +20535,7 @@ const PAGES_DES_APPLETS: &[(&str, Option<&'static str>)] = &[
     ("shaders", Some("shaders.html")),
     ("phonetique", Some("phonetique.html")),
     ("maths", Some("maths.html")),
+    ("conjugaison", Some("conjugaison.html")),
     ("lueurs", Some("lueurs.html")),
     ("textures", Some("textures.html")),
     ("narrateur", None),
@@ -25385,7 +25438,7 @@ fn a_zone_row_offers_the_action_its_nature_allows() {
     // et le lecteur de livres est EN DERNIER (voir `lecteur_icon_index`, après `ftp_icon_index`). C'est ce
     // qui fait que les rangs ci-dessous ne bougent PAS : une applet insérée au
     // milieu aurait décalé tous les suivants.
-    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, &apps);
+    let row = |index: usize| zone_row_for_icon(index, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, &apps);
 
     // 1. Une APPLET : « Cacher », et l'identifiant est le NOM DE LA FONCTIONNALITÉ
     //    (voir `set_feature_by_name`) — c'est le même interrupteur que la section
@@ -25835,6 +25888,7 @@ mod top_slot_tests {
             shaders: false,
             phonetique: false,
             maths: false,
+            conjugaison: false,
             lueurs: false,
             textures: false,
             narrateur: false,

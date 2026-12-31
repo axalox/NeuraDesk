@@ -338,6 +338,8 @@ pub mod cef_ascii;
 pub mod cef_rss;
 pub mod cef_taches;
 pub mod cef_equations;
+pub mod cef_conjugaison;
+pub mod conjugaison;
 pub mod depot_fichiers;
 pub mod etagere;
 pub mod cef_etagere;

@@ -267,6 +267,17 @@ fn un_pdf_arrete_ou_abime_ne_laisse_rien() {
 }
 
 #[test]
+fn ffmpeg_est_propose_pour_le_son_et_la_video_quand_il_manque() {
+    for nom in ["a.webm", "a.ogg", "a.opus", "a.mp4", "a.mp3"] {
+        assert!(proposer_ffmpeg_avec(Path::new(nom), false), "{nom}");
+        assert!(!proposer_ffmpeg_avec(Path::new(nom), true), "{nom}");
+    }
+    for nom in ["a.png", "a.pdf", "a.docx", "a.zip"] {
+        assert!(!proposer_ffmpeg_avec(Path::new(nom), false), "{nom}");
+    }
+}
+
+#[test]
 fn ffmpeg_ajoute_ses_formats_quand_il_est_la() {
     assert_eq!(formats_avec(Path::new("a.opus"), true), ["mp3", "m4a", "wav", "flac"]);
     assert_eq!(formats_avec(Path::new("a.webm"), true), ["mp4", "720p", "mp3", "wav", "opus"]);

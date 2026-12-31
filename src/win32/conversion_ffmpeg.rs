@@ -1,15 +1,21 @@
-//! **FFMPEG EN RENFORT** de la conversion de son et de vidéo, **s'il est installé** (rien n'est téléchargé) :
+//! **FFMPEG EN RENFORT** de la conversion de son et de vidéo, **s'il est installé** (l'étagère propose de l'installer par winget) :
 //! il lit ce que Windows ne sait pas lire et ajoute Opus et WebM. Programme séparé, lancé en processus fils ;
 //! `vers` est le fichier provisoire de `conversion_fichiers`, qui publie et nettoie.
 
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
 use crate::win32::ascii_ffmpeg::{duree_en_ms, trouver};
 use crate::win32::conversion_fichiers::ARRETEE;
@@ -19,21 +25,53 @@ const SANS_FENETRE: u32 = 0x0800_0000;
 const FORMATS_LUS: &str = "mov,matroska,avi,asf,mp3,wav,flac,aac,ogg";
 const ECHEC: &str = "FFmpeg n'a pas pu convertir ce fichier";
 
-/// `ffmpeg.exe` : celui qu'on pose à côté de NeuraDesk, sinon le premier du `PATH`. Cherché une fois : un
-/// FFmpeg installé pendant que NeuraDesk tourne sert au lancement suivant.
+/// `ffmpeg.exe` : celui qu'on pose à côté de NeuraDesk, sinon le premier du `PATH`. Seul un succès est
+/// retenu ; absent, on recherche à nouveau (au plus toutes les 5 s) : un FFmpeg installé pendant que
+/// NeuraDesk tourne sert sans relancer.
 pub fn chemin() -> Option<&'static Path> {
-    static TROUVE: OnceLock<Option<PathBuf>> = OnceLock::new();
-    TROUVE
-        .get_or_init(|| {
-            trouver().or_else(|| {
-                std::env::split_paths(&std::env::var_os("PATH")?)
-                    // Un dossier relatif (« . ») désignerait un programme posé n'importe où.
-                    .filter(|d| d.is_absolute())
-                    .map(|d| d.join("ffmpeg.exe"))
-                    .find(|p| p.is_file())
-            })
-        })
-        .as_deref()
+    static TROUVE: OnceLock<PathBuf> = OnceLock::new();
+    static CHERCHE: Mutex<Option<Instant>> = Mutex::new(None);
+    if let Some(trouve) = TROUVE.get() {
+        return Some(trouve);
+    }
+    let mut cherche = CHERCHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if cherche.is_some_and(|i| i.elapsed() < Duration::from_secs(5)) {
+        return None;
+    }
+    *cherche = Some(Instant::now());
+    // Le `PATH` du processus date du lancement : celui du registre voit ce qui a été installé depuis.
+    let trouve = trouver()
+        .or_else(|| dans_le_path(&std::env::var_os("PATH")?))
+        .or_else(|| dans_le_path(&path_du_registre(HKEY_CURRENT_USER, w!("Environment"))?))
+        .or_else(|| {
+            let cle = w!(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+            dans_le_path(&path_du_registre(HKEY_LOCAL_MACHINE, cle)?)
+        })?;
+    Some(TROUVE.get_or_init(|| trouve))
+}
+
+/// Le premier `ffmpeg.exe` d'une liste de dossiers à la forme du `PATH`.
+fn dans_le_path(path: &OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        // Un dossier relatif (« . ») désignerait un programme posé n'importe où.
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join("ffmpeg.exe"))
+        .find(|p| p.is_file())
+}
+
+/// La valeur `Path` d'une clé, ses `%VAR%` développées par Windows.
+fn path_du_registre(racine: HKEY, cle: PCWSTR) -> Option<OsString> {
+    let mut tampon = vec![0u16; 32_768];
+    let mut octets = (tampon.len() * 2) as u32;
+    // SAFETY : `tampon` fait `octets` octets et vit pendant l'appel.
+    let r = unsafe {
+        RegGetValueW(racine, cle, w!("Path"), RRF_RT_REG_SZ, None, Some(tampon.as_mut_ptr().cast()), Some(&mut octets))
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let fin = tampon.iter().position(|c| *c == 0).unwrap_or(tampon.len());
+    Some(OsString::from_wide(&tampon[..fin]))
 }
 
 /// Les réglages de sortie d'un format.

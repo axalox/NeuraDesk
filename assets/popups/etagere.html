@@ -156,13 +156,18 @@
     l.append(el("span", "ico " + (e.dossier ? "ico-folder" : "ico-file")), textes);
     // Pas de `<select>` : les formats se déplient en boutons sous la ligne.
     let formats = null;
-    if (!absent && e.formats.length) {
+    if (!absent && (e.formats.length || e.installerFfmpeg)) {
       formats = el("div", "formats");
       formats.hidden = ouvert !== e.id;
       for (const f of e.formats) {
         const b = el("button", null, f === "720p" ? "MP4 720p" : f.toUpperCase());
         b.setAttribute("data-no-i18n", "");
         b.onclick = () => { ouvert = null; formats.hidden = true; go("convertir", e.id, f); };
+        formats.appendChild(b);
+      }
+      if (e.installerFfmpeg) {
+        const b = el("button", null, "Installer FFmpeg (plus de formats)");
+        b.onclick = () => { ouvert = null; formats.hidden = true; go("installer-ffmpeg"); };
         formats.appendChild(b);
       }
       l.appendChild(bouton("ico-arrows-clockwise", "Convertir", () => {

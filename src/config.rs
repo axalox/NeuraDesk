@@ -3925,6 +3925,30 @@ pub const EQUATIONS_INTEGRES: &str = "equations_integres";
 /// de DROITE, après les Équations. Le nom porte la ZONE.
 pub const ETAGERE_INTEGRES: &str = "etagere_integres";
 
+/// Drapeau de migration de l'applet « Conjugaison » : posée une fois dans la barre de droite.
+pub const CONJUGAISON_INTEGRES: &str = "conjugaison_integres";
+
+/// La punaise de la fenêtre « Conjugaison ».
+/// Les temps que la fenêtre « Conjugaison » n'affiche pas, un « Mode/Temps » par ligne.
+pub fn load_conjugaison_temps_masques() -> Vec<String> {
+    config_path("conjugaison_temps_masques.txt")
+        .and_then(|p| fs::read_to_string(p).ok())
+        .map(|s| s.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+pub fn save_conjugaison_temps_masques(masques: &[String]) {
+    write_config("conjugaison_temps_masques.txt", masques.join("\n"));
+}
+
+pub fn load_conjugaison_premier_plan() -> bool {
+    config_path("conjugaison_premier_plan.txt").and_then(|p| fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "1")
+}
+
+pub fn save_conjugaison_premier_plan(actif: bool) {
+    write_config("conjugaison_premier_plan.txt", if actif { "1" } else { "0" }.to_string());
+}
+
 /// **DRAPEAU DE LA VÉRIFICATION DES ZONES DE LA BARRE DE DROITE** (voir `ui::zones_defaut`) :
 /// posé quand un lancement a constaté des zones, ou après avoir rétabli les quatre zones par
 /// défaut d'une configuration qui n'en avait aucune. Une fois posé, retirer ses zones est

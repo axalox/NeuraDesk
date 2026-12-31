@@ -813,3 +813,7 @@ Glyphe du thème Fluent : `E94E` (signe égal).
 
 Dessinées ici, aucune source tierce : `C:/ndwork/scripts/etagere_icones.py` (`etagere.png`, `energy/`, `fluent_couleur/`,
 `fluent_3d/`), tracé dans `dessins/etagere.svg`.
+
+## `conjugaison.png` — « Aa » et trois traits, DESSINÉE
+
+Dessinée ici pour l'applet « Conjugaison » (Segoe UI Gras, Pillow) ; la même image dans les quatre jeux.

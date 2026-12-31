@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::gfx::device::GfxDevice;
+use crate::win32::conversion_ffmpeg;
 use crate::win32::conversion_fichiers;
 use crate::win32::envoi_telephone;
 use crate::win32::secousse;
@@ -68,6 +69,8 @@ struct Affiche {
     revision: u64,
     survol: bool,
     epingle: bool,
+    /// Installé en cours de route, le bouton « Installer FFmpeg » doit disparaître.
+    ffmpeg: bool,
 }
 
 thread_local! {
@@ -333,7 +336,7 @@ fn etat_json(affiche: Affiche) -> String {
             // Une racine (`D:\`) n'a pas de nom : son chemin en tient lieu.
             let nom = e.chemin.file_name().map_or_else(|| e.chemin.display().to_string(), |n| n.to_string_lossy().into_owned());
             let formats = if dossier { Vec::new() } else { conversion_fichiers::formats(&e.chemin) };
-            serde_json::json!({ "id": e.id, "nom": nom, "chemin": e.chemin.display().to_string(), "etat": etat, "dossier": dossier, "formats": formats })
+            serde_json::json!({ "id": e.id, "nom": nom, "chemin": e.chemin.display().to_string(), "etat": etat, "dossier": dossier, "formats": formats, "installerFfmpeg": !dossier && conversion_fichiers::proposer_ffmpeg(&e.chemin) })
         })
         .collect();
     serde_json::json!({
@@ -359,6 +362,7 @@ pub fn refresh_if_visible() {
         revision: REVISION.load(Ordering::Relaxed),
         survol: depot_fichiers::survol() == Some(Zone::Fenetre),
         epingle: premier_plan(),
+        ffmpeg: conversion_ffmpeg::chemin().is_some(),
     };
     let rafale = RAFALE.with(|r| r.replace(r.get().saturating_sub(1))) > 0;
     if rafale || AFFICHE.with(Cell::get) != Some(affiche) {
@@ -456,6 +460,14 @@ pub fn dispatch_actions() {
             }
 
             ["annuler-conversion"] => conversion_fichiers::annuler(),
+            // Sans winget, l'aide dit comment l'installer à la main.
+            ["installer-ffmpeg"] => match crate::win32::capteurs_cpu::lancer_winget("install --id Gyan.FFmpeg --exact") {
+                Ok(()) => dire("Installation de FFmpeg lancée dans une fenêtre"),
+                Err(e) => {
+                    crate::diag!("[etagere] {e}");
+                    crate::win32::cef_aide::demander("ffmpeg");
+                }
+            },
             ["telephone", id] => {
                 if let Some(chemin) = chemin_de(id) {
                     match envoi_telephone::demarrer(&chemin) {

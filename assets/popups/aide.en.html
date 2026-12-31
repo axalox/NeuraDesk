@@ -153,6 +153,9 @@
       <li><b>VLC</b> — "Show" on a video, in the folder dash (see
       "Playing videos" below).<br><span class="adresse">videolan.org — or
       winget install VideoLAN.VLC</span></li>
+      <li><b>FFmpeg</b> — more formats in “Convert”, on the shelf (see
+      “Converting more formats” below).<br><span
+      class="adresse">ffmpeg.org/download — or winget install Gyan.FFmpeg</span></li>
       <li><b>PowerShell 7</b> — the "PowerShell 7" option in the Terminal (PowerShell 5
       and the Command Prompt work without installing anything).<br><span
       class="adresse">winget install Microsoft.PowerShell</span></li>
@@ -187,6 +190,20 @@
     <b>Show</b> is back in the video menu, without restarting NeuraDesk. VLC
     must be installed in its usual location (<kbd>C:\Program
     Files\VideoLAN\VLC</kbd>); a 32-bit version won't work.</div>
+
+    <h2 id="ffmpeg">Converting more formats: installing FFmpeg</h2>
+    <p>The shelf already converts sound and video with what Windows provides. <b>FFmpeg</b>
+    adds the <b>Opus</b> and <b>WebM</b> formats, reads OGG and WebM files, and takes over
+    for files Windows cannot read.</p>
+    <ul>
+      <li>On the shelf, <b>Convert</b> then <b>Install FFmpeg</b> under a sound or a video
+      starts the installation in a terminal window;</li>
+      <li>or, in a terminal: <span class="adresse">winget install Gyan.FFmpeg</span>;</li>
+      <li>or put <kbd>ffmpeg.exe</kbd> next to NeuraDesk.</li>
+    </ul>
+    <div class="note"><b>After the installation</b> — no need to restart NeuraDesk: the new
+    formats show up on the shelf a few seconds later. If the “Install FFmpeg” button is not
+    offered, FFmpeg is already there.</div>
 
     <h2 id="pawnio">CPU temperature: install PawnIO</h2>
     <p>The <b>System Monitor</b> shows the CPU frequency without installing
@@ -591,10 +608,14 @@ Win+D</pre></li>
     <p>An equation editor. Type straight into the field (“/” makes a fraction, “^” a superscript, “_” a subscript), pick a template from the palette, or type LaTeX below. The preview is exactly the image that will be saved or copied; ink, background and size are adjustable. The last equation is remembered. To correct it, click in the field or in the LaTeX code; “Undo” (Ctrl+Z) and “Redo” (Ctrl+Y) step back and forth through your changes. The picture can be copied as PNG (anywhere) or SVG (vector: Office, drawing programs), or saved in either format. The “Graph” tab plots the equation when it is a function of x (“y = …”, “f(x) = …” or the bare expression; two sides in x give two curves), angles in radians: drag to move, wheel to zoom. Implicit curves (a circle…) are not supported. The graph background can be set to one of twelve shades from white to black (or “Auto”, the theme's), here as in the calculator's Graphs tab. The x min, x max, y min and y max fields set the axes until “Recenter”, and “Area capture” opens the screen selection with the graph in it; the panel then closes (unless pinned). “Square” gives the drawing area a square shape.</p>
     <div class="note">“Save as PNG…” and “Save as SVG…” create an image file (SVG stays sharp at any size). “Copy MathML” pastes an editable equation into Word. The “None” background is transparent.</div>
 
+    <h2 id="conjugaison">French verb conjugation</h2>
+    <p>The <b>Conjugation</b> applet shows every tense of a French verb: type the infinitive (accents are optional, “se laver” works), then pick a suggestion or press <kbd>Enter</kbd>. Click a form to copy it. The pin keeps the window on top while you write. To choose which tenses are shown, <b>right-click</b> the icon or inside the window (or click the gear); the choice is remembered.</p>
+    <div class="note">With “être”, the past participle is shown in the masculine. For monter, descendre, sortir, passer and a few others, “avoir ou être” is indicated and compound tenses are given with “être”.</div>
+
     <h2 id="etagere">File shelf</h2>
     <p>A place to put files and folders down while you go to where they are needed. Drag them from File Explorer onto the shelf icon, or into its window; then open the destination folder or app and drag them from the shelf, one by one or all together with “Drag all”.</p>
     <p>The shelf only remembers <b>where</b> the files are: nothing is copied or moved when you put them there. “Remove” and “Clear” only change the list. On the way out, the destination gets a copy or a shortcut, never a move: to move a file, “Show in File Explorer” takes you to it.</p>
-    <p>Under every file NeuraDesk can convert, “Convert” offers the possible formats: pictures (to PNG, JPG, WebP, BMP or PDF; TIFF, GIF, ICO, HEIC and AVIF are read too, first frame only), sound (MP3, M4A, WAV, FLAC), video (MP4, 720p, sound only), and documents, spreadsheets and presentations if LibreOffice is installed. The result is a <b>new file next to the original</b>, added to the shelf. A <b>PDF</b> converts to PNG or JPG pictures too: one page gives a file, several give a “name (pages)” folder (500 pages at most, no password). When <b>FFmpeg</b> is installed (on the <code>PATH</code> or next to NeuraDesk), you also get Opus and WebM, OGG and WebM inputs, and a fallback for files Windows can't read. NeuraDesk doesn't download it.</p>
+    <p>Under every file NeuraDesk can convert, “Convert” offers the possible formats: pictures (to PNG, JPG, WebP, BMP or PDF; TIFF, GIF, ICO, HEIC and AVIF are read too, first frame only), sound (MP3, M4A, WAV, FLAC), video (MP4, 720p, sound only), and documents, spreadsheets and presentations if LibreOffice is installed. The result is a <b>new file next to the original</b>, added to the shelf. A <b>PDF</b> converts to PNG or JPG pictures too: one page gives a file, several give a “name (pages)” folder (500 pages at most, no password). With <b>FFmpeg</b> you also get Opus and WebM, OGG and WebM inputs, and a fallback for files Windows can't read; when it is missing, “Convert” offers to install it (see “Converting more formats” above).</p>
     <p><b>Shake to open</b>: while dragging a file, move quickly left and right a few times: the shelf opens, drop the file in it. The double-arrow button at the top of the shelf turns this off.</p>
     <p><b>Send to phone</b>: the phone-shaped button shows a QR code; scan it to download the file. Phone and PC must both be connected to <b>Tailscale</b> (nothing goes over the internet or is visible on the local network). One file at a time, for 10 minutes, or until “Stop sharing”. A transfer already under way goes on past that (one hour at most). The first time, the Windows firewall may ask you to allow NeuraDesk.</p>
 <div class="note">A file that has since been moved, renamed or deleted is marked “Not found”. An online-only OneDrive file is not downloaded by the shelf, but it is by the app that receives it. When NeuraDesk runs as administrator, Windows blocks drops from File Explorer. The icon on other screens' bars does not accept drops: open the window.</div>

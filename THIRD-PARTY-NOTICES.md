@@ -423,3 +423,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### Verbiste (données de conjugaison, applet Conjugaison)
+
+`assets/conjugaison/verbs-fr.xml` et `conjugation-fr.xml`, Copyright (C) 2003-2016 Pierre Sarrazin
+(<http://sarrazip.com/dev/verbiste.html>), GPL-2.0 ou ultérieure, embarqués sans modification. Texte de la
+licence : `assets/conjugaison/COPYING`. Copiés depuis <https://github.com/RemiCardona/verbiste>.

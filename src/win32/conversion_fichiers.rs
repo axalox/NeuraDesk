@@ -97,6 +97,15 @@ pub fn formats(chemin: &Path) -> Vec<&'static str> {
     formats_avec(chemin, conversion_ffmpeg::chemin().is_some())
 }
 
+/// Faut-il proposer d'installer FFmpeg pour ce fichier ? Oui pour un son ou une vidéo, quand il manque.
+pub fn proposer_ffmpeg(chemin: &Path) -> bool {
+    proposer_ffmpeg_avec(chemin, conversion_ffmpeg::chemin().is_some())
+}
+
+fn proposer_ffmpeg_avec(chemin: &Path, ffmpeg: bool) -> bool {
+    !ffmpeg && matches!(genre(chemin, true), Some(Genre::Son | Genre::Video))
+}
+
 fn formats_avec(chemin: &Path, ffmpeg: bool) -> Vec<&'static str> {
     let Some(g) = genre(chemin, ffmpeg) else { return Vec::new() };
     let tous: &[&str] = match g {
