@@ -2152,6 +2152,9 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     ("centre-teinte", Ok(v)) => harmonie::modifier(|r| r.centre_teinte = v),
                     ("hasard" | "hasard-clair" | "hasard-sombre", _) => harmonie::modifier(|r| *r = r.au_hasard()),
                     ("hasard-colore" | "hasard-triade", _) => harmonie::modifier(|r| *r = r.tres_colore()),
+                    ("hasard-quatre-clair" | "hasard-quatre-sombre", _) => harmonie::modifier(|r| *r = r.quatre_couleurs()),
+                    // 🎲 Les six curseurs seuls : la couleur du thème ne change pas.
+                    ("hasard-valeurs", _) => harmonie::modifier(|r| *r = harmonie::Reglages { actif: true, ..r.au_hasard() }),
                     (autre, _) => return eprintln!("[neuradesk][cef] harmonie des barres illisible : {autre:?} {valeur:?}"),
                 };
                 config::save_harmonie_barres(&retenus.serialiser());
@@ -2160,7 +2163,8 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                 // 2026-11-29 : tirer seulement des écarts, c'était ne rien changer à
                 // l'écran) : une NOUVELLE couleur de base est tirée, puis harmonisée sur
                 // les quatre barres et la zone centrale.
-                if matches!(*nom, "hasard" | "hasard-clair" | "hasard-sombre" | "hasard-colore" | "hasard-triade") {
+                let quatre = matches!(*nom, "hasard-quatre-clair" | "hasard-quatre-sombre");
+                if quatre || matches!(*nom, "hasard" | "hasard-clair" | "hasard-sombre" | "hasard-colore" | "hasard-triade") {
                     // ⭐ ET LE THÈME S'APPLIQUE PARTOUT (retour du 2026-12-07 : seules les
                     // barres changeaient) : la couleur tirée devient la base commune, posée
                     // aux panneaux et aux menus comme `["theme", "random"]`. Le mode
@@ -2168,18 +2172,25 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                     // Les trois variantes (2026-12-07) : `hasard-clair` et `hasard-sombre`
                     // IMPOSENT le mode ; `hasard-colore` garde le mode et tire un fond vif.
                     let clair = match *nom {
-                        "hasard-clair" => true,
-                        "hasard-sombre" => false,
+                        "hasard-clair" | "hasard-quatre-clair" => true,
+                        "hasard-sombre" | "hasard-quatre-sombre" => false,
                         _ => color::mode_clair(),
                     };
                     let base = if matches!(*nom, "hasard-colore" | "hasard-triade") {
                         harmonie::fond_colore_au_hasard(clair)
+                    } else if quatre {
+                        // 🎨 La couleur du RESTE ; les quatre barres en dérivent leurs teintes.
+                        color::fond_des_quatre_teintes(color::random_unit() * 360.0, clair)
                     } else {
                         harmonie::fond_au_hasard(clair)
                     };
                     let (saturation, luminosite) = forces_du_theme();
                     apply_theme(refs, color::ajuster_theme(base, saturation, luminosite));
                     set_light_mode(clair);
+                    // `apply_theme` vient d'éteindre les quatre couleurs : les rallumer.
+                    if quatre {
+                        config::save_harmonie_barres(&harmonie::modifier(|r| *r = r.quatre_couleurs()).serialiser());
+                    }
                     with_data(|d| d.theme_base_color = base);
                     config::save_theme_base_color(base);
                     if matches!(*nom, "hasard-colore" | "hasard-triade") {
@@ -4496,6 +4507,11 @@ fn apply_theme(refs: &mut SettingsRefs, rgb: [f32; 3]) {
     set_light_mode(false);
     set_windows_theme_active(false);
     color::set_accent_du_theme(None);
+    // Un autre thème quitte l'harmonie à quatre couleurs.
+    if crate::win32::harmonie_barres::reglages().quatre {
+        let retenus = crate::win32::harmonie_barres::modifier(|r| r.quatre = false);
+        config::save_harmonie_barres(&retenus.serialiser());
+    }
 }
 
 /// Nom du réglage booléen : « un thème Windows est sélectionné ».

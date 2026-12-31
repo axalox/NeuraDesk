@@ -825,6 +825,22 @@ pub fn triadiques_lisibles(surface: [f32; 3], clair: bool) -> [[f32; 3]; 2] {
     [120.0, 240.0].map(|d| rendre_lisible(hsl_to_rgb((h + d).rem_euclid(360.0), s.max(0.65), l), surface))
 }
 
+/// 🎨 **QUATRE COULEURS POUR LES QUATRE BARRES** `[haut, gauche, droite, bas]` : la
+/// teinte de `surface`, puis des quarts de tour (+90°, +180°, +270°). Saturation et
+/// clarté sont imposées par le mode, pour que le texte reste lisible sur les quatre.
+pub fn barres_quatre_teintes(surface: [f32; 3], clair: bool) -> [[f32; 3]; 4] {
+    let (teinte, _, _) = rgb_to_hsl(surface);
+    let (saturation, luminosite) = if clair { (0.75, 0.76) } else { (0.6, 0.27) };
+    [0.0, 90.0, 180.0, 270.0].map(|d| hsl_to_rgb((teinte + d).rem_euclid(360.0), saturation, luminosite))
+}
+
+/// La couleur du RESTE (panneaux, menus) sous l'harmonie à quatre couleurs : la
+/// teinte de la barre du haut, adoucie, plus sombre ou plus claire que les barres.
+pub fn fond_des_quatre_teintes(teinte: f32, clair: bool) -> [f32; 3] {
+    let (saturation, luminosite) = if clair { (0.6, 0.87) } else { (0.45, 0.17) };
+    hsl_to_rgb(teinte.rem_euclid(360.0), saturation, luminosite)
+}
+
 /// ⭐ **LA PART D'ACCENT DU THÈME DANS LES BARRES ELLES-MÊMES** — DEMANDE EXPLICITE
 /// (2026-11-29) : « une part d'accent dans la couleur des barres, avec des barres de
 /// couleurs différentes induites par le thème » (et non dans les ombres : celles-ci

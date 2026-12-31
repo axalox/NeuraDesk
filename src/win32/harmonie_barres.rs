@@ -72,16 +72,20 @@ pub struct Reglages {
     pub centre: f32,
     /// Degrés, `0..=CENTRE_TEINTE_MAX`.
     pub centre_teinte: f32,
+    /// Quatre teintes distinctes pour les barres (`color::barres_quatre_teintes`) :
+    /// les curseurs teinte, luminosité et accent n'agissent alors plus sur elles.
+    pub quatre: bool,
 }
 
 impl Reglages {
-    pub const DEFAUT: Self = Self { actif: true, teinte: TEINTE_DEFAUT, luminosite: LUMINOSITE_DEFAUT, accent: ACCENT_DEFAUT, texte: TEXTE_DEFAUT, centre: CENTRE_DEFAUT, centre_teinte: CENTRE_TEINTE_DEFAUT };
+    pub const DEFAUT: Self = Self { actif: true, teinte: TEINTE_DEFAUT, luminosite: LUMINOSITE_DEFAUT, accent: ACCENT_DEFAUT, texte: TEXTE_DEFAUT, centre: CENTRE_DEFAUT, centre_teinte: CENTRE_TEINTE_DEFAUT, quatre: false };
 
     /// Ramène chaque valeur dans ses bornes ; une valeur illisible reprend son défaut.
     pub fn bornes(self) -> Self {
         let borne = |v: f32, max: f32, defaut: f32| if v.is_finite() { v.clamp(0.0, max) } else { defaut };
         Self {
             actif: self.actif,
+            quatre: self.quatre,
             teinte: borne(self.teinte, color::HARMONIE_TEINTE_MAX, TEINTE_DEFAUT),
             luminosite: borne(self.luminosite, LUMINOSITE_MAX, LUMINOSITE_DEFAUT),
             accent: borne(self.accent, ACCENT_MAX, ACCENT_DEFAUT),
@@ -91,17 +95,19 @@ impl Reglages {
         }
     }
 
-    /// « actif,teinte,luminosite,accent,texte,centre,centre_teinte » (`actif` : 1 ou 0).
+    /// « actif,teinte,luminosite,accent,texte,centre,centre_teinte,quatre »
+    /// (`actif` et `quatre` : 1 ou 0).
     pub fn serialiser(&self) -> String {
         format!(
-            "{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{}",
             u8::from(self.actif),
             self.teinte,
             self.luminosite,
             self.accent,
             self.texte,
             self.centre,
-            self.centre_teinte
+            self.centre_teinte,
+            u8::from(self.quatre)
         )
     }
 
@@ -124,6 +130,7 @@ impl Reglages {
             texte: champ(4, TEXTE_DEFAUT),
             centre: champ(5, CENTRE_DEFAUT),
             centre_teinte: champ(6, CENTRE_TEINTE_DEFAUT),
+            quatre: champ(7, 0.0) != 0.0,
         }
         .bornes()
     }
@@ -131,7 +138,9 @@ impl Reglages {
     /// Les quatre couleurs de barre `[haut, gauche, droite, bas]` d'une surface :
     /// harmonisées si l'option est active, sinon la surface partout.
     pub fn barres(&self, surface: [f32; 3]) -> [[f32; 3]; 4] {
-        if self.actif {
+        if self.actif && self.quatre {
+            color::barres_quatre_teintes(surface, color::mode_clair())
+        } else if self.actif {
             let barres = color::barres_harmonisees(surface, self.teinte, self.luminosite / 100.0);
             let accent = color::accent_du_theme().unwrap_or_else(|| color::accent_de_repli(surface));
             color::barres_avec_accent(barres, surface, accent, self.accent / 100.0)
@@ -147,6 +156,7 @@ impl Reglages {
         let entre = |min: f32, max: f32| min + color::random_unit() * (max - min);
         Self {
             actif: self.actif,
+            quatre: false,
             teinte: entre(6.0, color::HARMONIE_TEINTE_MAX),
             luminosite: entre(2.0, LUMINOSITE_MAX),
             accent: entre(20.0, 70.0),
@@ -159,6 +169,11 @@ impl Reglages {
 }
 
 impl Reglages {
+    /// 🎨 Passe aux quatre couleurs ; l'harmonie s'allume, les curseurs restent.
+    pub fn quatre_couleurs(self) -> Self {
+        Self { actif: true, quatre: true, ..self }
+    }
+
     /// 🌈 Un tirage TRÈS COLORÉ : écarts de teinte et part d'accent poussés vers le
     /// haut de leurs curseurs, pour que les barres, la zone centrale et le texte
     /// prennent des teintes bien distinctes. `actif` ne change pas.
@@ -166,6 +181,7 @@ impl Reglages {
         let entre = |min: f32, max: f32| min + color::random_unit() * (max - min);
         Self {
             actif: self.actif,
+            quatre: false,
             teinte: entre(0.7 * color::HARMONIE_TEINTE_MAX, color::HARMONIE_TEINTE_MAX),
             luminosite: entre(2.0, 0.5 * LUMINOSITE_MAX),
             accent: entre(70.0, ACCENT_MAX),
@@ -252,7 +268,7 @@ mod tests {
 
     #[test]
     fn les_reglages_font_l_aller_retour_et_se_bornent() {
-        let r = Reglages { actif: false, teinte: 20.0, luminosite: 6.0, accent: 50.0, texte: 60.0, centre: 9.0, centre_teinte: 50.0 };
+        let r = Reglages { actif: false, teinte: 20.0, luminosite: 6.0, accent: 50.0, texte: 60.0, centre: 9.0, centre_teinte: 50.0, quatre: true };
         assert_eq!(Reglages::charger(&r.serialiser()), r);
         let hors = Reglages::charger("1,999,999,999,999,999,999");
         assert_eq!(
@@ -263,6 +279,7 @@ mod tests {
         assert_eq!(Reglages::charger("1,12,4,35").texte, TEXTE_DEFAUT);
         assert_eq!(Reglages::charger("1,12,4,35,30").centre, CENTRE_DEFAUT);
         assert_eq!(Reglages::charger("1,12,4,35,30,6").centre_teinte, CENTRE_TEINTE_DEFAUT);
+        assert!(!Reglages::charger("1,12,4,35,30,6,45").quatre);
         assert_eq!(Reglages::charger("n'importe quoi"), Reglages::DEFAUT);
         assert_eq!(Reglages::charger(""), Reglages::DEFAUT);
     }
@@ -272,6 +289,42 @@ mod tests {
         let surface = [0.1, 0.2, 0.3];
         assert_eq!(Reglages { actif: false, ..Reglages::DEFAUT }.barres(surface), [surface; 4]);
         assert_ne!(Reglages::DEFAUT.barres(surface)[1], surface);
+    }
+
+    #[test]
+    fn quatre_couleurs_distinctes_et_lisibles_dans_les_deux_modes() {
+        for clair in [false, true] {
+            let texte: f32 = if clair { 0.0 } else { 1.0 };
+            for teinte in (0..360).step_by(5) {
+                let fond = color::fond_des_quatre_teintes(teinte as f32, clair);
+                let barres = color::barres_quatre_teintes(fond, clair);
+                let peintes = barres.map(|b| color::soften_tint(b, !clair));
+                let l = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+                let y_fond = 0.2126 * l(fond[0]) + 0.7152 * l(fond[1]) + 0.0722 * l(fond[2]);
+                let reste = (y_fond.max(texte) + 0.05) / (y_fond.min(texte) + 0.05);
+                assert!(reste >= 4.5, "reste illisible à {teinte}° (clair={clair}) : {reste}");
+                for (i, a) in peintes.iter().enumerate() {
+                    for b in &peintes[i + 1..] {
+                        let ecart: f32 = a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum();
+                        assert!(ecart > 0.2, "barres confondues à {teinte}° : {a:?} {b:?}");
+                    }
+                    let lineaire = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+                    let lum = |c: [f32; 3]| 0.2126 * lineaire(c[0]) + 0.7152 * lineaire(c[1]) + 0.0722 * lineaire(c[2]);
+                    let (x, y) = (lum(*a), lum([texte; 3]));
+                    let contraste = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+                    assert!(contraste >= 4.5, "texte illisible à {teinte}° (clair={clair}) : {contraste}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn les_curseurs_gardent_les_quatre_couleurs() {
+        let r = Reglages::DEFAUT.quatre_couleurs();
+        let fond = color::fond_des_quatre_teintes(200.0, false);
+        let apres = Reglages { teinte: 0.0, accent: 100.0, centre: 0.0, texte: 0.0, ..r };
+        assert_eq!(r.barres(fond), apres.barres(fond));
+        assert!(!r.au_hasard().quatre && !r.tres_colore().quatre);
     }
 
     #[test]
