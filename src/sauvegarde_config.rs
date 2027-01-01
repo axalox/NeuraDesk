@@ -116,6 +116,9 @@ pub enum Sorte {
     Complete,
     /// L'apparence seule : un import ne remplace que les fichiers d'apparence.
     Apparence,
+    /// Un aspect enregistré (`crate::aspects`) : ce qui SE VOIT, sans les créations
+    /// de l'utilisateur ni les sous-dossiers.
+    Aspect,
 }
 
 impl Sorte {
@@ -124,6 +127,7 @@ impl Sorte {
         match self {
             Sorte::Complete => est_exporte,
             Sorte::Apparence => est_apparence,
+            Sorte::Aspect => est_aspect,
         }
     }
 
@@ -131,10 +135,19 @@ impl Sorte {
     /// les archives d'avant l'export de l'apparence.
     fn du_manifeste(manifeste: &str) -> Sorte {
         let sorte = manifeste.parse::<toml::Table>().ok().and_then(|t| t.get("sorte")?.as_str().map(str::to_string));
-        if sorte.as_deref() == Some("apparence") {
-            Sorte::Apparence
-        } else {
-            Sorte::Complete
+        match sorte.as_deref() {
+            Some("apparence") => Sorte::Apparence,
+            Some("aspect") => Sorte::Aspect,
+            _ => Sorte::Complete,
+        }
+    }
+
+    /// Le mot écrit dans le manifeste et dans `config_initiale::A_ADAPTER`.
+    fn mot(self) -> &'static str {
+        match self {
+            Sorte::Complete => "complete",
+            Sorte::Apparence => "apparence",
+            Sorte::Aspect => "aspect",
         }
     }
 }
@@ -147,7 +160,7 @@ const EXCLUS: &[&str] = &["clipboard_history.toml", crate::win32::presse_papiers
 pub const MANIFESTE: &str = "neuradesk-export.toml";
 
 /// Le dossier où l'archive est extraite en attendant d'être appliquée.
-const EN_ATTENTE: &str = "import-en-attente";
+pub(crate) const EN_ATTENTE: &str = "import-en-attente";
 
 /// Posé dans `EN_ATTENTE` quand l'utilisateur a confirmé.
 const PRET: &str = ".pret";
@@ -197,6 +210,20 @@ pub fn est_apparence(relatif: &str) -> bool {
                     || SUFFIXES_APPARENCE.iter().any(|s| relatif.ends_with(s)))
         }
     }
+}
+
+/// Ce qui se voit mais que l'export de l'apparence ne porte pas.
+const NOMS_ASPECT_EN_PLUS: &[&str] =
+    &["harmonie_barres.txt", "survol_fond.txt", "survol_fond_taille.txt", "menu_corner_radius.txt", "tailles_menus.txt"];
+
+/// **CE FICHIER FAIT-IL PARTIE D'UN ASPECT ENREGISTRÉ ?** Les créations (thèmes,
+/// couleurs, dégradés, textures…) restent : appliquer un aspect ancien ne doit pas
+/// retirer ce qui a été créé depuis.
+pub fn est_aspect(relatif: &str) -> bool {
+    !relatif.contains('/')
+        && est_exporte(relatif)
+        && !crate::win32::reinit_apparence::CREATIONS.contains(&relatif)
+        && (est_apparence(relatif) || NOMS_ASPECT_EN_PLUS.contains(&relatif) || relatif.ends_with("_menu_color.txt"))
 }
 
 fn nom_valide(nom: &str) -> bool {
@@ -254,8 +281,8 @@ pub fn exporter(dossier: &Path, archive: &Path, date: &str, sorte: Sorte) -> io:
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file(MANIFESTE, options)?;
         write!(zip, "version = 1\ndate = \"{date}\"\nfichiers = {}\n", chemins.len())?;
-        if sorte == Sorte::Apparence {
-            writeln!(zip, "sorte = \"apparence\"")?;
+        if sorte != Sorte::Complete {
+            writeln!(zip, "sorte = \"{}\"", sorte.mot())?;
         }
         for relatif in &chemins {
             zip.start_file(relatif.as_str(), options)?;
@@ -413,8 +440,12 @@ fn appliquer(dossier: &Path, attente: &Path, rangement: &Path) -> Result<usize, 
     // lancement suivant (voir `config_initiale::au_lancement`), et seulement ce
     // qu'elle a pose.
     if importes.iter().any(|r| r == crate::config_initiale::REFERENCE) {
-        let sorte = if sorte == Sorte::Apparence { "apparence" } else { "complete" };
-        let _ = fs::write(dossier.join(crate::config_initiale::A_ADAPTER), sorte);
+        let _ = fs::write(dossier.join(crate::config_initiale::A_ADAPTER), sorte.mot());
+    }
+    // Un aspect se change souvent, et `PRECEDENT` garde déjà l'ancien : pas de
+    // dossier rangé à chaque fois.
+    if sorte == Sorte::Aspect {
+        let _ = fs::remove_dir_all(rangement);
     }
     Ok(importes.len())
 }

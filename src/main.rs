@@ -30,6 +30,7 @@ mod rythme_images;
 mod dock_instance;
 mod ecrans_identites;
 mod gfx;
+mod aspects;
 mod sauvegarde_config;
 mod ui;
 mod win32;

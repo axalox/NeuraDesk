@@ -4800,6 +4800,11 @@ Harmonie claire aléatoire	Random light harmony
 Harmonie sombre aléatoire	Random dark harmony
 Harmonie très colorée aléatoire	Random very colorful harmony
 Harmonie triadique aléatoire	Random triadic harmony
+Aspects enregistrés	Saved looks
+Un aspect garde les couleurs, le thème, les harmonies, le style, les textures et les tailles. NeuraDesk ne redémarre que si autre chose que les couleurs change ; l'aspect quitté reste sous « Aspect précédent ».	A look keeps the colors, theme, harmonies, style, textures and sizes. NeuraDesk only restarts when something other than colors changes; the look you leave stays under “Previous look”.
+Enregistrer l'aspect actuel	Save the current look
+Aspect précédent	Previous look
+Aspect choisi : NeuraDesk redémarre.	Look selected: NeuraDesk is restarting.
 Valeurs aléatoires	Random values
 Harmonie 4 couleurs claire aléatoire	Random light 4-color harmony
 Harmonie 4 couleurs sombre aléatoire	Random dark 4-color harmony

@@ -1006,6 +1006,15 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
             ["config-exporter"] => exporter_la_configuration(crate::sauvegarde_config::Sorte::Complete),
             ["config-exporter-apparence"] => exporter_la_configuration(crate::sauvegarde_config::Sorte::Apparence),
             ["config-importer"] => preparer_l_import(),
+            ["aspect-enregistrer"] => enregistrer_l_aspect(""),
+            ["aspect-enregistrer", nom] => enregistrer_l_aspect(&percent_decode(nom)),
+            ["aspect-appliquer", id] => appliquer_l_aspect(id, refs),
+            ["aspect-supprimer", id] => {
+                if let Some(dossier) = config::config_dir() {
+                    crate::aspects::supprimer(&dossier, id);
+                    ASPECTS.with(|a| a.borrow_mut().take());
+                }
+            }
             ["config-importer-confirmer"] => confirmer_l_import(),
             ["config-importer-annuler"] => {
                 if let Some(dossier) = config::config_dir() {
@@ -4144,6 +4153,59 @@ fn dialogue_possible() -> Option<HWND> {
     hwnd
 }
 
+mod aspects_a_chaud;
+
+thread_local! {
+    /// La liste des aspects, relue seulement après un changement : l'état est
+    /// poussé à chaque frame.
+    static ASPECTS: RefCell<Option<Vec<crate::aspects::Aspect>>> = const { RefCell::new(None) };
+    static ASPECT_MESSAGE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn etat_des_aspects() -> serde_json::Value {
+    let liste = ASPECTS.with(|a| {
+        a.borrow_mut()
+            .get_or_insert_with(|| config::config_dir().map(|d| crate::aspects::lister(&d)).unwrap_or_default())
+            .iter()
+            .map(|x| json!({ "id": x.id, "nom": x.nom }))
+            .collect::<Vec<_>>()
+    });
+    json!({ "liste": liste, "nomMax": crate::aspects::NOM_MAX, "message": ASPECT_MESSAGE.with(|m| m.borrow().clone()) })
+}
+
+fn message_d_aspect(texte: String) {
+    crate::diag!("[aspects] {texte}");
+    ASPECT_MESSAGE.with(|m| *m.borrow_mut() = texte);
+}
+
+fn enregistrer_l_aspect(nom: &str) {
+    use crate::sauvegarde_config::maintenant;
+    let Some(dossier) = config::config_dir() else { return };
+    match crate::aspects::enregistrer(&dossier, nom, &maintenant(true), &maintenant(false)) {
+        Ok(()) => message_d_aspect(String::new()),
+        Err(err) => message_d_aspect(format!("Enregistrement impossible : {err}")),
+    }
+    ASPECTS.with(|a| a.borrow_mut().take());
+}
+
+fn appliquer_l_aspect(id: &str, refs: &mut SettingsRefs) {
+    let Some(dossier) = config::config_dir() else { return };
+    // Un import d'archive en attente de confirmation est remplacé par celui-ci.
+    SAUVEGARDE_APERCU.with(|a| a.borrow_mut().take());
+    match crate::aspects::appliquer(&dossier, id, &crate::sauvegarde_config::maintenant(false)) {
+        Ok(crate::aspects::Issue::AChaud) => {
+            aspects_a_chaud::recharger(refs);
+            message_d_aspect(String::new());
+        }
+        Ok(crate::aspects::Issue::Redemarrer) => {
+            message_d_aspect("Aspect choisi : NeuraDesk redémarre.".to_string());
+            crate::app::request_reload();
+        }
+        Err(err) => message_d_aspect(format!("Application impossible : {err}")),
+    }
+    ASPECTS.with(|a| a.borrow_mut().take());
+}
+
 fn message_de_sauvegarde(texte: String) {
     crate::diag!("[sauvegarde] {texte}");
     SAUVEGARDE_MESSAGE.with(|m| *m.borrow_mut() = texte);
@@ -4157,7 +4219,7 @@ fn exporter_la_configuration(sorte: crate::sauvegarde_config::Sorte) {
     let Some(dossier) = config::config_dir() else { return };
     let date = crate::sauvegarde_config::maintenant(false);
     let (titre, prefixe, quoi) = match sorte {
-        Sorte::Complete => ("Exporter la configuration", "NeuraDesk-configuration", "Configuration exportée"),
+        Sorte::Complete | Sorte::Aspect => ("Exporter la configuration", "NeuraDesk-configuration", "Configuration exportée"),
         Sorte::Apparence => ("Exporter l'apparence", "NeuraDesk-apparence", "Apparence exportée"),
     };
     let nom = format!("{prefixe}-{}.zip", &date[..10]);
@@ -6338,7 +6400,7 @@ fn json_centre_haut(r: &crate::win32::centre_haut::ReglagesCentre) -> serde_json
 fn etat_ajoute() -> serde_json::Value {
     use crate::gfx::texture_interface as texture;
     let couleur = crate::win32::ombre_barre::reglages_couleur();
-    json!({
+    let mut ajout = json!({
         // La taille de la batterie à droite de la barre du bas (voir `ui::batterie_bas`).
         "batterieBasScale": (crate::ui::batterie_bas::echelle() * 100.0).round() as i32,
         "batterieBasScaleBounds": {
@@ -6471,7 +6533,10 @@ fn etat_ajoute() -> serde_json::Value {
             "min": (texture::MIN_ECHELLE * 100.0) as i32,
             "max": (texture::MAX_ECHELLE * 100.0) as i32,
         },
-    })
+    });
+    // Hors de la macro, qui est à sa limite de récursion.
+    ajout["aspects"] = etat_des_aspects();
+    ajout
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

@@ -1374,7 +1374,7 @@
     // L'ordre va du GÉNÉRAL au PARTICULIER, et regroupe les sous-thèmes voisins.
     const ORDRE_GROUPES = {
       apparence: [
-        "Thèmes", "Couleur de mise en avant", "Style", "Typographie",
+        "Thèmes", "Aspects enregistrés", "Couleur de mise en avant", "Style", "Typographie",
         "Jeu d'icônes", "Texture de l'interface", "Transparence et flou",
         "Lueurs", "Dégradé animé et motifs",
         "Ombres", "Menus", "Survol et magnification", "Infobulles",
@@ -3455,6 +3455,7 @@
       },
     });
     let raccourcisBrouillon = { lire: null, mp3: null };
+    let aspectNom = "";
     let touchesBrouillon = { nom: "", de: "", vers: "", portee: "partout", programme: "", repetition: "maintien", maintenu: "", texte: "", sequence: "", boucle: false, double: false, tenu: "", delai: "200", interruption: true, couche: "", bascule: false };
     function ttsBouton(libelle, id, verbe, desactive) {
       const bouton = el("button", { type: "button", class: "action", id }, [libelle]);
@@ -3756,6 +3757,7 @@
         // La sauvegarde de la configuration : le compte rendu et l'import en
         // attente de confirmation apparaissent au clic — une reconstruction.
         sauvegarde: state.sauvegarde ? JSON.stringify(state.sauvegarde) : "",
+        aspects: state.aspects ? JSON.stringify(state.aspects) : "",
         // `runningDotSize` N'EST PAS ICI, ET NE DOIT PAS Y ÊTRE — DÉFAUT RÉEL
         // SIGNALÉ : « le curseur de taille modifiée de l'indicateur
         // d'application n'est pas fluide à déplacer ». Tant qu'il y figurait,
@@ -5262,6 +5264,28 @@
           onSelect: (v) => go("icones", v),
         });
         voirAussi(box, ["Écartement des icônes"]);
+      });
+
+      // Les aspects enregistrés (voir `aspects.rs`).
+      section(scroll, (box) => {
+        const aspects = state.aspects || { liste: [] };
+        box.appendChild(el("h2", {}, ["Aspects enregistrés"]));
+        box.appendChild(el("p", { class: "hint" }, ["Un aspect garde les couleurs, le thème, les harmonies, le style, les textures et les tailles. NeuraDesk ne redémarre que si autre chose que les couleurs change ; l'aspect quitté reste sous « Aspect précédent »."]));
+        const champ = el("input", { type: "text", class: "zone-name", id: "aspect-nom", placeholder: "Nom", maxlength: String(aspects.nomMax || 60), spellcheck: "false" });
+        champ.value = aspectNom;
+        champ.addEventListener("input", () => { aspectNom = champ.value; });
+        const enregistrer = () => { const nom = champ.value.trim(); aspectNom = ""; champ.value = ""; go("aspect-enregistrer", ...(nom ? [nom] : [])); };
+        champ.addEventListener("keydown", (e) => { if (e.key === "Enter") enregistrer(); });
+        box.appendChild(el("div", { class: "row" }, [champ, el("button", { type: "button", class: "action", onclick: enregistrer }, ["Enregistrer l'aspect actuel"])]));
+        aspects.liste.forEach((a) => {
+          const nom = a.id === "precedent" ? el("span", {}, [a.nom]) : el("span", { "data-no-i18n": "" }, [a.nom]);
+          box.appendChild(el("div", { class: "row" }, [
+            nom,
+            el("button", { type: "button", class: "action", onclick: () => go("aspect-appliquer", a.id) }, ["Appliquer"]),
+            el("button", { type: "button", class: "action", onclick: () => go("aspect-supprimer", a.id) }, ["Supprimer"]),
+          ]));
+        });
+        if (aspects.message) box.appendChild(el("p", { class: "hint" }, [aspects.message]));
       });
 
       // Thèmes

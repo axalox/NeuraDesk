@@ -28,7 +28,7 @@ const PREFIXE_RANGEMENT: &str = "avant-reinitialisation-";
 
 /// Ce que l'utilisateur a CRÉÉ : de l'apparence pour l'export, mais aucun de ces
 /// fichiers n'agit tant qu'on ne le choisit pas.
-const CREATIONS: &[&str] = &["custom_themes.txt", "custom_colors.txt", "degrade_sauvegardes.toml"];
+pub(crate) const CREATIONS: &[&str] = &["custom_themes.txt", "custom_colors.txt", "degrade_sauvegardes.toml"];
 
 /// Pas de l'apparence pour l'export, mais peut faire disparaître une barre ou
 /// rendre un panneau inutilisable (s'y ajoutent les `*_menu_color.txt`).

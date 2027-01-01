@@ -162,6 +162,12 @@ pub fn clear_menu_color(key: &str) {
 
 /// Charge en mémoire toutes les couleurs de menu persistées — appelé une fois
 /// par `app::run` au démarrage.
+/// Relit les couleurs de menu en OUBLIANT celles qui n'ont plus de fichier.
+pub fn recharger_menu_colors() {
+    MENU_COLORS.with(|m| m.borrow_mut().clear());
+    load_menu_colors();
+}
+
 pub fn load_menu_colors() {
     for key in MENU_COLOR_KEYS {
         if let Some(rgb) = crate::config::load_menu_color(key) {

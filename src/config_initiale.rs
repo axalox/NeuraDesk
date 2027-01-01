@@ -686,6 +686,7 @@ pub fn au_lancement() {
             adapter_dossier(&dossier, actuel, crate::win32::reinit_apparence::est_a_reinitialiser)
         }
         Ok(sorte) if sorte.trim() == "apparence" => adapter_dossier(&dossier, actuel, crate::sauvegarde_config::est_apparence),
+            Ok(sorte) if sorte.trim() == "aspect" => adapter_dossier(&dossier, actuel, crate::sauvegarde_config::est_aspect),
         Ok(_) => adapter_dossier(&dossier, actuel, |_| true),
         // Ni semis ni import : la référence n'est écrite que si elle manque.
         Err(_) if !dossier.join(REFERENCE).is_file() && dossier.is_dir() => adapter_dossier(&dossier, actuel, |_| false),
