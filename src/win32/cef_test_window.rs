@@ -237,10 +237,12 @@ mod tests {
     /// d'un clic. Le compte fait foi des DEUX côtés.
     #[test]
     fn la_hauteur_estimee_suit_le_contenu_de_la_page() {
+        const HARNAIS: &str = include_str!("../app/harnais/groupe_1.rs");
+        const MENUS: &str = include_str!("../app/clic_relache/menus.rs");
         assert_eq!(PAGE.matches("</button>").count(), 15, "compter les boutons RÉELS (les commentaires citent `<button`)");
         assert_eq!(PAGE.matches("<hr>").count(), 3);
         assert_eq!(
-            APP.matches("cef_test_window::hauteur()").count(),
+            APP.matches("cef_test_window::hauteur()").count() + MENUS.matches("cef_test_window::hauteur()").count() + HARNAIS.matches("cef_test_window::hauteur()").count(),
             2,
             "le harnais (cef-test) ET le vrai clic sur l'icône Alimentation l'appellent"
         );

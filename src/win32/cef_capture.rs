@@ -1316,8 +1316,9 @@ mod tests {
         // Les deux bras de clic doivent exister, et la demande doit choisir
         // l'attente selon le mode — sans quoi le droit refige l'écran d'emblée.
         let app = include_str!("../app.rs");
-        assert!(app.contains("cef_capture::toggle("), "le clic gauche n'ouvre plus la fenêtre");
-        assert!(app.contains("cef_capture::toggle_en_gardant_l_interface("), "le clic droit saute la fenêtre");
+        assert!(include_str!("../app/clic_relache/panneaux.rs").contains("cef_capture::toggle("), "le clic gauche n'ouvre plus la fenêtre");
+        let droit = include_str!("../app/clic_droit/rubriques.rs");
+        assert!(droit.contains("cef_capture::toggle_en_gardant_l_interface("), "le clic droit saute la fenêtre");
         assert!(app.contains("cef_capture::garde_l_interface()"), "la demande ignore le mode");
         assert!(app.contains("attente_du_clic_droit(Instant::now())"), "l'attente du clic droit a disparu");
     }
@@ -1355,13 +1356,14 @@ mod tests {
         let app = include_str!("../app.rs");
         assert!(app.contains("capture_ecran::demander_un_ecran("), "l'écran demandé n'est jamais transmis");
         // ⭐ Ctrl + clic : l'ancien mécanisme, sans passer par la fenêtre.
-        assert!(app.contains("if ctrl_held {"), "Ctrl + clic gauche n'a pas son bras");
-        assert!(app.contains("attente_du_clic_droit(Instant::now())"), "Ctrl + clic droit n'a pas son bras");
+        assert!(include_str!("../app/clic_relache/panneaux.rs").contains("if ctrl_held {"), "Ctrl + clic gauche n'a pas son bras");
+        let droit = include_str!("../app/clic_droit.rs");
+        assert!(droit.contains("attente_du_clic_droit(Instant::now())"), "Ctrl + clic droit n'a pas son bras");
         // ⛔ **ET IL DOIT PASSER AVANT LE BRAS DES ESPACES INVISIBLES** — celui-ci
         // avale TOUS les clics droits avec Ctrl ; sans cette exception, le geste
         // sur l'icône de capture ne faisait rien (défaut réel signalé).
-        let capture = app.find("else if ctrl_sur_la_capture").expect("Ctrl + clic droit n'est pas intercepté");
-        let espaces = app.find("} else if ctrl_held {").expect("le bras des espaces invisibles a disparu");
+        let capture = droit.find("else if ctrl_sur_la_capture").expect("Ctrl + clic droit n'est pas intercepté");
+        let espaces = droit.find("} else if ctrl_held {").expect("le bras des espaces invisibles a disparu");
         assert!(capture < espaces, "l'espace invisible avale encore le clic droit de la capture");
         // Et les écrans ne sont pas énumérés dans l'état de chaque frame.
         assert!(include_str!("cef_capture.rs").contains("fn relever_les_ecrans"), "les écrans ne sont jamais relus");
