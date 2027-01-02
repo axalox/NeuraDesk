@@ -149,6 +149,26 @@ impl Reglages {
         }
     }
 
+    /// Les barres d'une FAMILLE de thèmes. « Windows » reproduit les couleurs de
+    /// Windows : sa surface va telle quelle sur les quatre barres, sans harmonie
+    /// (sinon la part d'accent les colorait, et « Windows sombre » n'était pas sombre).
+    pub fn barres_de_famille(&self, famille: &str, surface: [f32; 3]) -> [[f32; 3]; 4] {
+        if famille == "windows" {
+            [surface; 4]
+        } else {
+            self.barres(surface)
+        }
+    }
+
+    /// Les réglages de la zone centrale d'une famille : « Windows » sans teinte.
+    pub fn du_centre(self, famille: &str) -> Self {
+        if famille == "windows" {
+            Self { centre_teinte: 0.0, ..self }
+        } else {
+            self
+        }
+    }
+
     /// 🎲 Un tirage au hasard des écarts et de la part d'accent, chacun dans les bornes
     /// de son curseur ; l'option `actif` ne change pas. Le plancher des écarts est
     /// perceptible (un tirage à 0 ne se verrait pas et passerait pour un échec).
@@ -289,6 +309,16 @@ mod tests {
         let surface = [0.1, 0.2, 0.3];
         assert_eq!(Reglages { actif: false, ..Reglages::DEFAUT }.barres(surface), [surface; 4]);
         assert_ne!(Reglages::DEFAUT.barres(surface)[1], surface);
+    }
+
+    #[test]
+    fn le_theme_windows_garde_sa_surface_sur_les_quatre_barres() {
+        let surface = color::SURFACE_WINDOWS_SOMBRE;
+        assert_eq!(Reglages::DEFAUT.barres_de_famille("windows", surface), [surface; 4]);
+        assert_ne!(Reglages::DEFAUT.barres_de_famille("fedora", surface)[1], surface);
+        // La zone centrale s'éclaircit sans se teinter : un gris reste un gris.
+        let [r, v, b] = Reglages::DEFAUT.du_centre("windows").centre_de(surface, false);
+        assert!((r - v).abs() < 0.001 && (v - b).abs() < 0.001, "{r} {v} {b}");
     }
 
     #[test]

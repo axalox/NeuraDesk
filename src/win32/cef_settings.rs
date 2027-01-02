@@ -2374,7 +2374,7 @@ fn dispatch_actions(refs: &mut SettingsRefs) {
                         });
                         apply_bar_color(refs.dock, bar, color::ajuster_theme(propre, saturation, luminosite));
                     }
-                    poser_centre_haut(couleurs[0], saturation, luminosite);
+                    poser_centre_haut(couleurs[0], saturation, luminosite, crate::win32::harmonie_barres::reglages());
                 } else {
                     for b in ["bar_top", "bar_left", "bar_right", "bar_bottom", "centre_haut"] {
                         apply_color_to_target(b, color::random_dark_theme(), refs);
@@ -4383,7 +4383,12 @@ fn poser_bases_uniformes(fond: [f32; 3], palette: Option<[f32; 3]>) {
 /// Éteinte, l'option rend la surface unique aux quatre barres — c'est ainsi que la
 /// case « Barres harmonisées » revient en arrière.
 fn poser_barres(refs: &mut SettingsRefs, surface: [f32; 3]) {
-    let couleurs = crate::win32::harmonie_barres::reglages().barres(surface);
+    let reglages = crate::win32::harmonie_barres::reglages();
+    poser_quatre_barres(refs, reglages.barres(surface), reglages);
+}
+
+/// Pose `[haut, gauche, droite, bas]` et la zone centrale — voir `poser_barres`.
+fn poser_quatre_barres(refs: &mut SettingsRefs, couleurs: [[f32; 3]; 4], centre: crate::win32::harmonie_barres::Reglages) {
     let (saturation, luminosite) = forces_du_theme();
     for (bar, nom) in BARRES {
         let base = couleurs[bar_index(bar)];
@@ -4392,7 +4397,7 @@ fn poser_barres(refs: &mut SettingsRefs, surface: [f32; 3]) {
         });
         apply_bar_color(refs.dock, bar, color::ajuster_theme(base, saturation, luminosite));
     }
-    poser_centre_haut(couleurs[0], saturation, luminosite);
+    poser_centre_haut(couleurs[0], saturation, luminosite, centre);
 }
 
 /// ⭐ **LA ZONE CENTRALE DE LA BARRE DU HAUT, UNE TEINTE UN PEU PLUS CLAIRE QUE LA BARRE**
@@ -4401,8 +4406,7 @@ fn poser_barres(refs: &mut SettingsRefs, surface: [f32; 3]) {
 /// puis les forces s'y appliquent comme à tout élément (`reappliquer_forces`). Option
 /// éteinte : la couleur SECONDAIRE du thème (son accent), comme avant — ou rien si le
 /// thème n'en a pas. On ne touche QUE la couleur (largeur, fondu… restent à l'utilisateur).
-fn poser_centre_haut(haut: [f32; 3], saturation: f32, luminosite: f32) {
-    let reglages = crate::win32::harmonie_barres::reglages();
+fn poser_centre_haut(haut: [f32; 3], saturation: f32, luminosite: f32, reglages: crate::win32::harmonie_barres::Reglages) {
     let base = if reglages.actif {
         // ⚠️ La barre est PEINTE adoucie (`color::soften_tint`, voir `bar_instances`),
         // la zone centrale telle quelle : l'éclaircir depuis la couleur BRUTE de la barre
@@ -4719,7 +4723,8 @@ fn apply_famille(refs: &mut SettingsRefs, id: &str, light: bool) {
     });
     set_light_mode(light);
     // Après `set_light_mode` : l'adoucissement de la barre (donc la zone centrale) en dépend.
-    poser_barres(refs, surface_base);
+    let reglages = crate::win32::harmonie_barres::reglages();
+    poser_quatre_barres(refs, reglages.barres_de_famille(famille.id, surface_base), reglages.du_centre(famille.id));
     set_windows_theme_active(true);
     color::set_accent_du_theme(Some(accent_brut));
 }
